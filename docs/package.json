@@ -1,0 +1,21 @@
+{
+  "name": "oaspress-example",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "oaspress 自托管示例站（dogfood）",
+  "scripts": {
+    "dev": "oaspress dev --port 4180",
+    "build": "oaspress build",
+    "preview": "oaspress preview --port 4181",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@oas-ui/theme": "2.7.2",
+    "@oas-ui/ui": "2.7.2"
+  },
+  "devDependencies": {
+    "oaspress": "workspace:*",
+    "typescript": "~7.1.2"
+  }
+}

@@ -1,0 +1,31 @@
+---
+title: 介绍
+description: oaspress —— 原生、框架无关的文档站框架示例站
+---
+
+# OASPress
+
+oaspress 是一个**原生、框架无关**的文档站框架：输入 markdown，输出静态 HTML + 原生
+Web Components（壳层由 [oas-ui](https://oas-ui.dev/) 组件构成），客户端零框架运行时。
+
+## 特性
+
+- **markdown 进、静态 HTML 出**：构建期完成全部渲染，前端不加载 markdown 解析器；
+- **构建期代码高亮**：代码围栏由 Shiki 在构建时高亮为静态 HTML（浅色 / 暗色双主题）；
+- **内容容器**：`::: tip / warning / danger / details` 渲染为 oas-ui 提示与折叠组件；
+- **壳层即组件**：顶栏、侧栏、页内目录、主题切换全部是 oas-ui 自定义元素。
+
+::: tip 快速开始
+在仓库根目录运行 `pnpm dev`，浏览器打开 `http://localhost:4180` 即可预览本站；
+改任何 `.md` 文件会整页刷新。
+:::
+
+::: details 它是怎么工作的
+构建流程分三步：扫描内容目录的 markdown → markdown-it 渲染（标题锚点、容器、
+构建期高亮）→ 套 layout 模板写出 `dist`。客户端资源由 Vite 打包，产物只有
+静态 HTML / CSS / 少量原生 TS 模块。
+:::
+
+## 下一步
+
+阅读 [组件演示](/components/demo)，查看容器、代码块与组件交互的完整样例。

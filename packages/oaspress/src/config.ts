@@ -1,0 +1,49 @@
+/** 加载 oaspress.config.ts（Node 26 原生 TypeScript，可直接 import）。 */
+
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import type { DocsConfig } from './types.js'
+
+export interface LoadedConfig {
+  config: DocsConfig
+  /** 配置文件所在目录（contentDir / outDir 的基准）。 */
+  configDir: string
+}
+
+/** 解析并校验配置，补齐默认值。 */
+export async function loadConfig(
+  configPath?: string,
+  cwd: string = process.cwd(),
+): Promise<LoadedConfig> {
+  const resolved = path.resolve(cwd, configPath ?? 'oaspress.config.ts')
+  if (!existsSync(resolved)) {
+    throw new Error(`找不到配置文件：${resolved}（可用 --config 指定）`)
+  }
+  let mod: { default?: unknown }
+  try {
+    mod = (await import(pathToFileURL(resolved).href)) as { default?: unknown }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(
+      `加载配置失败：${resolved}\n` +
+        '配置文件需使用 Node 可直接执行的 TypeScript 语法（仅类型标注可擦除，勿用 enum/namespace/参数属性）。\n' +
+        `原因：${detail}`,
+    )
+  }
+  const user = mod.default as Partial<DocsConfig> | undefined
+  if (!user || typeof user !== 'object' || !Array.isArray(user.sidebar)) {
+    throw new Error('配置文件需 default 导出对象，且必须包含 sidebar 数组')
+  }
+  const config: DocsConfig = {
+    title: user.title ?? '文档站',
+    description: user.description,
+    lang: user.lang ?? 'zh-CN',
+    nav: user.nav,
+    sidebar: user.sidebar,
+    locales: user.locales,
+    contentDir: user.contentDir ?? '.',
+    outDir: user.outDir ?? 'dist',
+  }
+  return { config, configDir: path.dirname(resolved) }
+}

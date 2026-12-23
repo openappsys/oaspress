@@ -1,0 +1,333 @@
+/**
+ * oaspress 示例站样式：颜色一律引用 @oas-ui/theme 的 CSS 变量 token
+ * （含 html.dark 暗色变体），不写死任何色值。
+ */
+
+:root {
+  --docs-topbar-height: 56px;
+  --docs-sidebar-width: 264px;
+  --docs-toc-width: 220px;
+  --docs-max-width: 1280px;
+  --docs-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Cascadia Mono', monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--oas-color-bg);
+  color: var(--oas-color-text-primary);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+/* ── 顶栏 ─────────────────────────────────────────────── */
+
+.docs-topbar {
+  z-index: 100;
+}
+
+.docs-nav-link {
+  color: var(--oas-color-text-secondary);
+  text-decoration: none;
+  font-size: 14px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.docs-nav-link:hover {
+  color: var(--oas-color-text-primary);
+  background: var(--oas-color-bg-hover);
+}
+
+/* ── 三栏壳层 ─────────────────────────────────────────── */
+
+.docs-shell {
+  display: grid;
+  grid-template-columns: var(--docs-sidebar-width) minmax(0, 1fr) var(--docs-toc-width);
+  gap: 28px;
+  max-width: var(--docs-max-width);
+  margin: 0 auto;
+  padding: calc(var(--docs-topbar-height) + 20px) 24px 24px;
+  align-items: start;
+}
+
+.docs-sidebar-col {
+  position: sticky;
+  top: calc(var(--docs-topbar-height) + 8px);
+  height: calc(100vh - var(--docs-topbar-height) - 16px);
+}
+
+.docs-sidebar {
+  height: 100%;
+}
+
+/* ── 目录（右栏） ─────────────────────────────────────── */
+
+.docs-toc {
+  position: sticky;
+  top: calc(var(--docs-topbar-height) + 24px);
+  font-size: 13px;
+}
+
+.docs-toc-heading {
+  font-weight: 600;
+  color: var(--oas-color-text-secondary);
+  margin-bottom: 8px;
+}
+
+/* ── 正文排版 ─────────────────────────────────────────── */
+
+.docs-content h1,
+.docs-content h2,
+.docs-content h3,
+.docs-content h4 {
+  line-height: 1.4;
+  margin: 1.6em 0 0.6em;
+  scroll-margin-top: calc(var(--docs-topbar-height) + 16px);
+}
+
+.docs-content h1 {
+  font-size: 2em;
+  margin-top: 0.4em;
+}
+
+.docs-content h2 {
+  font-size: 1.5em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--oas-color-border);
+}
+
+.docs-content h3 {
+  font-size: 1.2em;
+}
+
+.docs-content p {
+  margin: 0.8em 0;
+}
+
+.docs-content a {
+  color: var(--oas-color-primary);
+  text-decoration: none;
+}
+
+.docs-content a:hover {
+  text-decoration: underline;
+}
+
+.docs-content ul,
+.docs-content ol {
+  padding-inline-start: 1.5em;
+  margin: 0.8em 0;
+}
+
+.docs-content li + li {
+  margin-top: 0.3em;
+}
+
+.docs-content blockquote {
+  margin: 1em 0;
+  padding-inline-start: 16px;
+  border-inline-start: 3px solid var(--oas-color-border-strong);
+  color: var(--oas-color-text-secondary);
+}
+
+.docs-content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1em 0;
+  font-size: 14px;
+}
+
+.docs-content th,
+.docs-content td {
+  border: 1px solid var(--oas-color-border);
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.docs-content th {
+  background: var(--oas-color-bg-elevated);
+}
+
+.docs-content hr {
+  border: none;
+  border-top: 1px solid var(--oas-color-border);
+  margin: 2em 0;
+}
+
+/* 行内代码 */
+.docs-content code {
+  font-family: var(--docs-font-mono);
+  font-size: 0.9em;
+}
+
+.docs-content :not(pre) > code {
+  background: var(--oas-color-bg-hover);
+  border: 1px solid var(--oas-color-border);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+/* ── 代码块（Shiki 双主题：颜色取自构建期注入的 CSS 变量） ── */
+
+.docs-code {
+  margin: 16px 0;
+  border: 1px solid var(--oas-color-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.docs-code pre {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  font-size: 13.5px;
+  line-height: 1.6;
+  font-family: var(--docs-font-mono);
+  background-color: var(--shiki-light-bg);
+  color: var(--shiki-light);
+}
+
+.docs-code pre code {
+  display: block;
+  font-family: inherit;
+}
+
+.docs-code pre span {
+  color: var(--shiki-light);
+}
+
+html.dark .docs-code pre {
+  background-color: var(--shiki-dark-bg);
+  color: var(--shiki-dark);
+}
+
+html.dark .docs-code pre span {
+  color: var(--shiki-dark);
+}
+
+.docs-code-plain {
+  color: var(--oas-color-text-primary);
+}
+
+html.dark .docs-code-plain {
+  background-color: var(--oas-color-bg-elevated);
+}
+
+/* ── 上下页 ───────────────────────────────────────────── */
+
+.docs-pager {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  max-width: var(--docs-max-width);
+  margin: 0 auto;
+  padding: 8px 24px 56px;
+}
+
+.docs-pager-item {
+  border: 1px solid var(--oas-color-border);
+  border-radius: 12px;
+  padding: 12px 16px;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.docs-pager-item:hover {
+  border-color: var(--oas-color-primary);
+  background: var(--oas-color-bg-hover);
+}
+
+.docs-pager-next {
+  text-align: right;
+}
+
+.docs-pager-label {
+  display: block;
+  font-size: 12px;
+  color: var(--oas-color-text-secondary);
+}
+
+.docs-pager-item strong {
+  display: block;
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+/* ── <oaspress-demo> 示例容器 ─────────────────────────── */
+
+oaspress-demo {
+  display: block;
+  border: 1px solid var(--oas-color-border);
+  border-radius: 12px;
+  margin: 20px 0;
+  background: var(--oas-color-bg);
+  overflow: hidden;
+}
+
+oaspress-demo .demo-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--oas-color-border);
+  background: var(--oas-color-bg-elevated);
+}
+
+oaspress-demo .demo-title {
+  font-size: 13px;
+  color: var(--oas-color-text-secondary);
+}
+
+/* 预览区 = 原有子节点（header / source 之外） */
+oaspress-demo > :not(.demo-header):not(.demo-source) {
+  display: block;
+  padding: 20px 16px;
+}
+
+oaspress-demo .demo-source {
+  border-top: 1px solid var(--oas-color-border);
+}
+
+oaspress-demo .demo-source oas-code {
+  display: block;
+}
+
+/* ── 提示容器与折叠的间距 ─────────────────────────────── */
+
+.docs-content oas-alert,
+.docs-content oas-collapsible {
+  display: block;
+  margin: 16px 0;
+}
+
+/* ── 响应式 ───────────────────────────────────────────── */
+
+@media (max-width: 1024px) {
+  .docs-shell {
+    grid-template-columns: var(--docs-sidebar-width) minmax(0, 1fr);
+  }
+
+  .docs-toc {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .docs-shell {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 16px;
+  }
+
+  .docs-sidebar-col {
+    display: none;
+  }
+}
