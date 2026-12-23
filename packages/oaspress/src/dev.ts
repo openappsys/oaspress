@@ -57,6 +57,31 @@ function isPageRequest(pathname: string): boolean {
   return !last.includes('.') || last.endsWith('.html')
 }
 
+/**
+ * 是否是 Vite 内部 / 保留路径或带 Vite 查询标记的模块请求：
+ * 前置中间件（configureServer 注册，抢在 Vite 内部中间件之前）必须先放行，
+ * 否则 `/@vite/client` 这类无扩展名内部路径会被当成页面请求返回 404 HTML，
+ * 客户端入口随之失效。普通查询串（如 `?foo=1`）不算内部请求。
+ */
+function isViteInternalRequest(rawUrl: string): boolean {
+  const url = new URL(rawUrl, 'http://localhost')
+  const pathname = url.pathname
+  if (
+    pathname.startsWith('/@vite/') ||
+    pathname.startsWith('/@id/') ||
+    pathname.startsWith('/@fs/') ||
+    pathname.startsWith('/@react-refresh') ||
+    pathname === '/__vite_ping' ||
+    pathname.startsWith('/node_modules/')
+  ) {
+    return true
+  }
+  const search = url.search
+  if (!search) return false
+  // 仅匹配 Vite 专属 query 标记；普通业务查询串（?foo=1）仍按页面请求处理
+  return /[?&](import|direct|raw|url|worker|inline|t=[^&]*)/.test(search)
+}
+
 /** 启动 dev server（长驻进程，启动即返回）。 */
 export async function startDevServer(options: {
   config: DocsConfig
@@ -279,6 +304,11 @@ export async function startDevServer(options: {
   // 路由渲染：页面请求未命中返回 404 页，
   // 资源请求（带扩展名且非 .html）交给后续中间件
   const routeMiddleware: Connect.NextHandleFunction = (req, res, next) => {
+    // Vite 内部 / 模块请求直接放行，交还 Vite 内部中间件（避免白跑渲染或误返 404）
+    if (req.method === 'GET' && isViteInternalRequest(req.url ?? '/')) {
+      next()
+      return
+    }
     void (async () => {
       const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
       const page = await renderRoute(pathname)
