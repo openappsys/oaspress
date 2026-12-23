@@ -283,6 +283,13 @@ function syncShell(doc: Document): void {
     const tooltip = newBackTop.getAttribute('tooltip') ?? ''
     if (tooltip) currentBackTop.setAttribute('tooltip', tooltip)
   }
+
+  // 搜索弹层（body 级单例，SPA 换页不替换）：空态文案词表随新文档同步；
+  // 词表更新后空态文案由搜索模块的 html lang 变化监听按新语言重渲染
+  const newSearchStrings = doc.querySelector('oas-command.docs-search-command')?.getAttribute('data-search-strings')
+  if (newSearchStrings !== null && newSearchStrings !== undefined) {
+    document.querySelector('oas-command.docs-search-command')?.setAttribute('data-search-strings', newSearchStrings)
+  }
 }
 
 /** 换页后回填壳层控件状态：主题开关 checked、语言控件当前值。 */

@@ -10,6 +10,7 @@ import { build } from 'vite'
 import { collectLanguages, createHighlighterFor, MarkdownPipeline, parseFrontmatter, renderCustomHtmlPage } from './markdown.js'
 import { buildPager, relPrefix, renderLayout, type PageAssets } from './layout.js'
 import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar } from './i18n.js'
+import { buildSearchIndex } from './search-index.js'
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -211,6 +212,8 @@ export async function buildSite(options: {
       assets,
       pager: buildPager(effectiveSidebar(locale, config), page.route),
       localeRoutes,
+      // 索引在本函数末尾随构建产出：入口地址交给客户端动态加载
+      searchReady: config.search !== false,
     })
     const outFile =
       page.route === '/' ? path.join(outDir, 'index.html') : path.join(outDir, page.route, 'index.html')
@@ -242,6 +245,9 @@ export async function buildSite(options: {
       },
       pager: { prev: null, next: null },
       localeRoutes,
+      searchIgnore: true,
+      // 404 不进索引（searchIgnore），但搜索入口与弹层与常规页一致（索引随站点产出）
+      searchReady: config.search !== false,
       bodyOverride: [
         `<h1>404</h1>`,
         `<p class="docs-404-text">${t404.notFoundText}</p>`,
@@ -318,5 +324,15 @@ export async function buildSite(options: {
       await mkdir(path.dirname(outFile), { recursive: true })
       await writeFile(outFile, parseFrontmatter(source).body, 'utf8')
     }
+  }
+
+  // ── 站内搜索索引（Pagefind）：全部 HTML / 发现文件写完后对 dist 建索引 ──
+  // 页面内容边界由 layout 写入的声明式属性控制（正文 data-pagefind-body、404 整页
+  // data-pagefind-ignore、.md 镜像等非 HTML 天然不参与）；失败则构建中止
+  if (config.search !== false) {
+    const indexed = await buildSearchIndex(outDir)
+    console.log(
+      `oaspress search: indexed ${indexed.pages} pages → ${path.relative(process.cwd(), indexed.outputDir)}`,
+    )
   }
 }

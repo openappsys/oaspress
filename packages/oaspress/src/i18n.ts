@@ -217,6 +217,14 @@ export interface UiStrings {
   copyCodeLabel: string
   /** 语言切换控件 aria-label。 */
   langSwitchLabel: string
+  /** 顶栏搜索入口可见文案与 aria-label。 */
+  searchLabel: string
+  searchTooltip: string
+  /** 搜索弹层空态文案：初始提示 / 无结果（{query} 占位）/ dev 不可用 / 加载失败。 */
+  searchPrompt: string
+  searchNoResults: string
+  searchUnavailable: string
+  searchLoadFailed: string
   /** llms 产出里「不在 sidebar 的页面」分组名。 */
   otherGroup: string
 }
@@ -236,6 +244,12 @@ const ZH_STRINGS: UiStrings = {
   copy: '复制',
   copyCodeLabel: '复制代码',
   langSwitchLabel: '切换语言',
+  searchLabel: '搜索',
+  searchTooltip: '搜索文档（Ctrl K）',
+  searchPrompt: '输入关键词，搜索站内文档',
+  searchNoResults: '未找到与「{query}」相关的内容',
+  searchUnavailable: '搜索仅在构建产物（oaspress build / preview）中可用',
+  searchLoadFailed: '搜索加载失败，请稍后重试',
   otherGroup: '其他',
 }
 
@@ -254,6 +268,12 @@ const EN_STRINGS: UiStrings = {
   copy: 'Copy',
   copyCodeLabel: 'Copy code',
   langSwitchLabel: 'Switch language',
+  searchLabel: 'Search',
+  searchTooltip: 'Search docs (Ctrl K)',
+  searchPrompt: 'Type keywords to search the docs',
+  searchNoResults: 'No results for "{query}"',
+  searchUnavailable: 'Search is only available in the built site (oaspress build / preview)',
+  searchLoadFailed: 'Failed to load search, please try again later',
   otherGroup: 'Other',
 }
 

@@ -68,6 +68,92 @@ oas-anchor {
   background: var(--oas-color-bg-hover);
 }
 
+/* ── 顶栏搜索入口 ─────────────────────────────────────── */
+
+/* 原生 button（交互由客户端事件委托承担）：颜色一律走主题 token，含暗色变体 */
+.docs-search-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 10px;
+  border: 1px solid var(--oas-color-border);
+  border-radius: 999px;
+  background: var(--oas-color-bg-elevated);
+  color: var(--oas-color-text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+
+.docs-search-trigger:hover {
+  color: var(--oas-color-text-primary);
+  border-color: var(--oas-color-border-strong);
+  background: var(--oas-color-bg-hover);
+}
+
+.docs-search-trigger:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 1px;
+}
+
+.docs-search-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+/* 快捷键标注：内容由 CSS ::before 按根元素 data-platform 给出（Ctrl K / ⌘K），
+   SPA 换页与语言切换后自动生效，无需客户端逐元素回填 */
+.docs-search-kbd::before {
+  content: 'Ctrl K';
+  font-family: var(--docs-font-mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px solid var(--oas-color-border);
+  border-radius: 6px;
+  background: var(--oas-color-bg);
+  color: var(--oas-color-text-secondary);
+}
+
+html[data-platform='mac'] .docs-search-kbd::before {
+  content: '⌘K';
+}
+
+@media (max-width: 768px) {
+  .docs-search-text,
+  .docs-search-kbd {
+    display: none;
+  }
+
+  .docs-search-trigger {
+    padding: 7px;
+  }
+}
+
+/* ── 搜索弹层（oas-command） ──────────────────────────── */
+
+/* 升级前隐藏宿主：空态插槽是 light DOM 明文，未升级（或禁 JS）时会在页尾裸露；
+   升级后组件接管（浮层在 shadow/portal 内），宿主本体是空盒占位 */
+oas-command.docs-search-command {
+  display: block;
+}
+
+oas-command.docs-search-command:not(:defined) {
+  display: none;
+}
+
+/* 空态文案（slot="empty"）：初始提示 / 无结果 / dev 不可用 / 加载失败 */
+.docs-search-empty {
+  padding: 32px 20px;
+  text-align: center;
+  color: var(--oas-color-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 /* ── 三栏壳层 ─────────────────────────────────────────── */
 
 .docs-shell {

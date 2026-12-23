@@ -12,6 +12,7 @@ import '@oas-ui/ui/navigation/app-bar'
 import '@oas-ui/ui/navigation/anchor'
 import '@oas-ui/ui/navigation/breadcrumb'
 import '@oas-ui/ui/navigation/back-top'
+import '@oas-ui/ui/navigation/command'
 import '@oas-ui/ui/layout/sidebar'
 import '@oas-ui/ui/form/switch'
 import '@oas-ui/ui/form/select'
@@ -21,6 +22,7 @@ import '@oas-ui/theme'
 import './site.css'
 import { defineDocsDemoElement } from './demo-element.js'
 import { bootRouter, localeKeyFromPathname, navigateTo } from './router.js'
+import { bootSearch } from './search.js'
 
 defineDocsDemoElement()
 
@@ -191,6 +193,7 @@ function boot(): void {
   bootShellControls()
   bootSidebarNav()
   bootCodeCopy()
+  bootSearch()
 }
 
 if (document.readyState === 'loading') {

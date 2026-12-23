@@ -85,6 +85,12 @@ export interface DocsConfig {
   /** 作者（可选，写入页面 JSON-LD 的 author 字段）。 */
   author?: string
   /**
+   * 站内搜索（Pagefind 静态索引），默认开启：build 在写完全部页面后对 dist
+   * 建索引（产出 `dist/pagefind/`，客户端运行时动态加载，不进客户端包）；
+   * `false` 跳过索引并隐藏顶栏搜索入口。dev 模式不建索引，搜索入口给出提示。
+   */
+  search?: boolean
+  /**
    * 多语言：key 是 URL 前缀段；`root` = 默认语言（无前缀，内容取 contentDir 顶层），
    * 其余 key 对应 `/{key}/...` 路由（内容取 contentDir 下同名目录）。
    * 显式声明 `root` 才启用多语言；缺省或不带 root（含旧格式 `{ 'zh-CN': { label } }`）

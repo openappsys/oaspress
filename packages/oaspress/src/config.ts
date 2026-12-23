@@ -51,6 +51,7 @@ export async function loadConfig(
     siteUrl: user.siteUrl ? user.siteUrl.replace(/\/+$/, '') : undefined,
     llms: user.llms,
     author: user.author,
+    search: user.search,
   }
   return { config, configDir: path.dirname(resolved) }
 }

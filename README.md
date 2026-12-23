@@ -24,6 +24,10 @@
   - 语法可组合：`​```ts diff line-numbers {1,3}`；
 - **导航辅助**：面包屑（`oas-breadcrumb`，由 sidebar / nav 推导「首页 / 分组 / 页面」，
   随 SPA 内容区换页更新）；页脚（`config.footer`，静态壳层）；回到顶部（`oas-back-top`）；
+- **站内搜索**：build 用 Pagefind 对产物建索引（`dist/pagefind/`，默认开启，`search: false`
+  关闭）；顶栏搜索入口 + `oas-command` 搜索弹层（Ctrl/Cmd+K 唤起、↑/↓ 选择、Enter 打开、
+  Esc 关闭），索引运行时动态加载、不进客户端包；多语言站点按每页 `html lang` 分语言检索
+  （详见下方「站内搜索」）；
 - **SEO 与发现性**：每页 head 补全 canonical / Open Graph / Twitter card /
   `generator` / JSON-LD（WebPage + WebSite）；多语言时补 hreflang alternate
   （含 `x-default` 指向默认语言）；SPA 换页同步 head SEO 元信息；
@@ -40,7 +44,8 @@
 - **壳层**：`oas-app-bar` 顶栏、`oas-sidebar` 侧栏、`oas-anchor` 页内目录、
   `oas-breadcrumb` 面包屑、`oas-back-top` 回到顶部、
   `oas-switch` 深色模式开关（`html.dark`，遵循 oas-ui 主题约定，localStorage 持久化）、
-  `oas-select` 语言切换（多语言时出现在顶栏 trailing 区，单语言自动隐藏）；
+  `oas-select` 语言切换（多语言时出现在顶栏 trailing 区，单语言自动隐藏）、
+  搜索入口（顶栏 trailing 区，打开 `oas-command` 搜索弹层，见「站内搜索」）；
 - **dev**：Vite dev server 中间件实时渲染 markdown 路由，md 变更整页刷新；
   `/robots.txt`、`/sitemap.xml`（需 `siteUrl`）、`/llms.txt`、`/llms-full.txt` 与
   每页 `*.md` 镜像按请求动态生成（与 build 静态产出一致）；
@@ -113,6 +118,7 @@ export default {
 | `siteUrl` | `string` | 站点规范根 URL（如 `https://docs.example.com`），末尾斜杠自动归一化。存在时产出 canonical / `og:url` / `sitemap.xml` / robots.txt Sitemap 行与 llms 绝对链接；缺省时跳过依赖绝对 URL 的输出。 |
 | `llms` | `boolean \| { title?, description? }` | llms 产出开关，默认开启；`false` 关闭全部 llms 输出；对象可覆盖 `llms.txt` / `llms-full.txt` 头部的标题与描述。 |
 | `author` | `string` | 作者（可选，写入页面 JSON-LD 的 `author` 字段）。 |
+| `search` | `boolean` | 站内搜索（Pagefind 静态索引）开关，默认开启；`false` 时 build 跳过索引且不渲染顶栏搜索入口。详见「站内搜索」。 |
 
 ## 多语言
 
@@ -148,7 +154,8 @@ locales: {
 （标题 / 导航链接 / 语言控件当前值 / 主题开关）、页脚与回到顶部 tooltip。
 
 **界面文案**：框架内置词表（`本页目录 / 上一页 / 下一页 / 深色模式 / 回到顶部 /
-页面不存在 / 返回首页 / 首页 / 复制` 等）按 locale 的 `lang` 提供 zh / en 两套；
+页面不存在 / 返回首页 / 首页 / 复制 / 搜索 / 搜索文档 / 搜索弹层空态与降级提示` 等）
+按 locale 的 `lang` 提供 zh / en 两套；
 未知语言一律回落**英文**。语言前缀 locale 未显式给 `lang` 时默认取 key
 （`en` → `en`），root 回退顶层 `lang`。
 
@@ -186,6 +193,40 @@ twitter / JSON-LD 同步到当前 head（新页缺失则移除对应标签）。
 
 dev 模式下这些文件按请求动态生成（内容与 build 一致），便于本地核对。
 
+## 站内搜索
+
+`search` 配置默认开启（`search: false` 关闭）。搜索由两半组成：
+
+**构建期（索引）**：`oaspress build` 在写完全部页面与发现文件后，用 Pagefind
+（构建期 Node API，随 oaspress 依赖安装）对 dist 建索引，产出 `dist/pagefind/`
+（`pagefind.js` 入口 + 分语言索引 + wasm）。索引内容由页面里的声明式属性控制，
+框架自动写入：
+
+- 每页正文区带 `data-pagefind-body`（只索引 `.docs-content`，顶栏 / 侧栏 / 目录 /
+  页脚 / 上下页不进索引）；
+- `404.html` 整页 `data-pagefind-ignore`（不进索引）；
+- 每页 `.md` 镜像与静态资源为非 HTML，天然不参与。
+
+**客户端（搜索 UI）**：顶栏搜索入口（trailing 区，`Ctrl K` / macOS `⌘K` 快捷键标注）
+打开 `oas-command` 搜索弹层（oas-ui 组件）：键盘 ↑/↓ 选择、Enter 打开、Esc 关闭、
+Ctrl/Cmd+K 全局唤起与焦点归还均由组件内置。输入防抖 150ms 调 Pagefind 检索
+（`/pagefind/pagefind.js` 由客户端在**运行时动态 import**，不进客户端包），结果取前
+8 条（标题 + 摘要），点击走现有 SPA 路由（不整页刷新）并关闭弹层。
+
+**dev 限制**：dev 模式不建索引（索引只随 build 产出）。dev 下搜索入口仍可见，
+打开弹层显示「搜索仅在构建产物（oaspress build / preview）中可用」；索引缺失 /
+网络失败时弹层内同样给可读提示，不会在 console 抛错。
+
+**多语言**：索引按每页 `<html lang>` 自动分语言（`zh-CN` 站点内容与 `en` 目录各自
+成索引）；检索语言跟随当前页 `html lang`——中文页搜中文、英文页搜英文；SPA 切换
+语言后客户端自动按新语言重建检索（无需整页刷新）。中文按词分割（Pagefind 对
+CJK 的分词支持），搜索 `每個` / `月` 等分词均可命中。
+
+约定：`dist/pagefind/` 里除索引外还会带 Pagefind 自带的可选 UI 文件
+（`pagefind-ui.js` 等），本框架不使用也不会被页面加载，仅占用少量产物体积；
+站点客户端只需保证 `oas-command` 组件已注册（框架注入的 `assets/client.ts`
+已内置）与 `data-search-src` 属性不被移除。
+
 约定：`contentDir`（默认 `.`）下每个 `*.md` 是一个页面——`index.md` → `/`，
 `components/demo.md` → `/components/demo`；每个 `*.html`（自定义页，跳过 `dist` /
 `node_modules` 等目录）同理——`custom-page.html` → `/custom-page`，正文原样进入
@@ -211,7 +252,7 @@ dev 模式下这些文件按请求动态生成（内容与 build 一致），便
 
 ## 非目标（M0 不做）
 
-搜索、版本化、插件系统、MDX/组件式 markdown 扩展。
+版本化、插件系统、MDX/组件式 markdown 扩展。
 这些属于后续里程碑。
 
 ## 已知限制（当前实现）
@@ -220,6 +261,9 @@ dev 模式下这些文件按请求动态生成（内容与 build 一致），便
 - `<oaspress-demo>` 的开标签与闭标签需各独占一行（内容行不限；行内正文提及该标签不受影响）；
 - dev 模式高亮语言在启动时收集，新增未用过的语言需重启 dev；
 - 配置文件变更需重启 dev；
+- 站内搜索只在构建产物中可用（dev 不建索引，弹层给可读提示）；
+  搜索入口的快捷键标注按根元素 `data-platform` 呈现（macOS 显示 ⌘K），
+  由站点客户端启动时检测；
 - 多语言：前缀 locale 的 sidebar 若缺省回退顶层配置（链接加前缀后指向该语言，
   未翻译的页面会是死链），建议每个 locale 显式配置自己的 sidebar；
   当前路由无对应翻译页时，语言切换落到目标语言首页；

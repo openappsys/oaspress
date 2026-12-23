@@ -10,6 +10,8 @@ export default {
   // 示例占位站点根：部署时替换为真实域名（影响 canonical / og:url / sitemap / llms 链接）
   siteUrl: 'https://docs.example.com',
   lang: 'zh-CN',
+  // 站内搜索（Pagefind 静态索引）：默认开启，显式写出以便演示；false 则跳过索引并隐藏搜索入口
+  search: true,
   nav: [
     { text: '首页', link: '/' },
     { text: '组件演示', link: '/components/demo' },

@@ -23,6 +23,7 @@ export {
 } from './ssg.js'
 export { startDevServer } from './dev.js'
 export { startPreviewServer } from './preview.js'
+export { buildSearchIndex, type SearchIndexResult } from './search-index.js'
 export {
   absolutePageUrl,
   buildLlmsFullTxt,

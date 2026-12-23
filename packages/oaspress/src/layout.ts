@@ -7,6 +7,10 @@
  * 多语言：按路由所属 locale 取生效的 title / nav / sidebar / footer（链接自动
  * 加前缀）与界面文案词表；多语言时顶栏渲染语言切换控件（oas-select，
  * data-routes 携带各语言路由清单供客户端做 SPA 换页存在性判定）。
+ *
+ * 站内搜索：顶栏渲染搜索入口（原生 button），body 末尾渲染 oas-command 搜索弹层
+ * （单例，SPA 换页不替换）；正文区声明 data-pagefind-body、404 页声明
+ * data-pagefind-ignore，构建期由 Pagefind 按声明建索引（见 search-index.ts）。
  */
 
 import { absolutePageUrl, normalizeSiteUrl, renderSeoHead } from './seo.js'
@@ -61,6 +65,18 @@ export interface LayoutInput extends RenderedPage {
    * 缺省视为单语言。
    */
   localeRoutes?: Record<string, string[]>
+  /**
+   * 渲染顶栏搜索入口与搜索弹层（缺省取 `config.search !== false`）。
+   * dev 保持默认（true）：入口可见，弹层给出「仅构建产物可用」提示。
+   */
+  searchUi?: boolean
+  /**
+   * 搜索索引已随构建产出（`dist/pagefind/`）：渲染 data-search-src，
+   * 客户端据此决定动态加载索引还是给降级提示。仅 build 传 true。
+   */
+  searchReady?: boolean
+  /** 整页不进搜索索引（404 页）：body 加 data-pagefind-ignore，且正文不加 data-pagefind-body。 */
+  searchIgnore?: boolean
 }
 
 /** 主题初始化：早于首帧应用 dark 类，避免闪烁。 */
@@ -234,6 +250,57 @@ function hreflangAlternates(
   return out
 }
 
+/**
+ * 顶栏搜索入口（原生 button，交互由客户端事件委托承担）：
+ * 可见文案 + aria-label 走 locale 词表；快捷键标注（Ctrl K / ⌘K）由
+ * CSS ::before 按根元素 data-platform 提供，SPA 换页与语言切换自动生效。
+ */
+function renderSearchTrigger(searchLabel: string, searchTooltip: string): string {
+  return (
+    `<button class="docs-search-trigger" id="docs-search-trigger" slot="trailing" type="button"` +
+    ` aria-label="${escapeHtml(searchTooltip)}" aria-haspopup="dialog">` +
+    `<svg class="docs-search-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none"` +
+    ` stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+    `<circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg>` +
+    `<span class="docs-search-text">${escapeHtml(searchLabel)}</span>` +
+    `<kbd class="docs-search-kbd" aria-hidden="true"></kbd>` +
+    `</button>`
+  )
+}
+
+/** 搜索弹层空态文案（客户端按状态更新：提示 / 无结果 / dev 不可用 / 加载失败）。 */
+export interface SearchStrings {
+  prompt: string
+  noResults: string
+  unavailable: string
+  loadFailed: string
+}
+
+/**
+ * 搜索弹层（oas-command 单例，置于 body 末尾，SPA 换页不替换）：
+ * - should-filter="false"：过滤完全交给 Pagefind，组件只负责键盘导航与浮层交互；
+ * - Ctrl/Cmd+K 唤起由组件内置 hotkey（默认 mod+k）承担；
+ * - data-search-strings 携带空态文案词表（客户端换页时随新文档同步）；
+ * - data-search-src 指向构建产物的 pagefind 入口（仅索引已产出时渲染），
+ *   客户端运行时动态加载，不进客户端包；
+ * - 空态插槽文案由构建期按 locale 预渲染（首帧正确），客户端接管后按状态更新。
+ */
+function renderSearchCommand(
+  searchReady: boolean,
+  rel: string,
+  strings: SearchStrings,
+  prompt: string,
+): string {
+  const srcAttr = searchReady ? ` data-search-src="${escapeHtml(rel + 'pagefind/pagefind.js')}"` : ''
+  return (
+    `<oas-command id="docs-search-command" class="docs-search-command" should-filter="false"` +
+    ` data-search-strings='${jsonAttr(strings)}'${srcAttr}` +
+    ` aria-label="${escapeHtml(strings.prompt)}">` +
+    `<div slot="empty" class="docs-search-empty">${escapeHtml(prompt)}</div>` +
+    `</oas-command>`
+  )
+}
+
 /** 生成整页 HTML。 */
 export function renderLayout(input: LayoutInput): string {
   const { config, route } = input
@@ -318,6 +385,28 @@ export function renderLayout(input: LayoutInput): string {
     t.langSwitchLabel,
   )
 
+  // 搜索：入口/弹层可见性（config.search === false 且未显式覆盖时不渲染）；
+  // searchReady 仅 build 传 true（索引已落盘），dev 弹层给出降级提示
+  const searchUi = input.searchUi ?? config.search !== false
+  const searchReady = searchUi && input.searchReady === true
+  const searchTriggerHtml = searchUi ? renderSearchTrigger(t.searchLabel, t.searchTooltip) : ''
+  const searchCommandHtml = searchUi
+    ? renderSearchCommand(
+        searchReady,
+        rel,
+        {
+          prompt: t.searchPrompt,
+          noResults: t.searchNoResults,
+          unavailable: t.searchUnavailable,
+          loadFailed: t.searchLoadFailed,
+        },
+        t.searchPrompt,
+      )
+    : ''
+  // 索引内容边界（声明式，Pagefind 构建期识别）：只索引正文区；404 整页排除
+  const pagefindBodyAttr = searchUi && !input.searchIgnore ? ' data-pagefind-body' : ''
+  const pagefindIgnoreAttr = input.searchIgnore ? ' data-pagefind-ignore' : ''
+
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -331,9 +420,10 @@ ${seoHtml}
   <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
   ${scriptsHtml}
 </head>
-<body>
+<body${pagefindIgnoreAttr}>
   <oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed">
     ${navHtml}
+    ${searchTriggerHtml}
     ${langSwitchHtml}
     <oas-switch id="docs-theme-switch" size="small" slot="trailing">${escapeHtml(t.darkMode)}</oas-switch>
   </oas-app-bar>
@@ -341,7 +431,7 @@ ${seoHtml}
     <aside class="docs-sidebar-col">
       <oas-sidebar class="docs-sidebar" items='${jsonAttr(sidebarVm)}' active="${escapeHtml(route)}"></oas-sidebar>
     </aside>
-    <main class="docs-content" id="docs-main" tabindex="-1">
+    <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
 ${breadcrumbHtml}${bodyHtml}
     </main>
     <aside class="docs-toc">${tocHtml}
@@ -352,6 +442,7 @@ ${breadcrumbHtml}${bodyHtml}
     ${pagerItem(input.pager.next, 'next')}
   </nav>
   ${renderFooter(footer)}
+  ${searchCommandHtml}
   <oas-back-top tooltip="${escapeHtml(t.backTop)}"></oas-back-top>
 </body>
 </html>
