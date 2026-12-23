@@ -41,6 +41,7 @@ export async function loadConfig(
     lang: user.lang ?? 'zh-CN',
     nav: user.nav,
     sidebar: user.sidebar,
+    footer: user.footer,
     locales: user.locales,
     contentDir: user.contentDir ?? '.',
     outDir: user.outDir ?? 'dist',

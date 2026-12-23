@@ -43,6 +43,15 @@ export async function startPreviewServer(options: {
       filePath = path.join(filePath, 'index.html')
     }
     if (!existsSync(filePath) || !statSync(filePath).isFile()) {
+      // 页面类请求（无扩展名 / .html）回退 404.html；资源请求保持纯文本 404
+      const ext = path.extname(filePath).toLowerCase()
+      const notFoundPath = path.join(root, '404.html')
+      if ((ext === '' || ext === '.html') && existsSync(notFoundPath)) {
+        res.statusCode = 404
+        res.setHeader('Content-Type', MIME['.html'] ?? 'text/html; charset=utf-8')
+        createReadStream(notFoundPath).pipe(res)
+        return
+      }
       res.statusCode = 404
       res.setHeader('Content-Type', 'text/plain; charset=utf-8')
       res.end(`404 Not Found：${pathname}`)

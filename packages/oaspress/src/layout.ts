@@ -6,7 +6,7 @@
  */
 
 import { escapeHtml } from './markdown.js'
-import type { DocsConfig, Heading, PagerLink, RenderedPage } from './types.js'
+import type { DocsConfig, FooterLink, Heading, PagerLink, RenderedPage } from './types.js'
 
 /** 侧栏组件的 items 视图模型（分组 + 子项）。 */
 export interface SidebarVm {
@@ -34,6 +34,8 @@ export interface LayoutInput extends RenderedPage {
   config: DocsConfig
   assets: PageAssets
   pager: { prev: PagerLink | null; next: PagerLink | null }
+  /** 覆盖正文内容（如 404 页）：直接替换 bodyHtml 渲染。 */
+  bodyOverride?: string
 }
 
 /** 主题初始化：早于首帧应用 dark 类，避免闪烁。 */
@@ -92,6 +94,56 @@ export function buildPager(
   }
 }
 
+/** 面包屑项（label + 可选链接；当前页不带链接）。 */
+export interface BreadcrumbCrumb {
+  label: string
+  href?: string
+}
+
+/**
+ * 由 sidebar / nav 配置推导当前页面包屑：首页 / 分组名 / 页面标题。
+ * 根路由不渲染面包屑（首页即层级顶部）；页不在 sidebar 时回退 nav，
+ * 仍找不到则回退页面标题。
+ */
+export function buildBreadcrumb(
+  config: DocsConfig,
+  route: string,
+  pageTitle: string,
+): BreadcrumbCrumb[] {
+  if (route === '/') return []
+  const crumbs: BreadcrumbCrumb[] = [{ label: '首页', href: '/' }]
+  for (const group of config.sidebar) {
+    const item = group.items.find((candidate) => candidate.link === route)
+    if (item) {
+      crumbs.push({ label: group.text }, { label: item.text })
+      return crumbs
+    }
+  }
+  const navItem = (config.nav ?? []).find((item) => item.link === route)
+  crumbs.push({ label: navItem?.text ?? pageTitle })
+  return crumbs
+}
+
+/** 页脚 HTML：config.footer（字符串或 { text, links }），未配置输出空串。 */
+export function renderFooter(config: DocsConfig): string {
+  const footer = config.footer
+  if (!footer) return ''
+  const text = typeof footer === 'string' ? footer : (footer.text ?? '')
+  const links: FooterLink[] = typeof footer === 'string' ? [] : (footer.links ?? [])
+  const textHtml = text ? `<p class="docs-footer-text">${escapeHtml(text)}</p>` : ''
+  const linksHtml =
+    links.length > 0
+      ? `<nav class="docs-footer-links" aria-label="页脚链接">${links
+          .map(
+            (link) =>
+              `<a href="${escapeHtml(link.link)}"${/^https?:/i.test(link.link) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(link.text)}</a>`,
+          )
+          .join('')}</nav>`
+      : ''
+  if (!textHtml && !linksHtml) return ''
+  return `<footer class="docs-footer">${textHtml}${linksHtml}</footer>`
+}
+
 /** 生成整页 HTML。 */
 export function renderLayout(input: LayoutInput): string {
   const { config, route } = input
@@ -125,6 +177,15 @@ export function renderLayout(input: LayoutInput): string {
   `
       : ''
 
+  // 面包屑：随正文一起放在 .docs-content 顶部，SPA 换页随内容区一并替换
+  const crumbs = buildBreadcrumb(config, route, input.title)
+  const breadcrumbHtml =
+    crumbs.length > 0
+      ? `<oas-breadcrumb class="docs-breadcrumb" items='${jsonAttr(crumbs)}' aria-label="面包屑"></oas-breadcrumb>\n`
+      : ''
+
+  const bodyHtml = input.bodyOverride ?? input.bodyHtml
+
   const pagerItem = (item: PagerLink | null, direction: 'prev' | 'next'): string => {
     if (!item) return '<span class="docs-pager-spacer"></span>'
     const label = direction === 'prev' ? '上一页' : '下一页'
@@ -153,7 +214,7 @@ export function renderLayout(input: LayoutInput): string {
       <oas-sidebar class="docs-sidebar" items='${jsonAttr(sidebarVm)}' active="${escapeHtml(route)}"></oas-sidebar>
     </aside>
     <main class="docs-content" id="docs-main" tabindex="-1">
-${input.bodyHtml}
+${breadcrumbHtml}${bodyHtml}
     </main>
     <aside class="docs-toc">${tocHtml}
     </aside>
@@ -162,6 +223,8 @@ ${input.bodyHtml}
     ${pagerItem(input.pager.prev, 'prev')}
     ${pagerItem(input.pager.next, 'next')}
   </nav>
+  ${renderFooter(config)}
+  <oas-back-top tooltip="回到顶部"></oas-back-top>
 </body>
 </html>
 `

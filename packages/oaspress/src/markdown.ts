@@ -8,6 +8,15 @@
 import MarkdownIt from 'markdown-it'
 import type { MarkdownIt as MarkdownItInstance, StateCore, Token } from 'markdown-it'
 import { bundledLanguages, createHighlighter } from 'shiki'
+import type { ShikiTransformer } from 'shiki'
+import {
+  transformerMetaDiff,
+  transformerMetaFocus,
+  transformerMetaHighlight,
+  transformerNotationDiff,
+  transformerNotationFocus,
+  transformerNotationHighlight,
+} from '@shikijs/transformers'
 import { extractDemoBlocks, restoreDemoBlocks } from './demo-source.js'
 import { SlugAllocator } from './toc.js'
 import type { DocsConfig, Heading, RenderedPage } from './types.js'
@@ -137,6 +146,82 @@ export async function createHighlighterFor(langs: string[]): Promise<ShikiHighli
   })
 }
 
+/* ── 代码块增强：围栏 meta / 注释标记 → 行级类名 ──────────────────
+ *
+ * meta 语法（写在语言名后面，空格分隔）：
+ *   ```ts {1,3-5}          → 行高亮（transformerMetaHighlight）
+ *   ```ts focus={2,4-5}    → 行聚焦（transformerMetaFocus，非聚焦行降透明度）
+ *   ```ts add={1} remove={3} → 按行号标增 / 删（transformerMetaDiff）
+ *   ```ts diff             → 行首 `+` / `-` 标增 / 删（下方自写 transformer）
+ *   ```ts line-numbers     → 行号（容器类 + CSS counter，纯 CSS 实现）
+ * 注释标记语法（跟在行尾注释里）：
+ *   // [!code highlight] / // [!code focus] / // [!code ++] / // [!code --]
+ */
+
+/** 无状态 notation / meta transformer（所有围栏共用一份实例）。 */
+const FENCE_TRANSFORMERS: ShikiTransformer[] = [
+  transformerMetaHighlight(),
+  transformerMetaFocus(),
+  transformerMetaDiff(),
+  transformerNotationDiff({ matchAlgorithm: 'v3' }),
+  transformerNotationHighlight({ matchAlgorithm: 'v3' }),
+  transformerNotationFocus({ matchAlgorithm: 'v3' }),
+]
+
+/**
+ * meta `diff`（或语言本身是 diff）专用：行首以 `+` / `-` 开头的行
+ * 分别加 `diff add` / `diff remove` 底色类，内容原样保留不裁剪。
+ */
+function leadingDiffTransformer(code: string): ShikiTransformer {
+  const added = new Set<number>()
+  const removed = new Set<number>()
+  for (const [index, line] of code.split('\n').entries()) {
+    const trimmed = line.trimStart()
+    if (trimmed.startsWith('+')) added.add(index + 1)
+    else if (trimmed.startsWith('-')) removed.add(index + 1)
+  }
+  return {
+    name: 'oaspress:leading-diff',
+    line(node, lineNumber) {
+      if (added.has(lineNumber)) this.addClassToHast(node, 'diff add')
+      else if (removed.has(lineNumber)) this.addClassToHast(node, 'diff remove')
+      return node
+    },
+    pre(node) {
+      if (added.size > 0 || removed.size > 0) this.addClassToHast(node, 'has-diff')
+      return node
+    },
+  }
+}
+
+/** 围栏 meta token（如 `diff` / `line-numbers`）：以空白分隔的独立单词。 */
+function hasMetaToken(meta: string, token: string): boolean {
+  return new RegExp(`(?:^|\\s)${token}(?:\\s|$)`).test(meta)
+}
+
+/**
+ * 折叠 Shiki 行 span 之间的换行文本节点：站点 CSS 把 `.line` 提升为
+ * block 盒（行高亮 / 行号需要整行宽的盒子），保留换行文本节点会产生
+ * 匿名盒导致行距翻倍，先在构建期折叠掉。
+ */
+function collapseLineBreaks(html: string): string {
+  return html.replace(/>\n<span class="line/g, '><span class="line')
+}
+
+/** 渲染代码块容器外壳：顶部条（语言名 + 复制按钮）+ 代码区。 */
+function renderCodeBlockContainer(lang: string, inner: string, lineNumbers: boolean): string {
+  const classes = lineNumbers ? 'docs-code line-numbers' : 'docs-code'
+  return (
+    `<div class="docs-code-block" data-lang="${escapeHtml(lang)}">` +
+    `<div class="docs-code-header">` +
+    `<span class="docs-code-lang">${escapeHtml(lang)}</span>` +
+    `<button type="button" class="docs-code-copy" aria-label="复制代码">复制</button>` +
+    `</div>` +
+    `<div class="${classes}">${inner}</div>` +
+    `</div>`
+  )
+}
+
 interface HeadingTokenState {
   tokens: Array<{
     type: string
@@ -196,23 +281,40 @@ export class MarkdownPipeline {
     this.headings = headings
   }
 
-  /** 代码围栏 → Shiki 双主题静态 HTML；未知语言回退纯文本。 */
+  /**
+   * 代码围栏 → 容器（语言标签 + 复制按钮）+ Shiki 双主题静态 HTML。
+   * meta / 注释标记提供行高亮、行聚焦、diff 标记、行号；未知语言回退纯文本。
+   */
   private renderFence(token: { info: string; content: string }): string {
-    const info = token.info.trim().split(/\s+/)[0] ?? ''
-    const lang = (LANG_ALIAS[info.toLowerCase()] ?? info.toLowerCase()) || 'text'
+    const parts = token.info.trim().split(/\s+/)
+    const langRaw = parts.shift()?.toLowerCase() ?? ''
+    const meta = parts.join(' ')
+    const lang = (LANG_ALIAS[langRaw] ?? langRaw) || 'text'
     const code = token.content.replace(/\n$/, '')
+    const lineNumbers = hasMetaToken(meta, 'line-numbers')
+    const leadingDiff = lang === 'diff' || hasMetaToken(meta, 'diff')
     if (!this.knownLangs.has(lang)) {
-      return `<div class="docs-code"><pre class="docs-code-plain"><code>${escapeHtml(code)}</code></pre></div>`
+      return renderCodeBlockContainer(
+        lang,
+        `<pre class="docs-code-plain"><code>${escapeHtml(code)}</code></pre>`,
+        lineNumbers,
+      )
     }
     try {
       const html = this.highlighter.codeToHtml(code, {
         lang,
         themes: { light: 'github-light', dark: 'github-dark' },
         defaultColor: false,
+        meta: { __raw: meta },
+        transformers: leadingDiff ? [...FENCE_TRANSFORMERS, leadingDiffTransformer(code)] : FENCE_TRANSFORMERS,
       })
-      return `<div class="docs-code">${html}</div>`
+      return renderCodeBlockContainer(lang, collapseLineBreaks(html), lineNumbers)
     } catch {
-      return `<div class="docs-code"><pre class="docs-code-plain"><code>${escapeHtml(code)}</code></pre></div>`
+      return renderCodeBlockContainer(
+        lang,
+        `<pre class="docs-code-plain"><code>${escapeHtml(code)}</code></pre>`,
+        lineNumbers,
+      )
     }
   }
 
@@ -226,5 +328,22 @@ export class MarkdownPipeline {
     const title = data.title ?? this.firstH1 ?? route
     const description = data.description ?? this.siteConfig.description ?? ''
     return { route, title, description, bodyHtml, headings: this.headings }
+  }
+}
+
+/**
+ * 渲染自定义 HTML 页面（content 目录下的 .html 文件）：
+ * 可选 frontmatter（title/description），正文原样作为页面内容放进
+ * `.docs-content`（不经过 markdown 解析，可写原生元素与 `<script>`）。
+ */
+export function renderCustomHtmlPage(source: string, route: string, siteConfig: DocsConfig): RenderedPage {
+  const { data, body } = parseFrontmatter(source)
+  const titleTag = body.match(/<title>([^<]*)<\/title>/i)?.[1]?.trim()
+  return {
+    route,
+    title: data.title ?? titleTag ?? route,
+    description: data.description ?? siteConfig.description ?? '',
+    bodyHtml: body.trim(),
+    headings: [],
   }
 }

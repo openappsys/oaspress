@@ -85,6 +85,21 @@ function routableUrlFrom(anchor: HTMLAnchorElement): URL | null {
   return url
 }
 
+/**
+ * 事件 → 链接元素。click / pointerenter 是 composed 事件：shadow DOM 内
+ * 链接（如面包屑）在 document 监听里被重定向到宿主元素，closest 找不到，
+ * 需沿 composedPath 自内向外找真实链接。
+ */
+function anchorFromEvent(event: Event): HTMLAnchorElement | null {
+  for (const node of event.composedPath()) {
+    if (node instanceof Element) {
+      const anchor = node.closest('a[href]')
+      if (anchor instanceof HTMLAnchorElement) return anchor
+    }
+  }
+  return null
+}
+
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
@@ -274,10 +289,8 @@ function maybePrefetch(anchor: HTMLAnchorElement): void {
 function onClick(event: MouseEvent): void {
   if (event.defaultPrevented || event.button !== 0) return
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-  const target = event.target
-  if (!(target instanceof Element)) return
-  const anchor = target.closest('a[href]')
-  if (!(anchor instanceof HTMLAnchorElement)) return
+  const anchor = anchorFromEvent(event)
+  if (!anchor) return
   const url = routableUrlFrom(anchor)
   if (!url) return
   event.preventDefault()
@@ -285,17 +298,13 @@ function onClick(event: MouseEvent): void {
 }
 
 function onPointerEnter(event: PointerEvent): void {
-  const target = event.target
-  if (!(target instanceof Element)) return
-  const anchor = target.closest('a[href]')
-  if (anchor instanceof HTMLAnchorElement) maybePrefetch(anchor)
+  const anchor = anchorFromEvent(event)
+  if (anchor) maybePrefetch(anchor)
 }
 
 function onFocusIn(event: FocusEvent): void {
-  const target = event.target
-  if (!(target instanceof Element)) return
-  const anchor = target.closest('a[href]')
-  if (anchor instanceof HTMLAnchorElement) maybePrefetch(anchor)
+  const anchor = anchorFromEvent(event)
+  if (anchor) maybePrefetch(anchor)
 }
 
 function onPopState(): void {

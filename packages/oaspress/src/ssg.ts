@@ -5,9 +5,9 @@
 import { readdir, readFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { build } from 'vite'
-import { collectLanguages, createHighlighterFor, MarkdownPipeline } from './markdown.js'
+import { collectLanguages, createHighlighterFor, MarkdownPipeline, renderCustomHtmlPage } from './markdown.js'
 import { buildPager, relPrefix, renderLayout, type PageAssets } from './layout.js'
-import type { DocsConfig } from './types.js'
+import type { DocsConfig, RenderedPage } from './types.js'
 
 export interface SitePaths {
   contentDir: string
@@ -24,29 +24,29 @@ export function resolvePaths(config: DocsConfig, configDir: string): SitePaths {
 
 const SKIP_DIR_NAMES = new Set(['node_modules', '.git', 'dist'])
 
-/** 递归收集内容目录下全部 .md 文件（跳过 node_modules / .git / dist）。 */
-async function walkMarkdown(dir: string, acc: string[]): Promise<void> {
+/** 递归收集内容目录下全部内容文件：.md（markdown 页）与 .html（自定义页）。 */
+async function walkContent(dir: string, acc: string[]): Promise<void> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       if (SKIP_DIR_NAMES.has(entry.name)) continue
-      await walkMarkdown(path.join(dir, entry.name), acc)
-    } else if (entry.isFile() && entry.name.endsWith('.md')) {
+      await walkContent(path.join(dir, entry.name), acc)
+    } else if (entry.isFile() && (entry.name.endsWith('.md') || entry.name.endsWith('.html'))) {
       acc.push(path.join(dir, entry.name))
     }
   }
 }
 
-/** 递归收集内容目录下全部 .md 文件。 */
-export async function scanMarkdownFiles(contentDir: string): Promise<string[]> {
+/** 递归收集内容目录下全部内容文件（.md / .html）。 */
+export async function scanContentFiles(contentDir: string): Promise<string[]> {
   const files: string[] = []
-  await walkMarkdown(contentDir, files)
+  await walkContent(contentDir, files)
   return files.sort()
 }
 
-/** 内容文件路径 → 路由（index.md → '/'，components/demo.md → '/components/demo'）。 */
+/** 内容文件路径 → 路由（index.md → '/'，components/demo.md → '/components/demo'，custom.html 同理）。 */
 export function routeFromPath(contentDir: string, file: string): string {
   const rel = path.relative(contentDir, file).replace(/\\/g, '/')
-  const withoutExt = rel.replace(/\.md$/, '')
+  const withoutExt = rel.replace(/\.(md|html)$/, '')
   if (withoutExt === 'index') return '/'
   return `/${withoutExt}`
 }
@@ -94,19 +94,30 @@ export async function buildSite(options: {
   const { config, configDir } = options
   const { contentDir, outDir } = resolvePaths(config, configDir)
 
-  const files = await scanMarkdownFiles(contentDir)
+  const files = await scanContentFiles(contentDir)
   const clientEntry = path.join(contentDir, 'assets', 'client.ts')
 
   await assertSubpathImports(clientEntry)
 
-  const sources = await Promise.all(files.map((file) => readFile(file, 'utf8')))
-  const highlighter = await createHighlighterFor(collectLanguages(sources))
+  // 高亮语言集合只来自 markdown 页（自定义 HTML 页不参与 markdown 管线）
+  const mdFiles = files.filter((file) => file.endsWith('.md'))
+  const mdSources = new Map(
+    await Promise.all(
+      mdFiles.map(async (file) => [file, await readFile(file, 'utf8')] as const),
+    ),
+  )
+  const highlighter = await createHighlighterFor(collectLanguages([...mdSources.values()]))
   const pipeline = new MarkdownPipeline(highlighter, config)
 
-  const pages = files.map((file, i) => {
+  const pages: Array<{ route: string; rendered: RenderedPage }> = []
+  for (const file of files) {
     const route = routeFromPath(contentDir, file)
-    return { route, rendered: pipeline.render(sources[i], route) }
-  })
+    if (file.endsWith('.html')) {
+      pages.push({ route, rendered: renderCustomHtmlPage(await readFile(file, 'utf8'), route, config) })
+    } else {
+      pages.push({ route, rendered: pipeline.render(mdSources.get(file) ?? '', route) })
+    }
+  }
 
   // 1) 客户端资源（oas-ui 组件 + 主题 + 站点样式），带 manifest 以便拿到 hash 文件名
   await build({
@@ -129,8 +140,8 @@ export async function buildSite(options: {
     throw new Error(`构建产物缺少客户端入口（manifest 未找到 assets/client.ts）`)
   }
 
-  // 2) 每页套 layout 写 HTML（资源用页面深度对应的相对路径）
-  for (const page of pages) {
+  // 每页套 layout 写 HTML（资源用页面深度对应的相对路径）
+  const writePage = async (page: { route: string; rendered: RenderedPage }): Promise<void> => {
     const rel = relPrefix(page.route)
     const assets: PageAssets = {
       scripts: [rel + entry.file],
@@ -147,4 +158,33 @@ export async function buildSite(options: {
     await mkdir(path.dirname(outFile), { recursive: true })
     await writeFile(outFile, html, 'utf8')
   }
+  for (const page of pages) {
+    await writePage(page)
+  }
+
+  // 404：挂在站点根（任意深度未知路由都能用根相对资源），
+  // 不在 sidebar 中（无上下页、无面包屑），preview / 静态托管按 404 状态返回本页
+  const rel = relPrefix('/')
+  await writeFile(
+    path.join(outDir, '404.html'),
+    renderLayout({
+      route: '/',
+      title: '页面不存在',
+      description: '',
+      headings: [],
+      bodyHtml: '',
+      config,
+      assets: {
+        scripts: [rel + entry.file],
+        styles: (entry.css ?? []).map((css) => rel + css),
+      },
+      pager: { prev: null, next: null },
+      bodyOverride: [
+        `<h1>404</h1>`,
+        `<p class="docs-404-text">页面不存在或已被移动。</p>`,
+        `<p><a href="/">返回首页</a></p>`,
+      ].join('\n'),
+    }),
+    'utf8',
+  )
 }

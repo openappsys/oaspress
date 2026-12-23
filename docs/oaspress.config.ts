@@ -14,8 +14,18 @@ export default {
   ],
   sidebar: [
     { text: '指南', items: [{ text: '介绍', link: '/' }] },
-    { text: '示例', items: [{ text: '组件演示', link: '/components/demo' }] },
+    {
+      text: '示例',
+      items: [
+        { text: '组件演示', link: '/components/demo' },
+        { text: '自定义页面', link: '/custom-page' },
+      ],
+    },
   ],
+  footer: {
+    text: 'oaspress 示例站 · 客户端零框架',
+    links: [{ text: '组件演示', link: '/components/demo' }],
+  },
   locales: {
     'zh-CN': { label: '简体中文' },
   },

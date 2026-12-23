@@ -23,6 +23,18 @@ export interface LocaleOption {
   label: string
 }
 
+/** 页脚链接。 */
+export interface FooterLink {
+  text: string
+  link: string
+}
+
+/** 页脚配置（`footer` 也可直接给字符串，等价于只设 text）。 */
+export interface FooterConfig {
+  text?: string
+  links?: FooterLink[]
+}
+
 /** oaspress.config.ts 的 default 导出类型。 */
 export interface DocsConfig {
   /** 站点标题（顶栏与页面 title 后缀）。 */
@@ -35,6 +47,8 @@ export interface DocsConfig {
   nav?: NavItem[]
   /** 左侧边栏分组（决定页面顺序与上下页推导）。 */
   sidebar: SidebarGroup[]
+  /** 页脚：字符串或 { text, links }。渲染为每页底部的静态页脚。 */
+  footer?: string | FooterConfig
   /** 多语言（M0 仅保留字段，不做路由）。 */
   locales?: Record<string, LocaleOption>
   /** 内容目录（相对配置文件目录），默认 `.`。 */

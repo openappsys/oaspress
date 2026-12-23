@@ -2,6 +2,8 @@
 
 export type {
   DocsConfig,
+  FooterConfig,
+  FooterLink,
   Heading,
   LocaleOption,
   NavItem,
@@ -11,7 +13,7 @@ export type {
   SidebarLink,
 } from './types.js'
 export { loadConfig, type LoadedConfig } from './config.js'
-export { buildSite, resolvePaths, routeFromPath, scanMarkdownFiles } from './ssg.js'
+export { buildSite, resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
 export { startDevServer } from './dev.js'
 export { startPreviewServer } from './preview.js'
 export {
@@ -20,9 +22,19 @@ export {
   createHighlighterFor,
   escapeHtml,
   parseFrontmatter,
+  renderCustomHtmlPage,
   transformContainers,
   type ShikiHighlighter,
 } from './markdown.js'
-export { renderLayout, buildAnchorVm, buildPager, buildSidebarVm, relPrefix } from './layout.js'
+export {
+  renderLayout,
+  buildAnchorVm,
+  buildBreadcrumb,
+  type BreadcrumbCrumb,
+  buildPager,
+  buildSidebarVm,
+  relPrefix,
+  renderFooter,
+} from './layout.js'
 export { slugify, SlugAllocator } from './toc.js'
 export { extractDemoBlocks, restoreDemoBlocks } from './demo-source.js'

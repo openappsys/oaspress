@@ -1,0 +1,47 @@
+---
+title: 自定义页面
+description: 用一个 .html 文件自定义页面：原生 HTML + 原生脚本，套同一壳层
+---
+
+<div class="custom-page-demo">
+  <h2>这是一个自定义 HTML 页面</h2>
+  <p>
+    本页由 content 目录下的 <code>custom-page.html</code> 文件渲染：不是 markdown，
+    而是一个原生 HTML 文件。构建期框架把文件内容原样放进 <code>.docs-content</code>，
+    套用与 markdown 页相同的壳层（顶栏 / 侧栏 / 目录 / 上下页 / 面包屑 / 页脚），
+    并参与侧栏高亮、上下页推导与 SPA 路由——在 sidebar 配置里按 link 配置即可。
+  </p>
+  <p>页面里可以直接写原生元素与 <code>&lt;script&gt;</code>（换页后脚本会重新执行）：</p>
+  <p><oas-button id="custom-page-btn" type="primary">点我试试</oas-button>
+  <span id="custom-page-count">点击 0 次</span></p>
+</div>
+
+<style>
+  .custom-page-demo {
+    border: 1px dashed var(--oas-color-border-strong);
+    border-radius: 12px;
+    padding: 20px;
+    background: var(--oas-color-bg-elevated);
+  }
+  .custom-page-demo h2 {
+    margin-top: 0;
+  }
+  #custom-page-count {
+    margin-inline-start: 12px;
+    color: var(--oas-color-text-secondary);
+  }
+</style>
+
+<script>
+  (function () {
+    var btn = document.getElementById('custom-page-btn')
+    var label = document.getElementById('custom-page-count')
+    var count = 0
+    if (btn && label) {
+      btn.addEventListener('click', function () {
+        count += 1
+        label.textContent = '点击 ' + count + ' 次'
+      })
+    }
+  })()
+</script>

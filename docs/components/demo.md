@@ -28,7 +28,8 @@ details 容器由 `oas-collapsible` 渲染，内容默认展开，点击标题�
 
 ## 代码块
 
-代码围栏在构建期由 Shiki 高亮为静态 HTML，浅色 / 暗色双主题跟随站点主题切换：
+代码围栏在构建期由 Shiki 高亮为静态 HTML，浅色 / 暗色双主题跟随站点主题切换。
+每个代码块带顶部条：语言标签 + 复制按钮（点击后文案切换为「已复制」）。
 
 ```ts
 // TypeScript 代码块：构建期高亮，前端不加载任何高亮器
@@ -48,6 +49,69 @@ export function greet(target: Greeting): string {
 <oas-button type="primary">主要按钮</oas-button>
 <oas-switch>深色模式</oas-switch>
 ```
+
+### 行级语法
+
+围栏 meta（语言名后空格分隔）与行尾注释标记两种写法：
+
+**行高亮**——meta `{1,3-5}`（行号可混用逗号与区间）：
+
+```ts {2,4-6}
+const one = 1        // 常规行
+const two = 2        // ← 高亮
+const three = 3
+const four = 4       // ← 高亮
+const five = 5       // ← 高亮
+const six = 6
+```
+
+**行聚焦**——meta `focus={2,4-5}`，非聚焦行降低透明度：
+
+```ts focus={2,4-5}
+const a = 1
+const b = 2          // ← 聚焦
+const c = 3
+const d = 4          // ← 聚焦
+const e = 5          // ← 聚焦
+```
+
+注释标记写法（独占一行的标记作用于下一行；写在行尾作用于本行）：
+
+```ts
+const a = 1
+// [!code highlight]
+const b = 2 // [!code focus]
+```
+
+**diff 标记**——meta `diff` 时行首以 `+` / `-` 开头的行分别渲染增 / 删底色（内容原样保留）：
+
+```ts diff
++const added = '新增行'
+const unchanged = '保持不变'
+-const removed = '删除行'
+```
+
+注释标记写法：行尾 `// [!code ++]` / `// [!code --]`（标记本身会被移除）：
+
+```ts
+const added = '新增行' // [!code ++]
+const unchanged = '保持不变'
+const removed = '删除行' // [!code --]
+```
+
+也可以按行号精确标注：`add={1,3}` / `remove={2}`。
+
+**行号**——meta `line-numbers`（CSS counter 实现，构建期零 JS）：
+
+```ts line-numbers
+export function sum(values: number[]): number {
+  let total = 0
+  for (const value of values) total += value
+  return total
+}
+```
+
+以上语法可组合使用，例如 ```` ```ts diff line-numbers {1,3} ````。
 
 ## 交互演示
 

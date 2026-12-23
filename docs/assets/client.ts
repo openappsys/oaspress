@@ -10,6 +10,8 @@ import '@oas-ui/ui/feedback/alert'
 import '@oas-ui/ui/navigation/tabs'
 import '@oas-ui/ui/navigation/app-bar'
 import '@oas-ui/ui/navigation/anchor'
+import '@oas-ui/ui/navigation/breadcrumb'
+import '@oas-ui/ui/navigation/back-top'
 import '@oas-ui/ui/layout/sidebar'
 import '@oas-ui/ui/form/switch'
 import '@oas-ui/ui/data/code'
@@ -59,10 +61,71 @@ function bootSidebarNav(): void {
   }
 }
 
+/** 写剪贴板：优先 async clipboard，非安全上下文降级 execCommand。 */
+async function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      // 权限 / 非安全上下文 → 走降级
+    }
+  }
+  try {
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    textarea.setAttribute('readonly', '')
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.append(textarea)
+    textarea.select()
+    const ok = document.execCommand('copy')
+    textarea.remove()
+    return ok
+  } catch {
+    return false
+  }
+}
+
+/** 复制按钮可见反馈：文案切换（复制 → 已复制 / 复制失败），1.6s 后还原。 */
+const COPY_FEEDBACK_MS = 1600
+
+async function copyCodeBlock(button: HTMLButtonElement): Promise<void> {
+  const pending = Number(button.dataset.copyTimer ?? '')
+  if (Number.isInteger(pending)) window.clearTimeout(pending)
+
+  const code = button.closest('.docs-code-block')?.querySelector('pre code')
+  const ok = await copyText(code?.textContent ?? '')
+  button.textContent = ok ? '已复制' : '复制失败'
+  button.classList.toggle('copied', ok)
+  button.dataset.copyTimer = String(
+    window.setTimeout(() => {
+      button.textContent = '复制'
+      button.classList.remove('copied')
+      delete button.dataset.copyTimer
+    }, COPY_FEEDBACK_MS),
+  )
+}
+
+/**
+ * 代码块复制：document 级事件委托，SPA 换页后对新内容同样生效
+ * （按钮是构建期写进静态 HTML 的原生 button，无组件升级时序问题）。
+ */
+function bootCodeCopy(): void {
+  document.addEventListener('click', (event) => {
+    const target = event.target
+    if (!(target instanceof Element)) return
+    const button = target.closest('.docs-code-copy')
+    if (!(button instanceof HTMLButtonElement)) return
+    void copyCodeBlock(button)
+  })
+}
+
 function boot(): void {
   bootThemeSwitch()
   bootRouter()
   bootSidebarNav()
+  bootCodeCopy()
 }
 
 if (document.readyState === 'loading') {
