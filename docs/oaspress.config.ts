@@ -28,7 +28,28 @@ export default {
     text: 'oaspress 示例站 · 客户端零框架',
     links: [{ text: '组件演示', link: '/components/demo' }],
   },
+  // 多语言：key 是 URL 前缀段——root 为默认语言（无前缀，内容取本目录顶层），
+  // en 对应 /en/...（内容取 en/ 目录）；每语言可覆盖 title / description /
+  // nav / sidebar / footer，缺省回退顶层配置。sidebar / nav 里的链接写相对
+  // 路由即可，构建期自动加该语言前缀（root 不加）。
   locales: {
-    'zh-CN': { label: '简体中文' },
+    root: { label: '简体中文', lang: 'zh-CN' },
+    en: {
+      label: 'English',
+      lang: 'en',
+      description: 'Example site of the native, framework-agnostic docs site framework',
+      nav: [
+        { text: 'Home', link: '/' },
+        { text: 'Component demo', link: '/components/demo' },
+      ],
+      sidebar: [
+        { text: 'Guide', items: [{ text: 'Introduction', link: '/' }] },
+        { text: 'Examples', items: [{ text: 'Component demo', link: '/components/demo' }] },
+      ],
+      footer: {
+        text: 'OASPress example · zero framework runtime',
+        links: [{ text: 'Component demo', link: '/components/demo' }],
+      },
+    },
   },
 } satisfies DocsConfig

@@ -7,6 +7,9 @@
  * - 换页后按原顺序重跑新内容里的 <script>（页内 demo 绑定依赖）
  * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、sidebar active、
  *   title 与 head SEO 元信息（description / canonical / OG / twitter / JSON-LD）
+ * - 多语言：同步 `<html lang>`、sidebar items（不同语言的侧栏文案 / 链接）、
+ *   顶栏（标题 / 导航链接 / 语言控件与主题开关）、页脚与回到顶部 tooltip；
+ *   语言控件换页后回填当前语言
  * - 过渡：document.startViewTransition 可用且未开启减少动效偏好时包裹 DOM 替换
  * - 兜底：fetch 失败 / 非 200 / 解析不到内容区 → location.href 整页导航；
  *   禁 JS 环境与极旧浏览器保留整页 MPA 行为
@@ -88,7 +91,7 @@ function routableUrlFrom(anchor: HTMLAnchorElement): URL | null {
 /**
  * 事件 → 链接元素。click / pointerenter 是 composed 事件：shadow DOM 内
  * 链接（如面包屑）在 document 监听里被重定向到宿主元素，closest 找不到，
- * 需沿 composedPath 自内向外找真实链接。
+ * 需沿 composedPath 自外向内找真实链接。
  */
 function anchorFromEvent(event: Event): HTMLAnchorElement | null {
   for (const node of event.composedPath()) {
@@ -156,9 +159,9 @@ function reviveScripts(container: ParentNode): void {
 }
 
 /**
- * SPA 换页后同步 head 元信息：description、canonical、Open Graph、
- * Twitter card 与 JSON-LD（新页缺失则移除；当前页缺失而新页有则补建）。
- * md 镜像 alternate 不随换页变化，无需同步。
+ * SPA 换页后同步 head 元信息：description、canonical、hreflang alternates、
+ * Open Graph、Twitter card 与 JSON-LD（新页缺失则移除；当前页缺失而新页有则补建）。
+ * md 镜像 alternate（type="text/markdown"）不随换页变化，无需同步。
  */
 function syncHeadMeta(doc: Document): void {
   const metaKeys: Array<['name' | 'property', string]> = [
@@ -190,19 +193,20 @@ function syncHeadMeta(doc: Document): void {
     }
   }
 
-  const incomingCanonical = doc.head.querySelector('link[rel="canonical"]')
-  const currentCanonical = document.head.querySelector('link[rel="canonical"]')
-  if (incomingCanonical) {
-    const href = incomingCanonical.getAttribute('href') ?? ''
-    if (currentCanonical) currentCanonical.setAttribute('href', href)
-    else {
-      const link = document.createElement('link')
-      link.setAttribute('rel', 'canonical')
-      link.setAttribute('href', href)
-      document.head.append(link)
-    }
-  } else {
-    currentCanonical?.remove()
+  // canonical 与 hreflang alternate 一起按新文档重建（缺失即移除）
+  syncLinkRel(doc, 'canonical')
+  const incomingHreflangs = doc.head.querySelectorAll('link[rel="alternate"][hreflang]')
+  for (const current of Array.from(
+    document.head.querySelectorAll('link[rel="alternate"][hreflang]'),
+  )) {
+    current.remove()
+  }
+  for (const incoming of Array.from(incomingHreflangs)) {
+    const link = document.createElement('link')
+    link.setAttribute('rel', 'alternate')
+    link.setAttribute('hreflang', incoming.getAttribute('hreflang') ?? '')
+    link.setAttribute('href', incoming.getAttribute('href') ?? '')
+    document.head.append(link)
   }
 
   const incomingLd = doc.head.querySelector('script[type="application/ld+json"]')
@@ -221,7 +225,86 @@ function syncHeadMeta(doc: Document): void {
   }
 }
 
-/** 用解析出的新文档替换内容区 / 上下页 / TOC，并同步元信息、滚动与焦点 */
+/** 按 rel 同步单个 link 标签（canonical：新页缺失则移除，有则补建/更新）。 */
+function syncLinkRel(doc: Document, rel: string): void {
+  const incoming = doc.head.querySelector(`link[rel="${rel}"]`)
+  const current = document.head.querySelector(`link[rel="${rel}"]`)
+  if (incoming) {
+    const href = incoming.getAttribute('href') ?? ''
+    if (current) current.setAttribute('href', href)
+    else {
+      const link = document.createElement('link')
+      link.setAttribute('rel', rel)
+      link.setAttribute('href', href)
+      document.head.append(link)
+    }
+  } else {
+    current?.remove()
+  }
+}
+
+/**
+ * 当前 pathname → locale key（data-routes 的 key 之外的首段视为 root）。
+ * 供语言切换与换页后控件回填使用；单语言站点恒为 'root'。
+ */
+export function localeKeyFromPathname(pathname: string, keys: string[]): string {
+  const first = pathname.split('/').filter(Boolean)[0] ?? ''
+  if (first !== '' && first !== 'root' && keys.includes(first)) return first
+  return 'root'
+}
+
+/** 顶栏 / 页脚 / 回到顶部等壳层件随新文档同步（跨语言换页时文案与链接会不同）。 */
+function syncShell(doc: Document): void {
+  // 顶栏：heading 等属性 + 全部子节点（导航链接 / 语言控件 / 主题开关）
+  const newBar = doc.querySelector('.docs-topbar')
+  const currentBar = document.querySelector('.docs-topbar')
+  if (newBar && currentBar) {
+    for (const attr of Array.from(newBar.attributes)) {
+      currentBar.setAttribute(attr.name, attr.value)
+    }
+    currentBar.replaceChildren(...Array.from(newBar.childNodes))
+  }
+
+  // 页脚：有则替换子节点，无则移除，新出现则插到上下页之后
+  const newFooter = doc.querySelector('footer.docs-footer')
+  const currentFooter = document.querySelector('footer.docs-footer')
+  if (newFooter && currentFooter) {
+    currentFooter.replaceChildren(...Array.from(newFooter.childNodes))
+  } else if (newFooter && !currentFooter) {
+    document.querySelector('nav.docs-pager')?.after(document.adoptNode(newFooter))
+  } else if (!newFooter && currentFooter) {
+    currentFooter.remove()
+  }
+
+  // 回到顶部 tooltip
+  const newBackTop = doc.querySelector('oas-back-top')
+  const currentBackTop = document.querySelector('oas-back-top')
+  if (newBackTop && currentBackTop) {
+    const tooltip = newBackTop.getAttribute('tooltip') ?? ''
+    if (tooltip) currentBackTop.setAttribute('tooltip', tooltip)
+  }
+}
+
+/** 换页后回填壳层控件状态：主题开关 checked、语言控件当前值。 */
+function syncShellState(pathname: string): void {
+  const dark = document.documentElement.classList.contains('dark')
+  const themeSwitch = document.getElementById('docs-theme-switch')
+  if (themeSwitch) themeSwitch.toggleAttribute('checked', dark)
+
+  const langSwitch = document.getElementById('docs-lang-switch')
+  if (langSwitch) {
+    let keys: string[] = []
+    try {
+      keys = Object.keys(JSON.parse(langSwitch.getAttribute('data-routes') ?? '{}') as object)
+    } catch {
+      keys = []
+    }
+    const value = localeKeyFromPathname(pathname, keys)
+    ;(langSwitch as unknown as { value: string }).value = value
+  }
+}
+
+/** 用解析出的新文档替换内容区 / 上下页 / TOC，并同步元信息、壳层、滚动与焦点 */
 function swapContent(doc: Document, url: URL): void {
   const newMain = doc.querySelector<HTMLElement>('main.docs-content')
   const currentMain = document.querySelector('main.docs-content')
@@ -230,6 +313,10 @@ function swapContent(doc: Document, url: URL): void {
     location.href = url.href
     return
   }
+
+  // `<html lang>` 先行同步：正文里重跑的脚本 / 站点侧文案按新语言取值
+  const incomingLang = doc.documentElement.getAttribute('lang')
+  if (incomingLang) document.documentElement.setAttribute('lang', incomingLang)
 
   // 跨文档节点插入即被收养：内容里的自定义元素按新文档注册表升级渲染
   currentMain.replaceWith(newMain)
@@ -247,9 +334,16 @@ function swapContent(doc: Document, url: URL): void {
     currentToc.replaceChildren(...Array.from(newToc.childNodes))
   }
 
+  // 侧栏：items（不同语言的分组文案 / 链接可能不同）+ active（含 locale 前缀）
+  const newSidebar = doc.querySelector('oas-sidebar')
+  const newItems = newSidebar?.getAttribute('items') ?? null
   for (const sidebar of document.querySelectorAll('oas-sidebar')) {
+    if (newItems !== null) sidebar.setAttribute('items', newItems)
     sidebar.setAttribute('active', url.pathname)
   }
+
+  syncShell(doc)
+  syncShellState(url.pathname)
 
   document.title = doc.title
   syncHeadMeta(doc)

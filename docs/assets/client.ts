@@ -1,6 +1,6 @@
 /**
  * 站点客户端入口：注册 oas-ui 组件、载入主题 token 与站点样式，
- * 接上壳层交互（主题切换、侧栏导航）与客户端路由（SPA 式换页）。
+ * 接上壳层交互（主题切换、语言切换、侧栏导航）与客户端路由（SPA 式换页）。
  * 零框架，仅原生自定义元素。
  */
 
@@ -14,12 +14,13 @@ import '@oas-ui/ui/navigation/breadcrumb'
 import '@oas-ui/ui/navigation/back-top'
 import '@oas-ui/ui/layout/sidebar'
 import '@oas-ui/ui/form/switch'
+import '@oas-ui/ui/form/select'
 import '@oas-ui/ui/data/code'
 import '@oas-ui/ui/data/collapsible'
 import '@oas-ui/theme'
 import './site.css'
 import { defineDocsDemoElement } from './demo-element.js'
-import { bootRouter, navigateTo } from './router.js'
+import { bootRouter, localeKeyFromPathname, navigateTo } from './router.js'
 
 defineDocsDemoElement()
 
@@ -38,14 +39,77 @@ function applyTheme(dark: boolean): void {
   }
 }
 
-function bootThemeSwitch(): void {
-  const sw = document.getElementById('docs-theme-switch')
-  if (!sw) return
-  if (isDark()) sw.setAttribute('checked', '')
-  sw.addEventListener('oas-change', (event) => {
-    const detail = (event as CustomEvent<{ checked?: boolean }>).detail
-    applyTheme(detail?.checked ?? !isDark())
+/** 当前 html lang → 界面文案（与框架 layout 词表口径一致；未知语言回落英文）。 */
+interface ClientStrings {
+  copy: string
+  copied: string
+  copyFailed: string
+}
+
+const CLIENT_STRINGS: Record<string, ClientStrings> = {
+  zh: { copy: '复制', copied: '已复制', copyFailed: '复制失败' },
+  en: { copy: 'Copy', copied: 'Copied', copyFailed: 'Copy failed' },
+}
+
+function clientStrings(): ClientStrings {
+  const lang = document.documentElement.lang.trim()
+  if (lang in CLIENT_STRINGS) return CLIENT_STRINGS[lang]!
+  const base = lang.split('-')[0] ?? ''
+  if (base in CLIENT_STRINGS) return CLIENT_STRINGS[base]!
+  return CLIENT_STRINGS.en!
+}
+
+/** 语言切换：目标语言存在当前页的翻译则前缀互换 SPA 换页，否则跳目标语言首页。 */
+function switchLocale(targetKey: string): void {
+  const select = document.getElementById('docs-lang-switch')
+  let routes: Record<string, string[]> = {}
+  try {
+    routes = JSON.parse(select?.getAttribute('data-routes') ?? '{}') as Record<string, string[]>
+  } catch {
+    routes = {}
+  }
+  const keys = Object.keys(routes)
+  const currentKey = localeKeyFromPathname(location.pathname, keys)
+  if (targetKey === currentKey) return
+
+  // 去掉当前语言前缀得到语言内路由（root 无前缀；/en → /）
+  const prefix = currentKey === 'root' ? '' : `/${currentKey}`
+  const inner =
+    location.pathname === prefix
+      ? '/'
+      : location.pathname.startsWith(prefix + '/')
+        ? location.pathname.slice(prefix.length)
+        : location.pathname
+
+  const list = routes[targetKey] ?? []
+  let target = targetKey === 'root' ? inner : `/${targetKey}${inner === '/' ? '' : inner}`
+  if (!list.includes(target)) {
+    // 目标语言没有该页的翻译 → 跳目标语言首页
+    target = targetKey === 'root' ? '/' : `/${targetKey}`
+  }
+  navigateTo(target)
+}
+
+/**
+ * 顶栏控件（主题开关 / 语言切换）走 document 级事件委托：
+ * 跨语言 SPA 换页会整体替换顶栏子节点，直接绑定会随旧元素一起失效。
+ * oas-change 为 composed 事件，按 target id 分发。
+ */
+function bootShellControls(): void {
+  document.addEventListener('oas-change', (event) => {
+    const target = event.target
+    if (!(target instanceof Element)) return
+    if (target.id === 'docs-theme-switch') {
+      const detail = (event as CustomEvent<{ checked?: boolean }>).detail
+      applyTheme(detail?.checked ?? !isDark())
+    } else if (target.id === 'docs-lang-switch') {
+      const detail = (event as CustomEvent<{ value?: unknown }>).detail
+      const key = typeof detail?.value === 'string' ? detail.value : ''
+      if (key !== '') switchLocale(key)
+    }
   })
+  // 初始主题状态回填（静态 HTML 不预知客户端主题偏好）
+  document.getElementById('docs-theme-switch')?.toggleAttribute('checked', isDark())
 }
 
 function bootSidebarNav(): void {
@@ -94,13 +158,14 @@ async function copyCodeBlock(button: HTMLButtonElement): Promise<void> {
   const pending = Number(button.dataset.copyTimer ?? '')
   if (Number.isInteger(pending)) window.clearTimeout(pending)
 
+  const strings = clientStrings()
   const code = button.closest('.docs-code-block')?.querySelector('pre code')
   const ok = await copyText(code?.textContent ?? '')
-  button.textContent = ok ? '已复制' : '复制失败'
+  button.textContent = ok ? strings.copied : strings.copyFailed
   button.classList.toggle('copied', ok)
   button.dataset.copyTimer = String(
     window.setTimeout(() => {
-      button.textContent = '复制'
+      button.textContent = strings.copy
       button.classList.remove('copied')
       delete button.dataset.copyTimer
     }, COPY_FEEDBACK_MS),
@@ -122,8 +187,8 @@ function bootCodeCopy(): void {
 }
 
 function boot(): void {
-  bootThemeSwitch()
   bootRouter()
+  bootShellControls()
   bootSidebarNav()
   bootCodeCopy()
 }

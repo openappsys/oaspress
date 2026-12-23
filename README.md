@@ -8,7 +8,8 @@
 
 - **CLI**：`oaspress dev | build | preview`（默认端口 4180 / 4181，`--config` / `--port` 可调）；
 - **配置**：`title` / `description` / `lang` / `nav` / `sidebar`（侧栏分组、当前页高亮、
-  上一页 / 下一页按 sidebar 顺序推导）/ `footer`（页脚文案与链接）/ `locales`（仅保留字段）；
+  上一页 / 下一页按 sidebar 顺序推导）/ `footer`（页脚文案与链接）/ `locales`
+  （多语言路由，见下方「多语言」）；
 - **markdown 管线**：标题自动加 id 锚点并收集 h2/h3 目录；段落 / 列表 / 表格 / 行内代码 /
   引用；`::: tip / info / success / warning / danger / details 标题` 容器（渲染为
   oas-alert / oas-collapsible）；代码围栏构建期 Shiki 高亮（浅色 / 暗色双主题静态 HTML，
@@ -24,8 +25,9 @@
 - **导航辅助**：面包屑（`oas-breadcrumb`，由 sidebar / nav 推导「首页 / 分组 / 页面」，
   随 SPA 内容区换页更新）；页脚（`config.footer`，静态壳层）；回到顶部（`oas-back-top`）；
 - **SEO 与发现性**：每页 head 补全 canonical / Open Graph / Twitter card /
-  `generator` / JSON-LD（WebPage + WebSite）；SPA 换页同步 head SEO 元信息；
-  build 产出 `sitemap.xml`（需 `siteUrl`）、`robots.txt` 与 llms 产出
+  `generator` / JSON-LD（WebPage + WebSite）；多语言时补 hreflang alternate
+  （含 `x-default` 指向默认语言）；SPA 换页同步 head SEO 元信息；
+  build 产出 `sitemap.xml`（需 `siteUrl`，含全部语言页面）、`robots.txt` 与 llms 产出
   （`llms.txt` / `llms-full.txt` / 每页 markdown 镜像，详见下方「SEO 与发现性」）；
 - **404 页**：build 产出 `dist/404.html`（同壳层）；preview 对未知页面路由返回
   404 状态并回退该页；dev 同样返回同构 404 页；
@@ -37,7 +39,8 @@
   不依赖运行时序列化），运行期提供标题栏 + 查看源码（`oas-code`，自带复制）；
 - **壳层**：`oas-app-bar` 顶栏、`oas-sidebar` 侧栏、`oas-anchor` 页内目录、
   `oas-breadcrumb` 面包屑、`oas-back-top` 回到顶部、
-  `oas-switch` 深色模式开关（`html.dark`，遵循 oas-ui 主题约定，localStorage 持久化）；
+  `oas-switch` 深色模式开关（`html.dark`，遵循 oas-ui 主题约定，localStorage 持久化）、
+  `oas-select` 语言切换（多语言时出现在顶栏 trailing 区，单语言自动隐藏）；
 - **dev**：Vite dev server 中间件实时渲染 markdown 路由，md 变更整页刷新；
   `/robots.txt`、`/sitemap.xml`（需 `siteUrl`）、`/llms.txt`、`/llms-full.txt` 与
   每页 `*.md` 镜像按请求动态生成（与 build 静态产出一致）；
@@ -100,16 +103,60 @@ export default {
 | --- | --- | --- |
 | `title` | `string`（必填） | 站点标题（顶栏与页面 title 后缀）。 |
 | `description` | `string` | 全局默认描述（页面无 frontmatter description 时回退；同时进 OG / Twitter / JSON-LD）。 |
-| `lang` | `string` | 页面 html lang，默认 `zh-CN`。 |
+| `lang` | `string` | 默认语言页面 html lang（root locale 缺省回退值），默认 `zh-CN`。 |
 | `nav` | `NavItem[]` | 顶部导航。 |
 | `sidebar` | `SidebarGroup[]`（必填） | 左侧边栏分组（决定页面顺序、上下页与 llms 分组）。 |
 | `footer` | `string \| FooterConfig` | 页脚文案与链接（渲染为每页底部静态页脚）。 |
-| `locales` | `Record<string, LocaleOption>` | 多语言（仅保留字段，不做路由）。 |
+| `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `title` / `description` / `nav` / `sidebar` / `footer`，缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
 | `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
 | `outDir` | `string` | 输出目录（相对配置文件目录），默认 `dist`。 |
 | `siteUrl` | `string` | 站点规范根 URL（如 `https://docs.example.com`），末尾斜杠自动归一化。存在时产出 canonical / `og:url` / `sitemap.xml` / robots.txt Sitemap 行与 llms 绝对链接；缺省时跳过依赖绝对 URL 的输出。 |
 | `llms` | `boolean \| { title?, description? }` | llms 产出开关，默认开启；`false` 关闭全部 llms 输出；对象可覆盖 `llms.txt` / `llms-full.txt` 头部的标题与描述。 |
 | `author` | `string` | 作者（可选，写入页面 JSON-LD 的 `author` 字段）。 |
+
+## 多语言
+
+在 `locales` 里显式声明 `root` 即启用多语言路由：
+
+```ts
+locales: {
+  root: { label: '简体中文', lang: 'zh-CN' }, // 默认语言：无 URL 前缀，内容取 contentDir 顶层
+  en: {
+    label: 'English',
+    lang: 'en',
+    // 以下全部可省，省略时回退顶层配置
+    title: 'OASPress',
+    description: '...',
+    nav: [{ text: 'Home', link: '/' }],
+    sidebar: [{ text: 'Guide', items: [{ text: 'Introduction', link: '/' }] }],
+    footer: { text: '...', links: [] },
+  },
+}
+```
+
+**路由与内容归属**：contentDir 顶层（除 locale 目录外）的 `*.md` / `*.html` 属 root；
+`<locale>/**` 目录属对应 locale——`en/index.md` → `/en`、`en/components/demo.md` →
+`/en/components/demo`。locale 内 sidebar 推导页面顺序、上下页 pager（不跨语言）、
+面包屑与侧栏高亮。
+
+**链接前缀**：nav / sidebar / footer 里的链接写站点相对路由（如 `/components/demo`）
+即可，构建期自动加该 locale 前缀（root 不加；已带前缀或外链原样保留）。
+
+**语言切换**：顶栏 trailing 区出现语言切换控件（`oas-select`，单语言自动隐藏）。
+切换时：当前路由在目标语言存在对应翻译页 → 前缀互换走 SPA 换页（不整页刷新）；
+不存在 → 跳目标语言首页。换页后同步 `<html lang>`、侧栏 items 与高亮、顶栏
+（标题 / 导航链接 / 语言控件当前值 / 主题开关）、页脚与回到顶部 tooltip。
+
+**界面文案**：框架内置词表（`本页目录 / 上一页 / 下一页 / 深色模式 / 回到顶部 /
+页面不存在 / 返回首页 / 首页 / 复制` 等）按 locale 的 `lang` 提供 zh / en 两套；
+未知语言一律回落**英文**。语言前缀 locale 未显式给 `lang` 时默认取 key
+（`en` → `en`），root 回退顶层 `lang`。
+
+**SEO 与发现性**：`sitemap.xml` 含全部语言页面；每页 markdown 镜像按语言路由落盘
+（`/en` → `en/index.md`）；`llms.txt` / `llms-full.txt` 按语言分节（默认语言在前，
+`## 简体中文 (zh-CN)` / `## English (en)`，组标题降级为 `###`）；配置 `siteUrl` 时
+每页输出 hreflang alternate（各语言互指 + `x-default` 指向默认语言）。
+
 
 ## SEO 与发现性
 
@@ -133,9 +180,9 @@ twitter / JSON-LD 同步到当前 head（新页缺失则移除对应标签）。
 | --- | --- | --- |
 | `sitemap.xml` | 需 `siteUrl` | 全部页面（含自定义 `.html` 页；404 不纳入），根路由规范为 `{siteUrl}/`。 |
 | `robots.txt` | 总是 | `User-agent: *` + `Allow: /`；配置了 `siteUrl` 时追加 `Sitemap:` 行。 |
-| `llms.txt` | `llms !== false` | llmstxt.org 风格：站点标题 + 描述 + 按 sidebar 分组的页面列表（`- [标题](链接)：描述`；有 `siteUrl` 用绝对链接，否则相对路由；不在 sidebar 的页面进「其他」组）。 |
+| `llms.txt` | `llms !== false` | llmstxt.org 风格：站点标题 + 描述 + 按 sidebar 分组的页面列表（`- [标题](链接)：描述`；有 `siteUrl` 用绝对链接，否则相对路由；不在 sidebar 的页面进「其他」组）。多语言时按语言分节，组标题降级为 `###`（见「多语言」）。 |
 | `llms-full.txt` | `llms !== false` | 全部 markdown 页原文拼接（frontmatter 已剥离），每页带标题与 `Source:` 来源分隔。 |
-| `每页 .md 镜像` | `llms !== false` | markdown 页原文写到对应路由（`/` → `index.md`、`components/demo` → `components/demo.md`），与 head alternate 一致；`.html` 自定义页无镜像、不进 `llms-full.txt`。 |
+| `每页 .md 镜像` | `llms !== false` | markdown 页原文写到对应路由（`/` → `index.md`、`components/demo` → `components/demo.md`、locale 首页 `/en` → `en/index.md`），与 head alternate 一致；`.html` 自定义页无镜像、不进 `llms-full.txt`。 |
 
 dev 模式下这些文件按请求动态生成（内容与 build 一致），便于本地核对。
 
@@ -164,7 +211,7 @@ dev 模式下这些文件按请求动态生成（内容与 build 一致），便
 
 ## 非目标（M0 不做）
 
-搜索、多语言路由、版本化、插件系统、MDX/组件式 markdown 扩展。
+搜索、版本化、插件系统、MDX/组件式 markdown 扩展。
 这些属于后续里程碑。
 
 ## 已知限制（当前实现）
@@ -172,7 +219,11 @@ dev 模式下这些文件按请求动态生成（内容与 build 一致），便
 - 容器不支持嵌套（`:::` 内再写 `:::`）；
 - `<oaspress-demo>` 的开标签与闭标签需各独占一行（内容行不限；行内正文提及该标签不受影响）；
 - dev 模式高亮语言在启动时收集，新增未用过的语言需重启 dev；
-- 配置文件变更需重启 dev；`locales` / 多语言路由仅保留配置字段；
+- 配置文件变更需重启 dev；
+- 多语言：前缀 locale 的 sidebar 若缺省回退顶层配置（链接加前缀后指向该语言，
+  未翻译的页面会是死链），建议每个 locale 显式配置自己的 sidebar；
+  当前路由无对应翻译页时，语言切换落到目标语言首页；
+  框架内置界面文案仅 zh / en 两套，其他语言回落英文（内容文案由站点自行负责）。
 - 构建产物资源为页面相对路径，页面间路由为站点根绝对路径——通过 `oaspress preview`
   或任意静态服务器访问；`file://` 直接双击打开时静态 HTML 可见，但组件脚本与路由跳转
   需要一个 http 服务（浏览器对 file:// 下 module script 的 CORS 限制）；

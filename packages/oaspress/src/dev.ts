@@ -1,7 +1,7 @@
 /**
  * dev server：Vite dev server + markdown 路由中间件。
  *
- * - 访问 `/`、`/components/demo` 等路由实时渲染 markdown；
+ * - 访问 `/`、`/components/demo`、`/en/components/demo` 等路由实时渲染 markdown；
  * - 客户端入口 `/assets/client.ts` 走 Vite 转换管线（组件注册 / 主题 / 站点样式）；
  * - markdown 文件变更 → full reload。
  */
@@ -19,7 +19,8 @@ import {
   renderCustomHtmlPage,
 } from './markdown.js'
 import { buildPager, renderLayout, type PageAssets } from './layout.js'
-import { resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
+import { effectiveSidebar, localeForRoute, resolveLocales, uiStrings } from './i18n.js'
+import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -27,6 +28,7 @@ import {
   buildSitemapXml,
   normalizeSiteUrl,
   stripFrontmatter,
+  type LlmsLocaleSection,
 } from './seo.js'
 import type { DocsConfig, RenderedPage } from './types.js'
 
@@ -64,6 +66,7 @@ export async function startDevServer(options: {
   const { config, configDir } = options
   const { contentDir } = resolvePaths(config, configDir)
   const port = options.port ?? 4180
+  const { locales, localeDirKeys } = resolveLocales(config)
 
   // 预加载高亮器（首扫内容目录全部围栏语言；新增语言需重启 dev）
   const files = await scanContentFiles(contentDir)
@@ -87,6 +90,15 @@ export async function startDevServer(options: {
   }
   const siteCssPath = path.join(contentDir, 'assets', 'site.css')
 
+  // 当前内容文件清单 → 路由 → 按 locale 分组（语言切换 / hreflang 数据源）
+  const currentLocaleRoutes = async (): Promise<Record<string, string[]>> => {
+    const currentFiles = await scanContentFiles(contentDir)
+    return groupRoutesByLocale(
+      currentFiles.map((file) => routeFromPath(contentDir, file, localeDirKeys)),
+      localeDirKeys,
+    )
+  }
+
   // 渲染单个路由：md 走 markdown 管线，.html 自定义页原样放正文；
   // `.md` 后缀请求返回剥离 frontmatter 的 markdown 原文（对应 build 的每页镜像）
   const renderRoute = async (
@@ -99,7 +111,8 @@ export async function startDevServer(options: {
       wantsMarkdown ? pathname.replace(/\.md$/, '') : pathname,
     )
     if (!file) return null
-    const route = routeFromPath(contentDir, file)
+    const route = routeFromPath(contentDir, file, localeDirKeys)
+    const locale = localeForRoute(locales, route)
     if (wantsMarkdown && file.endsWith('.md')) {
       return {
         body: parseFrontmatter(await readFile(file, 'utf8')).body,
@@ -109,31 +122,39 @@ export async function startDevServer(options: {
     }
     let page: RenderedPage
     if (file.endsWith('.html')) {
-      page = renderCustomHtmlPage(await readFile(file, 'utf8'), route, config)
+      page = renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
     } else {
-      page = pipeline.render(await readFile(file, 'utf8'), route)
+      page = pipeline.render(await readFile(file, 'utf8'), route, locale)
     }
     const assets: PageAssets = { scripts: ['/assets/client.ts'], styles: ['/docs.css'] }
-    const html = renderLayout({ ...page, config, assets, pager: buildPager(config, route) })
+    const html = renderLayout({
+      ...page,
+      config,
+      assets,
+      pager: buildPager(effectiveSidebar(locale, config), route),
+      localeRoutes: await currentLocaleRoutes(),
+    })
     return { body: html, contentType: 'text/html', notFound: false }
   }
 
-  // 404 布局（与 build 的 dist/404.html 同构：根路由、无上下页、无面包屑）
-  const notFoundHtml = (): string => {
+  // 404 布局（与 build 的 dist/404.html 同构：根路由、默认语言文案、无上下页、无面包屑）
+  const notFoundHtml = async (): Promise<string> => {
+    const t = uiStrings(locales[0]!.lang)
     const assets: PageAssets = { scripts: ['/assets/client.ts'], styles: ['/docs.css'] }
     return renderLayout({
       route: '/',
-      title: '页面不存在',
+      title: t.notFoundTitle,
       description: '',
       headings: [],
       bodyHtml: '',
       config,
       assets,
       pager: { prev: null, next: null },
+      localeRoutes: await currentLocaleRoutes(),
       bodyOverride: [
         `<h1>404</h1>`,
-        `<p class="docs-404-text">页面不存在或已被移动。</p>`,
-        `<p><a href="/">返回首页</a></p>`,
+        `<p class="docs-404-text">${t.notFoundText}</p>`,
+        `<p><a href="/">${t.backHome}</a></p>`,
       ].join('\n'),
     })
   }
@@ -189,7 +210,7 @@ export async function startDevServer(options: {
           return
         }
         const routes = (await scanContentFiles(contentDir)).map((file) =>
-          routeFromPath(contentDir, file),
+          routeFromPath(contentDir, file, localeDirKeys),
         )
         res.setHeader('Content-Type', 'application/xml; charset=utf-8')
         res.setHeader('Cache-Control', 'no-store')
@@ -206,13 +227,14 @@ export async function startDevServer(options: {
           markdown: string
         }> = []
         for (const file of currentFiles) {
-          const route = routeFromPath(contentDir, file)
+          const route = routeFromPath(contentDir, file, localeDirKeys)
+          const locale = localeForRoute(locales, route)
           const source = await readFile(file, 'utf8')
           if (file.endsWith('.html')) {
-            const page = renderCustomHtmlPage(source, route, config)
+            const page = renderCustomHtmlPage(source, route, config, locale)
             listEntries.push({ route, title: page.title, description: page.description })
           } else {
-            const page = pipeline.render(source, route)
+            const page = pipeline.render(source, route, locale)
             listEntries.push({ route, title: page.title, description: page.description })
             fullEntries.push({
               route,
@@ -222,12 +244,27 @@ export async function startDevServer(options: {
             })
           }
         }
+        const sections: LlmsLocaleSection[] | undefined = localeDirKeys.length > 0
+          ? locales.map((locale) => ({
+              label: `${locale.label} (${locale.lang})`,
+              sidebar: effectiveSidebar(locale, config),
+              otherLabel: uiStrings(locale.lang).otherGroup,
+              owns:
+                locale.key === 'root'
+                  ? (route: string) => {
+                      const first = route.split('/').filter(Boolean)[0] ?? ''
+                      return first === '' || !localeDirKeys.includes(first)
+                    }
+                  : (route: string) =>
+                      route === locale.prefix || route.startsWith(locale.prefix + '/'),
+            }))
+          : undefined
         res.setHeader('Content-Type', 'text/plain; charset=utf-8')
         res.setHeader('Cache-Control', 'no-store')
         res.end(
           pathname === '/llms.txt'
-            ? buildLlmsTxt(config, listEntries)
-            : buildLlmsFullTxt(config, fullEntries),
+            ? buildLlmsTxt(config, listEntries, sections)
+            : buildLlmsFullTxt(config, fullEntries, sections),
         )
         return
       }
@@ -257,7 +294,7 @@ export async function startDevServer(options: {
       }
       res.statusCode = 404
       res.setHeader('Content-Type', 'text/html; charset=utf-8')
-      res.end(notFoundHtml())
+      res.end(await notFoundHtml())
     })().catch((error) => {
       res.statusCode = 500
       res.setHeader('Content-Type', 'text/plain; charset=utf-8')

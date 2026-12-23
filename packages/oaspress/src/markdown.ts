@@ -19,6 +19,7 @@ import {
 } from '@shikijs/transformers'
 import { extractDemoBlocks, restoreDemoBlocks } from './demo-source.js'
 import { SlugAllocator } from './toc.js'
+import { uiStrings, type ResolvedLocale, type UiStrings } from './i18n.js'
 import type { DocsConfig, Heading, RenderedPage } from './types.js'
 
 /** createHighlighter 的返回实例类型（不直引内部命名，随版本演进稳定）。 */
@@ -209,13 +210,18 @@ function collapseLineBreaks(html: string): string {
 }
 
 /** 渲染代码块容器外壳：顶部条（语言名 + 复制按钮）+ 代码区。 */
-function renderCodeBlockContainer(lang: string, inner: string, lineNumbers: boolean): string {
+function renderCodeBlockContainer(
+  lang: string,
+  inner: string,
+  lineNumbers: boolean,
+  strings: UiStrings,
+): string {
   const classes = lineNumbers ? 'docs-code line-numbers' : 'docs-code'
   return (
     `<div class="docs-code-block" data-lang="${escapeHtml(lang)}">` +
     `<div class="docs-code-header">` +
     `<span class="docs-code-lang">${escapeHtml(lang)}</span>` +
-    `<button type="button" class="docs-code-copy" aria-label="复制代码">复制</button>` +
+    `<button type="button" class="docs-code-copy" aria-label="${escapeHtml(strings.copyCodeLabel)}">${escapeHtml(strings.copy)}</button>` +
     `</div>` +
     `<div class="${classes}">${inner}</div>` +
     `</div>`
@@ -247,6 +253,8 @@ export class MarkdownPipeline {
   private readonly knownLangs: Set<string>
   private headings: Heading[] = []
   private firstH1: string | null = null
+  /** 当前渲染页的界面文案（代码块复制按钮等），随 render(locale) 更新。 */
+  private strings: UiStrings = uiStrings('en')
 
   constructor(
     private readonly highlighter: ShikiHighlighter,
@@ -298,6 +306,7 @@ export class MarkdownPipeline {
         lang,
         `<pre class="docs-code-plain"><code>${escapeHtml(code)}</code></pre>`,
         lineNumbers,
+        this.strings,
       )
     }
     try {
@@ -308,25 +317,27 @@ export class MarkdownPipeline {
         meta: { __raw: meta },
         transformers: leadingDiff ? [...FENCE_TRANSFORMERS, leadingDiffTransformer(code)] : FENCE_TRANSFORMERS,
       })
-      return renderCodeBlockContainer(lang, collapseLineBreaks(html), lineNumbers)
+      return renderCodeBlockContainer(lang, collapseLineBreaks(html), lineNumbers, this.strings)
     } catch {
       return renderCodeBlockContainer(
         lang,
         `<pre class="docs-code-plain"><code>${escapeHtml(code)}</code></pre>`,
         lineNumbers,
+        this.strings,
       )
     }
   }
 
-  /** 渲染一个 markdown 页面。 */
-  render(source: string, route: string): RenderedPage {
+  /** 渲染一个 markdown 页面（locale 决定描述回退与界面文案）。 */
+  render(source: string, route: string, locale?: ResolvedLocale): RenderedPage {
     const { data, body } = parseFrontmatter(source)
     this.firstH1 = null
+    this.strings = uiStrings(locale?.lang ?? this.siteConfig.lang ?? '')
     const { md, demos } = extractDemoBlocks(body)
     const html = this.md.render(transformContainers(md))
     const bodyHtml = restoreDemoBlocks(html, demos)
     const title = data.title ?? this.firstH1 ?? route
-    const description = data.description ?? this.siteConfig.description ?? ''
+    const description = data.description ?? locale?.description ?? this.siteConfig.description ?? ''
     return { route, title, description, bodyHtml, headings: this.headings }
   }
 }
@@ -335,14 +346,20 @@ export class MarkdownPipeline {
  * 渲染自定义 HTML 页面（content 目录下的 .html 文件）：
  * 可选 frontmatter（title/description），正文原样作为页面内容放进
  * `.docs-content`（不经过 markdown 解析，可写原生元素与 `<script>`）。
+ * locale 决定描述回退（locale.description → 站点 description）。
  */
-export function renderCustomHtmlPage(source: string, route: string, siteConfig: DocsConfig): RenderedPage {
+export function renderCustomHtmlPage(
+  source: string,
+  route: string,
+  siteConfig: DocsConfig,
+  locale?: ResolvedLocale,
+): RenderedPage {
   const { data, body } = parseFrontmatter(source)
   const titleTag = body.match(/<title>([^<]*)<\/title>/i)?.[1]?.trim()
   return {
     route,
     title: data.title ?? titleTag ?? route,
-    description: data.description ?? siteConfig.description ?? '',
+    description: data.description ?? locale?.description ?? siteConfig.description ?? '',
     bodyHtml: body.trim(),
     headings: [],
   }

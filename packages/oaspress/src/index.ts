@@ -14,7 +14,13 @@ export type {
   SidebarLink,
 } from './types.js'
 export { loadConfig, type LoadedConfig } from './config.js'
-export { buildSite, resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
+export {
+  buildSite,
+  groupRoutesByLocale,
+  resolvePaths,
+  routeFromPath,
+  scanContentFiles,
+} from './ssg.js'
 export { startDevServer } from './dev.js'
 export { startPreviewServer } from './preview.js'
 export {
@@ -32,9 +38,26 @@ export {
   stripFrontmatter,
   toJsonLdText,
   type LlmsFullPageEntry,
+  type LlmsLocaleSection,
   type LlmsPageEntry,
   type SeoHeadInput,
 } from './seo.js'
+export {
+  effectiveDescription,
+  effectiveFooter,
+  effectiveNav,
+  effectiveSidebar,
+  effectiveTitle,
+  localeForRoute,
+  localeHomeRoute,
+  localeLink,
+  resolveLocales,
+  stripLocalePrefix,
+  uiStrings,
+  type LocaleInfo,
+  type ResolvedLocale,
+  type UiStrings,
+} from './i18n.js'
 export {
   MarkdownPipeline,
   collectLanguages,
@@ -50,6 +73,7 @@ export {
   buildAnchorVm,
   buildBreadcrumb,
   type BreadcrumbCrumb,
+  type BreadcrumbInput,
   buildPager,
   buildSidebarVm,
   relPrefix,

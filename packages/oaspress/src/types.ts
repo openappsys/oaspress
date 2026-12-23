@@ -18,9 +18,26 @@ export interface SidebarGroup {
   items: SidebarLink[]
 }
 
-/** 语言选项（M0 仅保留字段，路由未实现）。 */
+/**
+ * 语言配置。`locales` 的 key 是 URL 前缀段：`root` = 默认语言（无前缀，
+ * 内容取 contentDir 顶层）；其余 key（如 `en`）对应 `/<key>/...` 路由，
+ * 内容取 contentDir 下同名目录。每个 locale 可覆盖站点级字段，缺省回退顶层。
+ */
 export interface LocaleOption {
+  /** 语言切换控件里显示的名称（如「简体中文」/「English」）。 */
   label: string
+  /** 页面 html lang（如 'zh-CN' / 'en'；root 缺省回退顶层 lang，前缀 locale 缺省取 key）。 */
+  lang?: string
+  /** 覆盖站点标题（页面 title 后缀 / 顶栏标题）。 */
+  title?: string
+  /** 覆盖默认描述（页面无 frontmatter description 时回退）。 */
+  description?: string
+  /** 覆盖顶部导航（链接写相对路由即自动加该 locale 前缀）。 */
+  nav?: NavItem[]
+  /** 覆盖侧栏（决定该语言内的页面顺序、上下页与 llms 分组）。 */
+  sidebar?: SidebarGroup[]
+  /** 覆盖页脚。 */
+  footer?: string | FooterConfig
 }
 
 /** 页脚链接。 */
@@ -67,7 +84,12 @@ export interface DocsConfig {
   llms?: boolean | LlmsOptions
   /** 作者（可选，写入页面 JSON-LD 的 author 字段）。 */
   author?: string
-  /** 多语言（M0 仅保留字段，不做路由）。 */
+  /**
+   * 多语言：key 是 URL 前缀段；`root` = 默认语言（无前缀，内容取 contentDir 顶层），
+   * 其余 key 对应 `/{key}/...` 路由（内容取 contentDir 下同名目录）。
+   * 显式声明 `root` 才启用多语言；缺省或不带 root（含旧格式 `{ 'zh-CN': { label } }`）
+   * 为单语言站点，字段仅保留、行为不变。
+   */
   locales?: Record<string, LocaleOption>
   /** 内容目录（相对配置文件目录），默认 `.`。 */
   contentDir?: string

@@ -35,6 +35,9 @@ export async function loadConfig(
   if (!user || typeof user !== 'object' || !Array.isArray(user.sidebar)) {
     throw new Error('配置文件需 default 导出对象，且必须包含 sidebar 数组')
   }
+  if (user.locales !== undefined && (typeof user.locales !== 'object' || Array.isArray(user.locales) || user.locales === null)) {
+    throw new Error('locales 必须是对象（key 为 URL 前缀段，`root` 表示默认语言）')
+  }
   const config: DocsConfig = {
     title: user.title ?? '文档站',
     description: user.description,
