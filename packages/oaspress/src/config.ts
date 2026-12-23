@@ -54,6 +54,9 @@ export async function loadConfig(
     llms: user.llms,
     author: user.author,
     search: user.search,
+    // 仅接受 true 显式开启（缺省 / 其他 truthy 一律视为 false，门禁默认严格）
+    allowBarrelImport: user.allowBarrelImport === true,
+    favicon: typeof user.favicon === 'string' && user.favicon !== '' ? user.favicon : undefined,
   }
   return { config, configDir: path.dirname(resolved) }
 }

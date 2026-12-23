@@ -158,6 +158,10 @@ export async function startDevServer(options: {
       assets,
       pager: buildPager(effectiveSidebar(locale, config), route),
       localeRoutes: await currentLocaleRoutes(),
+      // markdown 镜像 href 按真实源文件路径给出，与 build 落盘位置 / head alternate 一致
+      markdownHref: file.endsWith('.md')
+        ? `/${path.relative(contentDir, file).replace(/\\/g, '/')}`
+        : undefined,
     })
     return { body: html, contentType: 'text/html', notFound: false }
   }

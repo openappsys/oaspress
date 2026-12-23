@@ -16,7 +16,6 @@ import {
   buildLlmsTxt,
   buildRobotsTxt,
   buildSitemapXml,
-  markdownMirrorHref,
   normalizeSiteUrl,
   type LlmsLocaleSection,
 } from './seo.js'
@@ -35,7 +34,9 @@ export function resolvePaths(config: DocsConfig, configDir: string): SitePaths {
   }
 }
 
-const SKIP_DIR_NAMES = new Set(['node_modules', '.git', 'dist'])
+// public 是 Vite 静态资源目录约定（原样进产物，不参与页面扫描，
+// 其中的 .md / .html 也不会被当成内容页）
+const SKIP_DIR_NAMES = new Set(['node_modules', '.git', 'dist', 'public'])
 
 /** 递归收集内容目录下全部内容文件：.md（markdown 页）与 .html（自定义页）。 */
 async function walkContent(dir: string, acc: string[]): Promise<void> {
@@ -57,30 +58,25 @@ export async function scanContentFiles(contentDir: string): Promise<string[]> {
 }
 
 /**
- * 内容文件路径 → 路由。localeDirKeys 里的顶层目录视为 locale 目录：
- * - `index.md` → `/`；`components/demo.md` → `/components/demo`；custom.html 同理；
- * - `en/index.md` → `/en`；`en/components/demo.md` → `/en/components/demo`。
+ * 内容文件路径 → 路由。所有目录末尾的 `index` 段一律归一为目录式路由
+ * （与 resolveRouteFile 的解析方向一致，前后对称）：
+ * - `index.md` → `/`；`components/index.md` → `/components`；`components/index.html` → `/components`；
+ * - `en/index.md` → `/en`；`en/components/index.md` → `/en/components`；
+ * - 非 index 文件原样映射：`components/demo.md` → `/components/demo`；custom.html 同理。
+ *
+ * localeDirKeys 参数保留在签名里以兼容既有调用方，归一规则对全部目录统一适用，
+ * 不再区分 locale 目录。
  */
 export function routeFromPath(
   contentDir: string,
   file: string,
-  localeDirKeys: readonly string[] = [],
+  _localeDirKeys: readonly string[] = [],
 ): string {
   const rel = path.relative(contentDir, file).replace(/\\/g, '/')
   const withoutExt = rel.replace(/\.(md|html)$/, '')
   const segs = withoutExt.split('/')
-  if (segs.length === 1) {
-    return segs[0] === 'index' ? '/' : `/${segs[0]}`
-  }
-  if (localeDirKeys.includes(segs[0]!)) {
-    const rest = segs.slice(1)
-    // locale 目录下的 index 归一为目录式路由（en/index.md → /en，en/guide/index.md → /en/guide）
-    if (rest[rest.length - 1] === 'index') {
-      return `/${[segs[0]!, ...rest.slice(0, -1)].join('/')}`
-    }
-    return `/${segs.join('/')}`
-  }
-  return `/${withoutExt}`
+  if (segs[segs.length - 1] === 'index') segs.pop()
+  return segs.length === 0 ? '/' : `/${segs.join('/')}`
 }
 
 /** 页面路由清单按 locale key 分组（多语言语言切换与 hreflang 依赖）。 */
@@ -117,8 +113,14 @@ const BARREL_IMPORT_RE = /["']@oas-ui\/ui["']/
 /**
  * build 门禁：客户端入口禁止全量导入 '@oas-ui/ui'（会把全部组件打进单文件）。
  * 只允许子路径按需导入（如 import '@oas-ui/ui/basic/button'）。
+ * allowBarrelImport 为 true（DocsConfig 显式开启）时跳过门禁——仅适合需要整库注册
+ * 全量组件的站点（如组件库自己的文档站），代价是客户端包包含全部组件。
  */
-async function assertSubpathImports(clientEntry: string): Promise<void> {
+async function assertSubpathImports(
+  clientEntry: string,
+  allowBarrelImport: boolean = false,
+): Promise<void> {
+  if (allowBarrelImport) return
   let source: string
   try {
     source = await readFile(clientEntry, 'utf8')
@@ -128,7 +130,8 @@ async function assertSubpathImports(clientEntry: string): Promise<void> {
   if (BARREL_IMPORT_RE.test(source)) {
     throw new Error(
       `客户端入口 ${clientEntry} 包含全量入口导入 '@oas-ui/ui'：` +
-        '请改为子路径按需导入（如 import \'@oas-ui/ui/basic/button\'），避免把组件库全部组件打入客户端包',
+        '请改为子路径按需导入（如 import \'@oas-ui/ui/basic/button\'），避免把组件库全部组件打入客户端包' +
+        '（确需整库注册时在配置里开启 allowBarrelImport）',
     )
   }
 }
@@ -224,7 +227,7 @@ export async function buildSite(options: {
   const files = await scanContentFiles(contentDir)
   const clientEntry = path.join(contentDir, 'assets', 'client.ts')
 
-  await assertSubpathImports(clientEntry)
+  await assertSubpathImports(clientEntry, config.allowBarrelImport === true)
 
   // 高亮语言集合只来自 markdown 页（自定义 HTML 页不参与 markdown 管线）
   const mdFiles = files.filter((file) => file.endsWith('.md'))
@@ -237,7 +240,7 @@ export async function buildSite(options: {
   const pipeline = new MarkdownPipeline(highlighter, config)
 
   const pages: Array<{ route: string; rendered: RenderedPage }> = []
-  const mdSourceByRoute = new Map<string, string>()
+  const mdSourceByRoute = new Map<string, { source: string; file: string }>()
   for (const file of files) {
     const route = routeFromPath(contentDir, file, localeDirKeys)
     const locale = localeForRoute(locales, route)
@@ -248,7 +251,7 @@ export async function buildSite(options: {
       })
     } else {
       const source = mdSources.get(file) ?? ''
-      mdSourceByRoute.set(route, source)
+      mdSourceByRoute.set(route, { source, file })
       pages.push({ route, rendered: pipeline.render(source, route, locale) })
     }
   }
@@ -261,7 +264,7 @@ export async function buildSite(options: {
   // 与客户端入口同样过全量导入门禁，再作为并列入口参与打包
   const pageScripts = await collectPageScripts(pages, contentDir)
   for (const file of pageScripts.bySrc.values()) {
-    await assertSubpathImports(file)
+    await assertSubpathImports(file, config.allowBarrelImport === true)
   }
 
   // 1) 客户端资源（oas-ui 组件 + 主题 + 站点样式）+ 页面级模块脚本，
@@ -343,12 +346,16 @@ export async function buildSite(options: {
       scripts: [rel + entry.file],
       styles: pageStyles.map((css) => rel + css),
     }
+    const mdFile = mdSourceByRoute.get(page.route)?.file
     const html = renderLayout({
       ...page.rendered,
       config,
       assets,
       pager: buildPager(effectiveSidebar(locale, config), page.route),
       localeRoutes,
+      // markdown 镜像 href 按真实源文件路径给出（如 /components → components/index.md），
+      // 保证 head alternate 与实际落盘的镜像文件一致
+      markdownHref: mdFile ? `/${path.relative(contentDir, mdFile).replace(/\\/g, '/')}` : undefined,
       // 索引在本函数末尾随构建产出：入口地址交给客户端动态加载
       searchReady: config.search !== false,
     })
@@ -435,15 +442,15 @@ export async function buildSite(options: {
     }))
     await writeFile(path.join(outDir, 'llms.txt'), buildLlmsTxt(config, llmsPages, sections), 'utf8')
     const llmsFullPages = pages.flatMap((page) => {
-      const source = mdSourceByRoute.get(page.route)
+      const md = mdSourceByRoute.get(page.route)
       // .html 自定义页没有 markdown 原文，不进 llms-full
-      if (source === undefined) return []
+      if (md === undefined) return []
       return [
         {
           route: page.route,
           title: page.rendered.title,
           description: page.rendered.description,
-          markdown: parseFrontmatter(source).body,
+          markdown: parseFrontmatter(md.source).body,
         },
       ]
     })
@@ -453,13 +460,15 @@ export async function buildSite(options: {
       'utf8',
     )
 
-    // 每页 markdown 镜像：`/` → dist/index.md，`/components/demo` → dist/components/demo.md，
-    // locale 首页 `/en` → dist/en/index.md（与 head 中 alternate href 一致）
-    for (const [route, source] of mdSourceByRoute) {
-      const mirrorHref = markdownMirrorHref(route, localeDirKeys)
+    // 每页 markdown 镜像：按源文件相对路径落盘（`/` → dist/index.md，
+    // `/components/demo` → dist/components/demo.md，目录式路由 `/components` →
+    // dist/components/index.md，locale 首页 `/en` → dist/en/index.md），
+    // 与 head 中 alternate href（同源文件推导）严格一致
+    for (const [, md] of mdSourceByRoute) {
+      const mirrorHref = `/${path.relative(contentDir, md.file).replace(/\\/g, '/')}`
       const outFile = path.join(outDir, mirrorHref.replace(/^\//, ''))
       await mkdir(path.dirname(outFile), { recursive: true })
-      await writeFile(outFile, parseFrontmatter(source).body, 'utf8')
+      await writeFile(outFile, parseFrontmatter(md.source).body, 'utf8')
     }
   }
 

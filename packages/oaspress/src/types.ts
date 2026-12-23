@@ -101,6 +101,14 @@ export interface DocsConfig {
    */
   search?: boolean
   /**
+   * 允许客户端入口与页面级模块脚本全量导入 '@oas-ui/ui'（跳过构建门禁），
+   * 默认 false（命中全量入口即拒绝构建）。仅适合需要整库注册全量组件的站点
+   * （如组件库自己的文档站）；代价是客户端包包含组件库全部组件，体积显著增大。
+   */
+  allowBarrelImport?: boolean
+  /** 站点 favicon：写入每页 head 的 `<link rel="icon" href="...">`（值原样转义），如 '/favicon.svg'。 */
+  favicon?: string
+  /**
    * 多语言：key 是 URL 前缀段；`root` = 默认语言（无前缀，内容取 contentDir 顶层），
    * 其余 key 对应 `/{key}/...` 路由（内容取 contentDir 下同名目录）。
    * 显式声明 `root` 才启用多语言；缺省或不带 root（含旧格式 `{ 'zh-CN': { label } }`）

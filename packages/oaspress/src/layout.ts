@@ -63,6 +63,11 @@ export interface LayoutInput extends RenderedPage {
   /** 覆盖正文内容（如 404 页）：直接替换 bodyHtml 渲染。 */
   bodyOverride?: string
   /**
+   * 每页 markdown 镜像 alternate 的显式 href（真实源文件推导，如 `/components/index.md`）。
+   * 缺省由 seo 层按 route 推导；404 页等无源文件信息的场景无需传入。
+   */
+  markdownHref?: string
+  /**
    * 每个语言的路由清单（key = locale key）。多语言时用于：
    * 语言切换的存在性判定（data-routes）与 hreflang alternate 链接。
    * 缺省视为单语言。
@@ -348,6 +353,7 @@ export function renderLayout(input: LayoutInput): string {
     pageTitle,
     description: input.description || effectiveDescription(locale, config),
     localeDirKeys: locales.localeDirKeys,
+    markdownHref: input.markdownHref,
     alternates: siteUrl
       ? hreflangAlternates(locales, locale, route, input.localeRoutes, siteUrl)
       : [],
@@ -422,6 +428,7 @@ export function renderLayout(input: LayoutInput): string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  ${config.favicon ? `<link rel="icon" href="${escapeHtml(config.favicon)}">` : ''}
   <title>${escapeHtml(pageTitle)}</title>
   ${input.description ? `<meta name="description" content="${escapeHtml(input.description)}">` : ''}
 ${seoHtml}

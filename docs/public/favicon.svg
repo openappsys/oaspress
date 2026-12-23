@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" fill="none">
+  <defs>
+    <linearGradient id="oaspress-logo-bg" x1="0" y1="0" x2="72" y2="72" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#508CFF"/>
+      <stop offset="1" stop-color="#7C5CFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="72" height="72" rx="22" fill="url(#oaspress-logo-bg)"/>
+  <g stroke="#FFFFFF" stroke-width="3" fill="none" stroke-linejoin="miter" stroke-linecap="butt">
+    <rect x="21.5" y="23.5" width="29" height="7" rx="0.8"/>
+    <path d="M39 36.5V48.5H21.5V41H39"/>
+    <path d="M44 45H51.5"/>
+  </g>
+  <rect x="28.5" y="32" width="3" height="4" fill="#FFFFFF"/>
+</svg>

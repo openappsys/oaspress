@@ -122,6 +122,8 @@ export default {
 | `llms` | `boolean \| { title?, description? }` | llms 产出开关，默认开启；`false` 关闭全部 llms 输出；对象可覆盖 `llms.txt` / `llms-full.txt` 头部的标题与描述。 |
 | `author` | `string` | 作者（可选，写入页面 JSON-LD 的 `author` 字段）。 |
 | `search` | `boolean` | 站内搜索（Pagefind 静态索引）开关，默认开启；`false` 时 build 跳过索引且不渲染顶栏搜索入口。详见「站内搜索」。 |
+| `favicon` | `string` | 站点图标：写入每页 head 的 `<link rel="icon" href="...">`（值原样转义），如 `'/favicon.svg'`。图标文件放 `public/` 下，见「静态资源目录 public/」。 |
+| `allowBarrelImport` | `boolean` | 允许客户端入口与页面级模块脚本全量导入 `'@oas-ui/ui'`（跳过构建门禁），默认 `false`。仅适合需要整库注册全量组件的站点（如组件库自己的文档站）；代价是客户端包包含全部组件、体积显著增大。详见「页面级模块脚本」。 |
 
 ## 多语言
 
@@ -218,7 +220,8 @@ hreflang 值 `ar`）。
 - JSON-LD（`application/ld+json`）：schema.org `WebPage`（name / description / url），
   `isPartOf` 指向 `WebSite`（站点 title / siteUrl），配置了 `author` 时带作者；
   内容做 JSON 安全转义（`<` → `\u003c` 等，防 `</script>` 注入）；
-- `<link rel="alternate" type="text/markdown" href="{route}.md">`（llms 开启时，指向每页镜像）。
+- `<link rel="alternate" type="text/markdown" href="{镜像路径}">`（llms 开启时，指向每页
+  镜像，路径与源文件一致——`/` → `index.md`、`/components` → `components/index.md`）。
 
 SPA 换页只替换内容区，客户端路由会把新文档的 description / canonical / OG /
 twitter / JSON-LD 同步到当前 head（新页缺失则移除对应标签）。
@@ -231,9 +234,30 @@ twitter / JSON-LD 同步到当前 head（新页缺失则移除对应标签）。
 | `robots.txt` | 总是 | `User-agent: *` + `Allow: /`；配置了 `siteUrl` 时追加 `Sitemap:` 行。 |
 | `llms.txt` | `llms !== false` | llmstxt.org 风格：站点标题 + 描述 + 按 sidebar 分组的页面列表（`- [标题](链接)：描述`；有 `siteUrl` 用绝对链接，否则相对路由；不在 sidebar 的页面进「其他」组）。多语言时按语言分节，组标题降级为 `###`（见「多语言」）。 |
 | `llms-full.txt` | `llms !== false` | 全部 markdown 页原文拼接（frontmatter 已剥离），每页带标题与 `Source:` 来源分隔。 |
-| `每页 .md 镜像` | `llms !== false` | markdown 页原文写到对应路由（`/` → `index.md`、`components/demo` → `components/demo.md`、locale 首页 `/en` → `en/index.md`），与 head alternate 一致；`.html` 自定义页无镜像、不进 `llms-full.txt`。 |
+| `每页 .md 镜像` | `llms !== false` | markdown 页原文按**源文件路径**写到对应位置（`/` → `index.md`、`components/demo` → `components/demo.md`、目录式路由 `/components` → `components/index.md`、locale 首页 `/en` → `en/index.md`），与 head alternate 严格一致；`.html` 自定义页无镜像、不进 `llms-full.txt`。 |
 
 dev 模式下这些文件按请求动态生成（内容与 build 一致），便于本地核对。
+
+## 静态资源目录 public/
+
+contentDir 下的 `public/` 目录是**纯静态资源目录**（沿用 Vite 的 publicDir 约定）：
+
+- **dev**：`/xxx.svg` 这类带扩展名的请求由 Vite 直接从 `public/` 直出（页面路由
+  中间件不拦截资源请求）；
+- **build**：`public/` 内文件按原目录结构复制进 `dist/`（在页面与发现文件写入
+  之前完成；若与生成物同名——如 `sitemap.xml`、`llms.txt`——以生成物为准）；
+- **preview**：`dist/` 内文件自然可访问；
+- `public/` 里的 `.md` / `.html` **不会被当成内容页**（页面扫描跳过该目录）；
+  也不要把 `index.html` 放进 `public/`（会覆盖生成的页面）。
+
+favicon 等站点图标放这里，并用 `favicon` 配置写入每页 head：
+
+```ts
+export default {
+  // ...
+  favicon: '/favicon.svg',
+}
+```
 
 ## 站内搜索
 
@@ -287,6 +311,9 @@ CJK 的分词支持），搜索 `每個` / `月` 等分词均可命中。
 - 脚本可 `import` 任意依赖（包括 `@oas-ui/ui/<子路径>` 按需引入的 helper），但
   **禁止全量入口 `import '@oas-ui/ui'`**——与客户端入口同一道构建门禁，命中即拒绝
   构建（门禁按源码扫描，注释里也不要出现该导入写法）；
+- 确需整库注册全量组件的站点（如组件库自己的文档站要展示全库组件）可在配置里开启
+  `allowBarrelImport: true` 跳过该门禁：客户端入口与页面级模块脚本都允许全量导入，
+  代价是客户端包包含组件库全部组件、首屏体积显著增大，按需导入站点不要开启；
 - 同一脚本被多页引用只打包一次（入口去重）。
 
 **dev / build / SPA 行为**：
@@ -306,8 +333,11 @@ CJK 的分词支持），搜索 `每個` / `月` 等分词均可命中。
 替换，正文文档片段若要展示原始写法，引号请写成 `&quot;` 实体，避免被一并改写。
 
 约定：`contentDir`（默认 `.`）下每个 `*.md` 是一个页面——`index.md` → `/`，
-`components/demo.md` → `/components/demo`；每个 `*.html`（自定义页，跳过 `dist` /
-`node_modules` 等目录）同理——`custom-page.html` → `/custom-page`，正文原样进入
+`components/demo.md` → `/components/demo`；**任意目录下的 `index.md` / `index.html`
+一律归一为目录式路由**（`components/index.md` → `/components`，
+`en/components/index.md` → `/en/components`，与目录访问 `/components` 前后一致）；
+每个 `*.html`（自定义页，跳过 `dist` / `node_modules` / `public` 等目录）同理——
+`custom-page.html` → `/custom-page`，正文原样进入
 `.docs-content`，可写原生元素与 `<script>`（SPA 换页后重新执行）；
 `assets/client.ts` 是框架注入的客户端入口
 （注册 oas-ui 组件、载入 `@oas-ui/theme` token 与站点样式、主题切换与侧栏导航行为）。

@@ -75,12 +75,21 @@ export interface SeoHeadInput {
   alternates?: Array<{ hreflang: string; href: string }>
   /** locale 目录 key 清单（决定 locale 首页镜像路径 `/en/index.md`）。 */
   localeDirKeys?: readonly string[]
+  /**
+   * 每页 markdown 镜像 href 显式覆盖（调用方知道真实源文件时传入，如目录式路由
+   * `/components` 源自 `components/index.md`，镜像应为 `/components/index.md`）。
+   * 缺省按 route 推导（见 markdownMirrorHref）。
+   */
+  markdownHref?: string
 }
 
 /**
- * 路由 → 每页 markdown 镜像路径：
+ * 路由 → 每页 markdown 镜像路径（无源文件信息时的纯路由推导，作 fallback 用）：
  * `/` → `/index.md`，`/components/demo` → `/components/demo.md`，
  * locale 首页（路由恰为一个 locale 目录 key，如 `/en`）→ `/en/index.md`。
+ * 注意：目录式路由（如 `/components` 源自 `components/index.md`）从路由本身无法区分
+ * 源是 `components.md` 还是 `components/index.md`——调用方知道真实源文件时应显式
+ * 传 `markdownHref`（build / dev 均如此），本函数仅用于无文件信息的场景（如 404 页）。
  */
 export function markdownMirrorHref(route: string, localeDirKeys: readonly string[] = []): string {
   if (route === '/') return '/index.md'
@@ -132,10 +141,11 @@ export function renderSeoHead(input: SeoHeadInput): string {
     lines.push(`  <meta name="twitter:description" content="${escapeXml(description)}">`)
   }
 
-  // 每页 markdown 镜像 alternate（llms 关闭时不产出镜像，链接也不给）
+  // 每页 markdown 镜像 alternate（llms 关闭时不产出镜像，链接也不给）；
+  // 有显式 markdownHref（真实源文件推导）优先，缺省按 route 推导
   if (config.llms !== false) {
     lines.push(
-      `  <link rel="alternate" type="text/markdown" href="${escapeXml(markdownMirrorHref(route, input.localeDirKeys))}">`,
+      `  <link rel="alternate" type="text/markdown" href="${escapeXml(input.markdownHref ?? markdownMirrorHref(route, input.localeDirKeys))}">`,
     )
   }
 
