@@ -17,13 +17,15 @@
 - **代码块增强**（构建期注入类名 / 结构，交互由站点客户端事件委托承担，SPA 换页后同样生效）：
   - 顶部条：语言标签 + 复制按钮（`navigator.clipboard`，成功 / 失败文案反馈）；
   - 行高亮：meta `{1,3-5}` 或行尾注释 `// [!code highlight]`（独立成行的注释标记作用于下一行）；
-  - 行聚焦：meta `focus={2,4-5}` 或注释 `// [!code focus]`（非聚焦行降透明度）；
+  - 行聚焦：meta `focus={2,4-5}` 或注释 `// [!code focus]`（聚焦行加底色标注）；
   - diff 标记：meta `diff`（行首 `+` / `-` 渲染增 / 删底色，内容原样保留）、
     meta `add={1,3}` / `remove={2}`，或注释 `// [!code ++]` / `// [!code --]`（标记被移除）；
   - 行号：meta `line-numbers`（CSS counter 实现，构建期零 JS）；
   - 语法可组合：`​```ts diff line-numbers {1,3}`；
 - **导航辅助**：面包屑（`oas-breadcrumb`，由 sidebar / nav 推导「首页 / 分组 / 页面」，
   随 SPA 内容区换页更新）；页脚（`config.footer`，静态壳层）；回到顶部（`oas-back-top`）；
+  跳转到正文 skip link（body 首元素，键盘聚焦浮现）；壳层 landmark 均带可读名称
+  （无障碍门禁见「无障碍门禁」，RTL 见「RTL」）；
 - **站内搜索**：build 用 Pagefind 对产物建索引（`dist/pagefind/`，默认开启，`search: false`
   关闭）；顶栏搜索入口 + `oas-command` 搜索弹层（Ctrl/Cmd+K 唤起、↑/↓ 选择、Enter 打开、
   Esc 关闭），索引运行时动态加载、不进客户端包；多语言站点按每页 `html lang` 分语言检索
@@ -109,10 +111,11 @@ export default {
 | `title` | `string`（必填） | 站点标题（顶栏与页面 title 后缀）。 |
 | `description` | `string` | 全局默认描述（页面无 frontmatter description 时回退；同时进 OG / Twitter / JSON-LD）。 |
 | `lang` | `string` | 默认语言页面 html lang（root locale 缺省回退值），默认 `zh-CN`。 |
+| `dir` | `'ltr' \| 'rtl'` | 站点默认文字方向（页面 html dir）。缺省按 `lang` 推导（ar / he / fa / ur 等 RTL 语言 → `rtl`，其余 `ltr`）；locale 可用自身 `dir` 覆盖。详见「RTL」。 |
 | `nav` | `NavItem[]` | 顶部导航。 |
 | `sidebar` | `SidebarGroup[]`（必填） | 左侧边栏分组（决定页面顺序、上下页与 llms 分组）。 |
 | `footer` | `string \| FooterConfig` | 页脚文案与链接（渲染为每页底部静态页脚）。 |
-| `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `title` / `description` / `nav` / `sidebar` / `footer`，缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
+| `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `dir` / `title` / `description` / `nav` / `sidebar` / `footer`，缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
 | `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
 | `outDir` | `string` | 输出目录（相对配置文件目录），默认 `dist`。 |
 | `siteUrl` | `string` | 站点规范根 URL（如 `https://docs.example.com`），末尾斜杠自动归一化。存在时产出 canonical / `og:url` / `sitemap.xml` / robots.txt Sitemap 行与 llms 绝对链接；缺省时跳过依赖绝对 URL 的输出。 |
@@ -163,6 +166,45 @@ locales: {
 （`/en` → `en/index.md`）；`llms.txt` / `llms-full.txt` 按语言分节（默认语言在前，
 `## 简体中文 (zh-CN)` / `## English (en)`，组标题降级为 `###`）；配置 `siteUrl` 时
 每页输出 hreflang alternate（各语言互指 + `x-default` 指向默认语言）。
+
+
+## RTL
+
+页面文字方向（`<html dir>`）按 locale 自动推导，无需为 RTL 语言做额外配置：
+
+```ts
+locales: {
+  root: { label: '简体中文', lang: 'zh-CN' },
+  ar: {
+    label: 'العربية',
+    lang: 'ar', // dir 省略 → 自动推导为 rtl
+    nav: [{ text: 'الرئيسية', link: '/' }],
+    sidebar: [{ text: 'الدليل', items: [{ text: 'مقدمة', link: '/' }] }],
+  },
+}
+```
+
+**推导规则**：`dir` 显式声明优先（站点级 `dir` 与 locale 级 `dir` 均可声明）；
+缺省按该 locale 的 `lang` 主子标签推导——`ar` / `he` / `fa` / `ur` / `ps` / `sd` /
+`ug` / `yi` / `dv` / `ckb` / `ks` → `rtl`，其余 → `ltr`。root locale 缺省先回退
+站点级 `dir`，再按 `lang` 推导；前缀 locale 缺省直接按自身 `lang` 推导。
+
+**生效位置**：构建期每页 `<html lang dir>`（404 页用默认语言）；SPA 换页时客户端
+路由同步 `document.documentElement.dir`（跟随新文档），语言切换往返 LTR / RTL
+页面时布局自动翻转。oas-ui 组件自带 `:dir(rtl)` 支持，站点无需干预。
+
+**样式约定**：站点样式一律使用 CSS 逻辑属性（`padding-inline-*` /
+`border-inline-*` / `text-align: start | end` / grid 列序），RTL 下由浏览器自动
+翻转。代码块例外——`.docs-code pre` 固定 `direction: ltr`（代码文本与行号顺序
+不镜像），页面其余部分不受影响。
+
+**发现性产出**：`sitemap.xml` / `llms.txt` / `llms-full.txt` / 每页 markdown 镜像
+与 hreflang alternate 自动包含 RTL locale（示例站的 `ar` 首页 → `ar/index.md`，
+hreflang 值 `ar`）。
+
+已知限制：框架内置界面文案仅 zh / en 两套，RTL 语言回落英文（与「多语言」的
+未知语言回落规则一致）；oas-ui 组件内置文案经 `@oas-ui/i18n` 动态加载，缺失时
+保持英文。内容文案由站点自行负责。
 
 
 ## SEO 与发现性
@@ -243,12 +285,42 @@ CJK 的分词支持），搜索 `每個` / `月` 等分词均可命中。
 | 语法 | 效果 |
 | --- | --- |
 | ```` ```ts {1,3-5} ```` | 行高亮（也可行尾 `// [!code highlight]`；独占一行时作用于下一行） |
-| ```` ```ts focus={2,4-5} ```` | 行聚焦，非聚焦行降透明度（也可行尾 `// [!code focus]`） |
+| ```` ```ts focus={2,4-5} ```` | 行聚焦，聚焦行加底色标注（也可行尾 `// [!code focus]`） |
 | ```` ```ts diff ```` | 行首 `+` / `-` 的行渲染增 / 删底色，内容原样保留 |
 | ```` ```ts add={1,3} remove={2} ```` | 按行号标增 / 删（也可行尾 `// [!code ++]` / `// [!code --]`，标记被移除） |
 | ```` ```ts line-numbers ```` | 显示行号（CSS counter，构建期零 JS） |
 
 语言名也可以直接用 `diff`（Shiki diff 语法着色 + 增 / 删底色）。
+
+## 无障碍门禁
+
+`pnpm test:a11y`（= 先构建示例站，再跑 `scripts/a11y-check.mjs`）用
+Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器扫描，
+作为提交前的无障碍门禁：
+
+- **规则集**：`wcag2a` / `wcag2aa` / `wcag21a` / `wcag21aa` / `wcag22aa`；
+- **扫描范围**：`/`、`/components/demo`、`/custom-page`、`/en`、
+  `/en/components/demo`、`/ar` 与未知路由（404 页），每页 light / dark
+  （根元素 `dark` 类，与站点主题约定一致）各一遍；另扫 `/components/demo`
+  上搜索弹层打开态（light + dark）；
+- **判定**：任何未被显式忽略的 violation → exit 1；全部通过 → exit 0。
+  输出按页面 × 主题列出 id / impact / 描述 / targets，并按 impact 汇总。
+  规则忽略必须逐条写进脚本内 `IGNORED_RULES` 并注明原因（保持为空是目标）；
+- **服务器**：脚本用 `node:net` 找空闲端口自起 `oaspress preview`，结束只
+  kill 自己启动的进程（绝不按端口杀进程）。
+
+**站点侧已做的无障碍设计**（扫描全部通过的前提）：
+
+- 壳层 landmark 均带可读名称（侧栏 / 目录 / 上下页 / 页脚链接 aria-label
+  按 locale 词表），顶栏当前页导航项带 `aria-current="page"`，body 首元素
+  为「跳转到正文」skip link（`#docs-main`，键盘聚焦浮现）；
+- 正文链接除颜色外带下划线（非颜色线索，WCAG 1.4.1）；
+- **代码块 token 色对比度构建期门禁**：Shiki 主题个别 token 色（参数橙 /
+  注释灰等）对代码区背景达不到 AA，构建期按 WCAG 公式校验并自动加深 / 提亮
+  （目标 5.6:1，为行高亮 / diff 底色留余量），浅色深色双主题分别处理；
+- 行聚焦用「聚焦行加底色」而非「非聚焦行降透明度」（降透明度会等比压低
+  文字对比度）；diff 增 / 删底色为半透明叠加（叠在代码区背景上），保留
+  视觉提示且不压低 token 色对比度。
 
 ## 非目标（M0 不做）
 

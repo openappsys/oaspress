@@ -53,5 +53,17 @@ export default {
         links: [{ text: 'Component demo', link: '/components/demo' }],
       },
     },
+    // RTL 演示：不写 dir，html dir 由 lang 'ar' 自动推导为 rtl
+    //（链接只指向该语言真实存在的页面，避免死链）
+    ar: {
+      label: 'العربية',
+      lang: 'ar',
+      description: 'موقع توضيحي لإطار عمل مواقع التوثيق الأصيل المستقل عن الأطر',
+      nav: [{ text: 'الرئيسية', link: '/' }],
+      sidebar: [{ text: 'الدليل', items: [{ text: 'مقدمة', link: '/' }] }],
+      footer: {
+        text: 'موقع OASPress التوضيحي · بلا أطر عمل على العميل',
+      },
+    },
   },
 } satisfies DocsConfig

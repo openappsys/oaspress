@@ -28,6 +28,11 @@ export interface LocaleOption {
   label: string
   /** 页面 html lang（如 'zh-CN' / 'en'；root 缺省回退顶层 lang，前缀 locale 缺省取 key）。 */
   lang?: string
+  /**
+   * 文字方向（页面 html dir）。显式声明优先；缺省按该 locale 的 lang 推导
+   * （ar / he / fa / ur 等 RTL 语言 → rtl，其余 ltr）。root 缺省先回退顶层 dir。
+   */
+  dir?: 'ltr' | 'rtl'
   /** 覆盖站点标题（页面 title 后缀 / 顶栏标题）。 */
   title?: string
   /** 覆盖默认描述（页面无 frontmatter description 时回退）。 */
@@ -68,6 +73,11 @@ export interface DocsConfig {
   description?: string
   /** 页面 html lang，默认 zh-CN。 */
   lang?: string
+  /**
+   * 站点默认文字方向（页面 html dir），默认按 lang 推导（ar / he / fa / ur 等
+   * RTL 语言 → rtl，其余 ltr）。locale 可用自身 dir 覆盖。
+   */
+  dir?: 'ltr' | 'rtl'
   /** 顶部导航。 */
   nav?: NavItem[]
   /** 左侧边栏分组（决定页面顺序与上下页推导）。 */

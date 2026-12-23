@@ -4,6 +4,9 @@
  * sidebar / 目录数据以 JSON 属性传入，主题初始化脚本内联防闪烁。
  * main 带 tabindex="-1"：客户端路由换页后程序化聚焦，提示读屏器焦点位移。
  *
+ * 文字方向：`<html lang dir>` 按当前 locale 取值（显式 dir 优先，缺省按 lang
+ * 推导）；body 首元素渲染「跳转到正文」skip link。
+ *
  * 多语言：按路由所属 locale 取生效的 title / nav / sidebar / footer（链接自动
  * 加前缀）与界面文案词表；多语言时顶栏渲染语言切换控件（oas-select，
  * data-routes 携带各语言路由清单供客户端做 SPA 换页存在性判定）。
@@ -175,14 +178,17 @@ export function buildBreadcrumb(input: BreadcrumbInput): BreadcrumbCrumb[] {
 }
 
 /** 页脚 HTML：字符串或 { text, links }（链接已按 locale 加前缀），未配置输出空串。 */
-export function renderFooter(footer: string | DocsConfig['footer']): string {
+export function renderFooter(
+  footer: string | DocsConfig['footer'],
+  linksLabel: string = '页脚链接',
+): string {
   if (!footer) return ''
   const text = typeof footer === 'string' ? footer : (footer.text ?? '')
   const links = typeof footer === 'string' ? [] : (footer.links ?? [])
   const textHtml = text ? `<p class="docs-footer-text">${escapeHtml(text)}</p>` : ''
   const linksHtml =
     links.length > 0
-      ? `<nav class="docs-footer-links" aria-label="页脚链接">${links
+      ? `<nav class="docs-footer-links" aria-label="${escapeHtml(linksLabel)}">${links
           .map(
             (link) =>
               `<a href="${escapeHtml(link.link)}"${/^https?:/i.test(link.link) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(link.text)}</a>`,
@@ -317,10 +323,11 @@ export function renderLayout(input: LayoutInput): string {
   const footer = effectiveFooter(locale, config)
 
   const navHtml = nav
-    .map(
-      (item) =>
-        `<a class="docs-nav-link" slot="trailing" href="${escapeHtml(item.link)}">${escapeHtml(item.text)}</a>`,
-    )
+    .map((item) => {
+      // 当前页导航项标注 aria-current="page"（读屏器可感知当前位置）
+      const current = item.link === route ? ' aria-current="page"' : ''
+      return `<a class="docs-nav-link" slot="trailing"${current} href="${escapeHtml(item.link)}">${escapeHtml(item.text)}</a>`
+    })
     .join('\n    ')
 
   const stylesHtml = input.assets.styles
@@ -407,8 +414,11 @@ export function renderLayout(input: LayoutInput): string {
   const pagefindBodyAttr = searchUi && !input.searchIgnore ? ' data-pagefind-body' : ''
   const pagefindIgnoreAttr = input.searchIgnore ? ' data-pagefind-ignore' : ''
 
+  // skip link：body 首个可聚焦元素，Tab 直达正文（目标 main 带 tabindex="-1"）
+  const skipLinkHtml = `<a class="docs-skip-link" href="#docs-main">${escapeHtml(t.skipToContent)}</a>`
+
   return `<!doctype html>
-<html lang="${lang}">
+<html lang="${lang}" dir="${escapeHtml(locale.dir)}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -421,6 +431,7 @@ ${seoHtml}
   ${scriptsHtml}
 </head>
 <body${pagefindIgnoreAttr}>
+  ${skipLinkHtml}
   <oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed">
     ${navHtml}
     ${searchTriggerHtml}
@@ -428,20 +439,20 @@ ${seoHtml}
     <oas-switch id="docs-theme-switch" size="small" slot="trailing">${escapeHtml(t.darkMode)}</oas-switch>
   </oas-app-bar>
   <div class="docs-shell">
-    <aside class="docs-sidebar-col">
+    <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
       <oas-sidebar class="docs-sidebar" items='${jsonAttr(sidebarVm)}' active="${escapeHtml(route)}"></oas-sidebar>
     </aside>
     <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
 ${breadcrumbHtml}${bodyHtml}
     </main>
-    <aside class="docs-toc">${tocHtml}
+    <aside class="docs-toc" aria-label="${escapeHtml(t.tocHeading)}">${tocHtml}
     </aside>
   </div>
-  <nav class="docs-pager">
+  <nav class="docs-pager" aria-label="${escapeHtml(t.pagerNavLabel)}">
     ${pagerItem(input.pager.prev, 'prev')}
     ${pagerItem(input.pager.next, 'next')}
   </nav>
-  ${renderFooter(footer)}
+  ${renderFooter(footer, t.footerLinksLabel)}
   ${searchCommandHtml}
   <oas-back-top tooltip="${escapeHtml(t.backTop)}"></oas-back-top>
 </body>

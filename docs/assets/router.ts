@@ -7,8 +7,8 @@
  * - 换页后按原顺序重跑新内容里的 <script>（页内 demo 绑定依赖）
  * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、sidebar active、
  *   title 与 head SEO 元信息（description / canonical / OG / twitter / JSON-LD）
- * - 多语言：同步 `<html lang>`、sidebar items（不同语言的侧栏文案 / 链接）、
- *   顶栏（标题 / 导航链接 / 语言控件与主题开关）、页脚与回到顶部 tooltip；
+ * - 多语言：同步 `<html lang>` 与 `<html dir>`、sidebar items（不同语言的侧栏文案 /
+ *   链接）、顶栏（标题 / 导航链接 / 语言控件与主题开关）、页脚与回到顶部 tooltip；
  *   语言控件换页后回填当前语言
  * - 过渡：document.startViewTransition 可用且未开启减少动效偏好时包裹 DOM 替换
  * - 兜底：fetch 失败 / 非 200 / 解析不到内容区 → location.href 整页导航；
@@ -321,9 +321,12 @@ function swapContent(doc: Document, url: URL): void {
     return
   }
 
-  // `<html lang>` 先行同步：正文里重跑的脚本 / 站点侧文案按新语言取值
+  // `<html lang>` / `<html dir>` 先行同步：正文里重跑的脚本 / 站点侧文案按新语言取值，
+  // 逻辑属性布局（CSS logical properties）随新文档方向翻转
   const incomingLang = doc.documentElement.getAttribute('lang')
   if (incomingLang) document.documentElement.setAttribute('lang', incomingLang)
+  const incomingDir = doc.documentElement.getAttribute('dir')
+  if (incomingDir) document.documentElement.setAttribute('dir', incomingDir)
 
   // 跨文档节点插入即被收养：内容里的自定义元素按新文档注册表升级渲染
   currentMain.replaceWith(newMain)

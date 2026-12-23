@@ -12,6 +12,19 @@
 
 import type { DocsConfig, FooterConfig, NavItem, SidebarGroup } from './types.js'
 
+/**
+ * RTL 语言主子标签清单（BCP 47 primary subtag）：命中即页面 html dir=rtl。
+ * 覆盖阿拉伯语 / 希伯来语 / 波斯语 / 乌尔都语 / 普什图语 / 信德语 / 维吾尔语 /
+ * 意第绪语 / 迪维希语 / 库尔德索拉尼语 / 克什米尔语等 RTL 文字语言。
+ */
+const RTL_LANGS = new Set(['ar', 'he', 'fa', 'ur', 'ps', 'sd', 'ug', 'yi', 'dv', 'ckb', 'ks'])
+
+/** 按语言标签推导文字方向：主子标签命中 RTL 语言 → 'rtl'，其余 'ltr'。 */
+export function dirForLang(lang: string): 'ltr' | 'rtl' {
+  const base = (lang || '').trim().toLowerCase().split('-')[0] ?? ''
+  return RTL_LANGS.has(base) ? 'rtl' : 'ltr'
+}
+
 /** 解析完成的 locale（缺省字段已按回退链补齐）。 */
 export interface ResolvedLocale {
   /** locales 配置里的 key（`root` 或 URL 前缀段）。 */
@@ -22,6 +35,8 @@ export interface ResolvedLocale {
   label: string
   /** 页面 `<html lang>`。 */
   lang: string
+  /** 页面 `<html dir>`（显式 dir 优先，缺省按 lang 推导；root 缺省先回退顶层 dir）。 */
+  dir: 'ltr' | 'rtl'
   /** 覆盖站点标题（页面 title 后缀 / 顶栏标题）。 */
   title?: string
   /** 覆盖默认描述。 */
@@ -58,11 +73,13 @@ export function resolveLocales(config: DocsConfig): LocaleInfo {
   const hasRoot = raw !== undefined && raw !== null && 'root' in raw
   if (!hasRoot) {
     // 单语言（含旧格式兼容）：locales 仅作元数据保留，不参与路由
+    const lang = config.lang ?? 'zh-CN'
     const root: ResolvedLocale = {
       key: 'root',
       prefix: '',
-      label: raw?.[Object.keys(raw ?? {})[0]]?.label ?? config.lang ?? 'zh-CN',
-      lang: config.lang ?? 'zh-CN',
+      label: raw?.[Object.keys(raw ?? {})[0]]?.label ?? lang,
+      lang,
+      dir: config.dir ?? dirForLang(lang),
     }
     return {
       locales: [root],
@@ -81,11 +98,19 @@ export function resolveLocales(config: DocsConfig): LocaleInfo {
     const prefix = key === 'root' ? '' : `/${key}`
     // html lang：root 回退顶层 lang；前缀 locale 回退 key 本身（'en' → 'en'）
     const lang = (option.lang ?? (key === 'root' ? config.lang : undefined) ?? key).trim()
+    // html dir：显式声明优先；root 缺省回退顶层 dir，其余按 lang 推导
+    const dir =
+      option.dir === 'rtl' || option.dir === 'ltr'
+        ? option.dir
+        : key === 'root'
+          ? (config.dir ?? dirForLang(lang))
+          : dirForLang(lang)
     locales.push({
       key,
       prefix,
       label: option.label ?? key,
       lang,
+      dir,
       title: option.title,
       description: option.description,
       nav: option.nav,
@@ -212,6 +237,12 @@ export interface UiStrings {
   breadcrumbLabel: string
   /** 页脚链接 aria-label。 */
   footerLinksLabel: string
+  /** 跳转到正文 skip link 可见文案。 */
+  skipToContent: string
+  /** 左侧栏 aside aria-label（站点导航）。 */
+  sidebarNavLabel: string
+  /** 上一页 / 下一页 nav aria-label。 */
+  pagerNavLabel: string
   /** 代码块复制按钮（初始文案与 aria-label）。 */
   copy: string
   copyCodeLabel: string
@@ -241,6 +272,9 @@ const ZH_STRINGS: UiStrings = {
   home: '首页',
   breadcrumbLabel: '面包屑',
   footerLinksLabel: '页脚链接',
+  skipToContent: '跳转到正文',
+  sidebarNavLabel: '站点导航',
+  pagerNavLabel: '上一页 / 下一页',
   copy: '复制',
   copyCodeLabel: '复制代码',
   langSwitchLabel: '切换语言',
@@ -265,6 +299,9 @@ const EN_STRINGS: UiStrings = {
   home: 'Home',
   breadcrumbLabel: 'Breadcrumb',
   footerLinksLabel: 'Footer links',
+  skipToContent: 'Skip to content',
+  sidebarNavLabel: 'Site navigation',
+  pagerNavLabel: 'Previous / next pages',
   copy: 'Copy',
   copyCodeLabel: 'Copy code',
   langSwitchLabel: 'Switch language',

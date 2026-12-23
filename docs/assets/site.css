@@ -15,6 +15,29 @@ html {
   scroll-behavior: smooth;
 }
 
+/* ── skip link（跳转到正文） ──────────────────────────── */
+
+/* 默认移出视口；键盘聚焦（Tab 序首元素）时浮现，颜色走主题 token 含暗色变体 */
+.docs-skip-link {
+  position: fixed;
+  inset-block-start: 10px;
+  inset-inline-start: 10px;
+  z-index: 200;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--oas-color-primary);
+  color: var(--oas-color-text-on-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  text-decoration: none;
+  transform: translateY(-300%);
+  transition: transform 0.15s;
+}
+
+.docs-skip-link:focus {
+  transform: none;
+}
+
 body {
   margin: 0;
   background: var(--oas-color-bg);
@@ -76,7 +99,9 @@ oas-anchor {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 6px 5px 10px;
+  /* 逻辑属性：起侧（LTR 左 / RTL 右）多留一点，靠近搜索图标 */
+  padding: 5px 6px;
+  padding-inline-start: 10px;
   border: 1px solid var(--oas-color-border);
   border-radius: 999px;
   background: var(--oas-color-bg-elevated);
@@ -236,11 +261,15 @@ main.docs-content:focus {
 
 .docs-content a {
   color: var(--oas-color-primary);
-  text-decoration: none;
+  /* 下划线 = 非颜色线索（WCAG 1.4.1 link-in-text-block）：
+     默认半透明装饰色保持版面干净，hover 提为实色 */
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--oas-color-primary) 50%, transparent);
+  text-underline-offset: 3px;
 }
 
 .docs-content a:hover {
-  text-decoration: underline;
+  text-decoration-color: currentColor;
 }
 
 .docs-content ul,
@@ -271,7 +300,8 @@ main.docs-content:focus {
 .docs-content td {
   border: 1px solid var(--oas-color-border);
   padding: 8px 12px;
-  text-align: left;
+  /* 逻辑属性：RTL 页面自动翻转为 end 对齐 */
+  text-align: start;
 }
 
 .docs-content th {
@@ -312,7 +342,9 @@ main.docs-content:focus {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 6px 8px 6px 14px;
+  /* 逻辑属性：语言标签在起侧（LTR 左 / RTL 右），起侧多留一点内距 */
+  padding: 6px 8px;
+  padding-inline-start: 14px;
   border-bottom: 1px solid var(--oas-color-border);
   background: var(--oas-color-bg-elevated);
 }
@@ -368,6 +400,9 @@ main.docs-content:focus {
   font-family: var(--docs-font-mono);
   background-color: var(--shiki-light-bg);
   color: var(--shiki-light);
+  /* 代码恒为 LTR（RTL 页面也不镜像代码文本与行号顺序），不影响页面其余部分的 dir */
+  direction: ltr;
+  text-align: left;
 }
 
 .docs-code pre code {
@@ -401,19 +436,21 @@ html.dark .docs-code pre span {
   background: var(--oas-color-bg-hover);
 }
 
-/* diff 行（meta `diff` 行首 +/- / `add={}` `remove={}` / 注释 `[!code ++]` `[!code --]`） */
+/* diff 行（meta `diff` 行首 +/- / `add={}` `remove={}` / 注释 `[!code ++]` `[!code --]`）。
+   底色用半透明叠加（叠在代码区背景上）：token 色只对代码区背景校验过对比度，
+   实色底色会压低其上的文字对比度，半透明薄纱既保留增 / 删提示又不破坏 AA */
 .docs-code .line.diff.add {
-  background: var(--oas-color-diff-add-bg);
+  background: color-mix(in srgb, var(--oas-color-diff-add-bg) 25%, transparent);
 }
 
 .docs-code .line.diff.remove {
-  background: var(--oas-color-diff-del-bg);
+  background: color-mix(in srgb, var(--oas-color-diff-del-bg) 25%, transparent);
 }
 
-/* 行聚焦：非聚焦行降透明度（meta `focus={}` 或注释 `[!code focus]`） */
-.docs-code pre.has-focused .line:not(.focused) {
-  opacity: 0.4;
-  transition: opacity 0.2s;
+/* 行聚焦：聚焦行加底色标注（meta `focus={}` 或注释 `[!code focus]`）。
+   不用「非聚焦行降透明度」——降透明度会等比压低文字对比度，无法满足 WCAG AA */
+.docs-code .line.focused {
+  background: var(--oas-color-bg-hover);
 }
 
 /* 行号（meta `line-numbers`）：CSS counter，构建期零 JS */
@@ -467,7 +504,8 @@ html.dark .docs-code-plain {
 }
 
 .docs-pager-next {
-  text-align: right;
+  /* 逻辑属性：RTL 页面自动翻转为 start 对齐 */
+  text-align: end;
 }
 
 .docs-pager-label {

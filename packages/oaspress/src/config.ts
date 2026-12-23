@@ -42,6 +42,8 @@ export async function loadConfig(
     title: user.title ?? '文档站',
     description: user.description,
     lang: user.lang ?? 'zh-CN',
+    // 只接受合法字面量（配置未经编译期检查时的运行期兜底）；非法值视为缺省（按 lang 推导）
+    dir: user.dir === 'ltr' || user.dir === 'rtl' ? user.dir : undefined,
     nav: user.nav,
     sidebar: user.sidebar,
     footer: user.footer,

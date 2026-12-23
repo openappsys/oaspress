@@ -65,7 +65,7 @@ const five = 5       // ← 高亮
 const six = 6
 ```
 
-**行聚焦**——meta `focus={2,4-5}`，非聚焦行降低透明度：
+**行聚焦**——meta `focus={2,4-5}`，聚焦行加底色标注：
 
 ```ts focus={2,4-5}
 const a = 1

@@ -151,7 +151,7 @@ export async function createHighlighterFor(langs: string[]): Promise<ShikiHighli
  *
  * meta 语法（写在语言名后面，空格分隔）：
  *   ```ts {1,3-5}          → 行高亮（transformerMetaHighlight）
- *   ```ts focus={2,4-5}    → 行聚焦（transformerMetaFocus，非聚焦行降透明度）
+ *   ```ts focus={2,4-5}    → 行聚焦（transformerMetaFocus，聚焦行加底色标注）
  *   ```ts add={1} remove={3} → 按行号标增 / 删（transformerMetaDiff）
  *   ```ts diff             → 行首 `+` / `-` 标增 / 删（下方自写 transformer）
  *   ```ts line-numbers     → 行号（容器类 + CSS counter，纯 CSS 实现）
@@ -207,6 +207,100 @@ function hasMetaToken(meta: string, token: string): boolean {
  */
 function collapseLineBreaks(html: string): string {
   return html.replace(/>\n<span class="line/g, '><span class="line')
+}
+
+/* ── 双主题代码对比度门禁：低对比度 token 色构建期自动加深 / 提亮 ──────────
+ *
+ * Shiki 主题（github-light / github-dark）里个别 token 色（如参数橙 / 注释灰）
+ * 对代码区背景达不到 WCAG AA（4.5:1），行高亮 / diff 底色会进一步压低对比度。
+ * 代码块颜色以每 span 内联 CSS 变量（--shiki-light / --shiki-dark）输出，
+ * 在构建期直接修正这些值：light 主题色向黑混合加深、dark 主题色向白混合提亮，
+ * 直到对各自主题背景达到目标对比度。目标取 5.6（高于 AA 基线），与站点侧的
+ * 半透明 diff 底色（25% 叠加）和行高亮 / 行聚焦底色（--oas-color-bg-hover）
+ * 组合后，全部 token 在两种底色上都保有余量。
+ */
+
+/** 双主题 token 色的对比度目标（对主题背景，AA 基线 4.5 + 行高亮 / diff 底色余量）。 */
+const CODE_CONTRAST_TARGET = 5.6
+
+/** 解析 #rgb / #rrggbb（含 #rrggbbaa）→ [r, g, b]（0-255，丢弃 alpha）。 */
+function parseHexColor(hex: string): [number, number, number] | null {
+  const raw = hex.slice(1)
+  const short = raw.length === 3 || raw.length === 4
+  if (!/^[0-9a-fA-F]+$/.test(raw) || ![3, 4, 6, 8].includes(raw.length)) return null
+  const channel = (part: string): number => Number.parseInt(short ? part + part : part.slice(0, 2), 16)
+  return [channel(raw.slice(0, short ? 1 : 2)), channel(raw.slice(short ? 1 : 2, short ? 2 : 4)), channel(raw.slice(short ? 2 : 4, short ? 3 : 6))]
+}
+
+/** WCAG 2.x 相对亮度（sRGB 通道线性化后加权）。 */
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const lin = (value: number): number => {
+    const c = value / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/** 对比度（亮 / 暗背景通用比值 ≥ 1）。 */
+function contrastRatio(fg: [number, number, number], bg: [number, number, number]): number {
+  const l1 = relativeLuminance(fg)
+  const l2 = relativeLuminance(bg)
+  const [hi, lo] = l1 >= l2 ? [l1, l2] : [l2, l1]
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/** sRGB → hex（小写 6 位）。 */
+function toHex([r, g, b]: [number, number, number]): string {
+  const part = (value: number): string => Math.round(value).toString(16).padStart(2, '0')
+  return `#${part(r)}${part(g)}${part(b)}`
+}
+
+/**
+ * 调整前景色直到对 bg 达到 targetRatio：
+ * 'darken'（浅色主题）向黑混合，'lighten'（深色主题）向白混合。
+ * 已达标返回原值；达标不了（极端色）返回调整极限（尽力而为）。
+ */
+function raiseContrast(
+  fg: [number, number, number],
+  bg: [number, number, number],
+  target: number,
+  mode: 'darken' | 'lighten',
+): [number, number, number] {
+  if (contrastRatio(fg, bg) >= target) return fg
+  let best = fg
+  for (let mix = 0.02; mix <= 0.9; mix += 0.02) {
+    const candidate = fg.map((channel) =>
+      mode === 'darken' ? channel * (1 - mix) : channel + (255 - channel) * mix,
+    ) as [number, number, number]
+    best = candidate
+    if (contrastRatio(candidate, bg) >= target) break
+  }
+  return best
+}
+
+/** 从生成的 HTML 里取双主题背景色变量值（缺省回落 github 双主题默认值）。 */
+function themeBgFromHtml(html: string, key: '--shiki-light-bg' | '--shiki-dark-bg'): [number, number, number] {
+  const fallback = key === '--shiki-light-bg' ? '#ffffff' : '#24292e'
+  return parseHexColor(html.match(new RegExp(`${key}:(#[0-9a-fA-F]{3,8})`))?.[1] ?? fallback) ?? [0, 0, 0]
+}
+
+/**
+ * 修正双主题代码 HTML 的 token 色：--shiki-light / --shiki-dark（不含 -bg 后缀）
+ * 逐个对各自主题背景校验并加深 / 提亮。颜色值只出现在内联 style 属性里，
+ * 字符串级替换安全且不影响 class / 结构。
+ */
+function fixDualThemeContrast(html: string, target: number = CODE_CONTRAST_TARGET): string {
+  const bgLight = themeBgFromHtml(html, '--shiki-light-bg')
+  const bgDark = themeBgFromHtml(html, '--shiki-dark-bg')
+  return html.replace(/--shiki-(light|dark):(#[0-9a-fA-F]{3,8})/g, (match, theme: string, hex: string) => {
+    const fg = parseHexColor(hex)
+    if (!fg) return match
+    const fixed =
+      theme === 'light'
+        ? raiseContrast(fg, bgLight, target, 'darken')
+        : raiseContrast(fg, bgDark, target, 'lighten')
+    return fixed === fg ? match : `--shiki-${theme}:${toHex(fixed)}`
+  })
 }
 
 /** 渲染代码块容器外壳：顶部条（语言名 + 复制按钮）+ 代码区。 */
@@ -310,14 +404,15 @@ export class MarkdownPipeline {
       )
     }
     try {
-      const html = this.highlighter.codeToHtml(code, {
+      const highlighted = this.highlighter.codeToHtml(code, {
         lang,
         themes: { light: 'github-light', dark: 'github-dark' },
         defaultColor: false,
         meta: { __raw: meta },
         transformers: leadingDiff ? [...FENCE_TRANSFORMERS, leadingDiffTransformer(code)] : FENCE_TRANSFORMERS,
       })
-      return renderCodeBlockContainer(lang, collapseLineBreaks(html), lineNumbers, this.strings)
+      // 对比度门禁：低对比度 token 色构建期加深 / 提亮（含暗色主题与底色余量）
+      return renderCodeBlockContainer(lang, fixDualThemeContrast(collapseLineBreaks(highlighted)), lineNumbers, this.strings)
     } catch {
       return renderCodeBlockContainer(
         lang,

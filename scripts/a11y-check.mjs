@@ -1,0 +1,264 @@
+#!/usr/bin/env node
+/**
+ * axe 无障碍门禁（Playwright chromium + @axe-core/playwright）。
+ *
+ * 流程：
+ *  1. node:net 找一个空闲端口；spawn 本仓 CLI 的 preview 服务器
+ *     （`node packages/oaspress/dist/cli.js preview --port <port>`，cwd = docs/，
+ *     即先 `pnpm --filter oaspress-example build` 产出 docs/dist 再跑本脚本——
+ *     `pnpm test:a11y` 已按此顺序串联）。
+ *  2. 轮询 HTTP 就绪后用 chromium 扫描页面：每页 light / dark 各一遍
+ *     （dark = 根元素加 `dark` 类，与站点主题约定一致），另测
+ *     /components/demo 上搜索弹层打开态。
+ *  3. 输出每页 violation 数量与详情（id / impact / description / targets），
+ *     按 impact 汇总；有 violation → exit 1，全 0 → exit 0。
+ *
+ * 纪律：
+ *  - finally 只 kill 本脚本自己 spawn 的 child（绝不按端口杀进程，不碰他人端口）；
+ *  - 规则忽略必须逐条显式写进 IGNORED_RULES 并注明原因（尽量保持为空），
+ *    未在清单里的 violation 一律计失败，不静默放过。
+ *
+ * 规则集：wcag2a / wcag2aa / wcag21a / wcag21aa / wcag22aa。
+ */
+
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from '@playwright/test'
+import { AxeBuilder } from '@axe-core/playwright'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const DOCS_DIR = path.join(ROOT, 'docs')
+const CLI_PATH = path.join(ROOT, 'packages', 'oaspress', 'dist', 'cli.js')
+const DIST_DIR = path.join(DOCS_DIR, 'dist')
+
+/** 扫描的规则集（WCAG 2.x A/AA，含 2.2 AA）。 */
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+
+/**
+ * 显式忽略清单：key = 规则 id，value = 原因说明（谁产生、为何站点侧无法修复）。
+ * 保持为空是目标；任何新增都必须在这里写明理由并同步 README「无障碍门禁」。
+ */
+const IGNORED_RULES = new Map([])
+
+/** 扫描页面清单（preview 服务器相对路径）。404 用不存在的路由验证。 */
+const SCAN_PAGES = [
+  '/',
+  '/components/demo',
+  '/custom-page',
+  '/en',
+  '/en/components/demo',
+  '/ar',
+  '/no-such-page',
+]
+
+/** 搜索弹层打开态扫描的宿主页面。 */
+const SEARCH_HOST_PAGE = '/components/demo'
+
+/** 让页面"安静下来"：网络空闲 + 固定等待（自定义元素升级 / 主题应用）。 */
+async function settlePage(page) {
+  try {
+    await page.waitForLoadState('networkidle', { timeout: 8000 })
+  } catch {
+    // 个别页面有长连接行为时降级为固定等待
+  }
+  await page.waitForTimeout(500)
+}
+
+/** 进入 dark 主题（与站点客户端 applyTheme 相同约定：根元素 dark 类）。 */
+async function enterDarkMode(page) {
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.waitForTimeout(400)
+}
+
+/** 打开搜索弹层并等待其就绪（oas-command 宿主拿到 open 属性）。 */
+async function openSearchOverlay(page) {
+  await page.click('#docs-search-trigger')
+  await page.waitForFunction(
+    () => document.getElementById('docs-search-command')?.hasAttribute('open') === true,
+    { timeout: 5000 },
+  )
+  await page.waitForTimeout(500)
+}
+
+/** node:net 找空闲端口（listen 0 → 系统分配，拿到即关，随后交给 preview）。 */
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => resolve(port))
+    })
+  })
+}
+
+/** spawn preview 服务器（只 kill 自己启动的这个 child）。 */
+function startPreviewServer(port) {
+  const child = spawn(
+    process.execPath,
+    [CLI_PATH, 'preview', '--port', String(port)],
+    { cwd: DOCS_DIR, stdio: ['ignore', 'pipe', 'pipe'] },
+  )
+  let output = ''
+  child.stdout.on('data', (chunk) => { output += chunk })
+  child.stderr.on('data', (chunk) => { output += chunk })
+  return { child, getOutput: () => output }
+}
+
+/** 轮询 preview 就绪（首页 200）；超时抛错。 */
+async function waitForServerReady(port, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs
+  const url = `http://127.0.0.1:${port}/`
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(2000) })
+      if (response.ok) return
+    } catch {
+      // 尚未就绪，继续轮询
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  throw new Error(`preview 服务器 ${timeoutMs}ms 内未就绪：${url}`)
+}
+
+/** 停掉自己启动的 child（先温和后强杀，只对 child 句柄操作）。 */
+async function stopPreviewServer(child) {
+  if (child.exitCode !== null || child.killed) return
+  child.kill()
+  const exited = new Promise((resolve) => child.once('exit', resolve))
+  const timer = new Promise((resolve) => setTimeout(resolve, 3000))
+  await Promise.race([exited, timer])
+  if (child.exitCode === null) child.kill('SIGKILL')
+  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 1000))])
+}
+
+/** 单次扫描：返回过滤显式忽略后的 violations。 */
+async function scanPage(page) {
+  const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
+  const ignored = results.violations.filter((violation) => IGNORED_RULES.has(violation.id))
+  const remaining = results.violations.filter((violation) => !IGNORED_RULES.has(violation.id))
+  return { remaining, ignored }
+}
+
+/** 打印单条 violation 详情（含关键节点的检查数据，便于定位颜色 / 原因）。 */
+function printViolation(violation) {
+  const targets = new Set()
+  for (const node of violation.nodes ?? []) {
+    for (const target of node.target ?? []) targets.add(target)
+  }
+  console.log(`    [${violation.id}] impact=${violation.impact ?? 'n/a'} nodes=${(violation.nodes ?? []).length}`)
+  console.log(`      ${violation.description ?? violation.help ?? ''}`)
+  console.log(`      targets: ${[...targets].slice(0, 8).join(' | ') || '(none)'}`)
+  // color-contrast 类违规附首节点与最差节点的实测值（fg / bg / 实测比 / 要求比）
+  if (violation.id === 'color-contrast') {
+    const details = (violation.nodes ?? [])
+      .map((node) => {
+        const check = (node.any ?? []).find((c) => Array.isArray(c.data?.fgColor))
+        return check?.data ?? null
+      })
+      .filter(Boolean)
+    details.sort((a, b) => (a.contrastRatio ?? 0) - (b.contrastRatio ?? 0))
+    for (const d of details.slice(0, 3)) {
+      console.log(
+        `      worst: fg=${d.fgColor} bg=${d.bgColor} ratio=${Number(d.contrastRatio ?? 0).toFixed(2)} (need ${Number(d.expectedContrastRatio ?? 0).toFixed(2)}, ${d.fontSize ?? '?'}px/${d.fontWeight ?? '?'})`,
+      )
+    }
+    if (details.length > 3) console.log(`      …共 ${details.length} 个节点`)
+  }
+}
+
+async function main() {
+  if (!existsSync(CLI_PATH)) {
+    console.error(`[a11y] 找不到 CLI：${CLI_PATH}（先 pnpm --filter oaspress build）`)
+    process.exitCode = 1
+    return
+  }
+  if (!existsSync(DIST_DIR)) {
+    console.error(`[a11y] 找不到构建产物：${DIST_DIR}（先 pnpm --filter oaspress-example build，或直接 pnpm test:a11y）`)
+    process.exitCode = 1
+    return
+  }
+
+  const port = await findFreePort()
+  const { child, getOutput } = startPreviewServer(port)
+  let browser
+  try {
+    await waitForServerReady(port)
+    const base = `http://127.0.0.1:${port}`
+    browser = await chromium.launch()
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+    const page = await context.newPage()
+
+    /** { "页面 · 主题": violations[] }，另加 ignored 记录。 */
+    const report = []
+    let totalRemaining = 0
+    let totalIgnored = 0
+
+    const scanOnce = async (route, themeLabel, extra) => {
+      await page.goto(`${base}${route}`, { waitUntil: 'load', timeout: 20_000 })
+      await settlePage(page)
+      if (extra) await extra(page)
+      const label = `${route} · ${themeLabel}`
+      const { remaining, ignored } = await scanPage(page)
+      totalRemaining += remaining.length
+      totalIgnored += ignored.length
+      report.push({ label, remaining, ignored })
+      console.log(`  ${label} → violations: ${remaining.length}${ignored.length > 0 ? `（ignored: ${ignored.length}）` : ''}`)
+    }
+
+    console.log(`[a11y] preview: http://127.0.0.1:${port}（规则集：${AXE_TAGS.join(', ')}）`)
+    for (const route of SCAN_PAGES) {
+      await scanOnce(route, 'light')
+      await scanOnce(route, 'dark', enterDarkMode)
+    }
+    // 搜索弹层打开态（light + dark）
+    await scanOnce(SEARCH_HOST_PAGE, 'light+search-open', openSearchOverlay)
+    await scanOnce(SEARCH_HOST_PAGE, 'dark+search-open', async (p) => {
+      await enterDarkMode(p)
+      await openSearchOverlay(p)
+    })
+
+    console.log('\n[a11y] 违规明细（未被显式忽略的全部列出）')
+    for (const entry of report) {
+      if (entry.remaining.length === 0 && entry.ignored.length === 0) continue
+      console.log(`  ${entry.label}`)
+      for (const violation of entry.remaining) printViolation(violation)
+      for (const violation of entry.ignored) {
+        console.log(`    [ignored:${violation.id}] ${IGNORED_RULES.get(violation.id) ?? ''}`)
+      }
+    }
+
+    // 按 impact 汇总
+    const byImpact = new Map()
+    for (const entry of report) {
+      for (const violation of entry.remaining) {
+        const key = violation.impact ?? 'unknown'
+        byImpact.set(key, (byImpact.get(key) ?? 0) + violation.nodes.length)
+      }
+    }
+    console.log('\n[a11y] 汇总（按 impact，计数为受影响节点数）')
+    if (byImpact.size === 0) console.log('  0 — 全部通过')
+    for (const [impact, count] of byImpact) console.log(`  ${impact}: ${count}`)
+    console.log(`  ignored（显式忽略规则种数）: ${IGNORED_RULES.size}`)
+
+    if (totalRemaining > 0) {
+      console.error(`\n[a11y] 未通过：${totalRemaining} 条 violation（明细见上）`)
+      process.exitCode = 1
+    } else {
+      console.log(`\n[a11y] 通过：全部页面 0 violation${totalIgnored > 0 ? `（另显式忽略 ${totalIgnored} 条，清单见脚本 IGNORED_RULES）` : ''}`)
+    }
+  } catch (error) {
+    console.error(`[a11y] 执行失败：${error instanceof Error ? error.stack : String(error)}`)
+    const output = getOutput()
+    if (output.trim()) console.error(`[a11y] preview 输出：\n${output}`)
+    process.exitCode = 1
+  } finally {
+    if (browser) await browser.close().catch(() => {})
+    await stopPreviewServer(child)
+  }
+}
+
+await main()
