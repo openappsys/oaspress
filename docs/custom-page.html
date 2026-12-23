@@ -14,7 +14,15 @@ description: 用一个 .html 文件自定义页面：原生 HTML + 原生脚本�
   <p>页面里可以直接写原生元素与 <code>&lt;script&gt;</code>（换页后脚本会重新执行）：</p>
   <p><oas-button id="custom-page-btn" type="primary">点我试试</oas-button>
   <span id="custom-page-count">点击 0 次</span></p>
+  <p>也可以引用<strong>页面级模块脚本</strong>——
+    <code>&lt;script type="module" src=&quot;/assets/scripts/counter.ts&quot;&gt;</code>：
+    源码在 content 目录下、可按需 <code>import</code> 依赖，build 时与客户端脚本
+    并列打包成带 hash 的产物，dev / build / SPA 换页都会执行（与内联脚本互不干扰）：</p>
+  <p><oas-button id="module-counter-btn" type="primary">模块脚本按钮</oas-button>
+  <span id="module-counter-count">模块脚本计数：0</span></p>
 </div>
+
+<script type="module" src="/assets/scripts/counter.ts"></script>
 
 <style>
   .custom-page-demo {
@@ -26,7 +34,8 @@ description: 用一个 .html 文件自定义页面：原生 HTML + 原生脚本�
   .custom-page-demo h2 {
     margin-top: 0;
   }
-  #custom-page-count {
+  #custom-page-count,
+  #module-counter-count {
     margin-inline-start: 12px;
     color: var(--oas-color-text-secondary);
   }

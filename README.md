@@ -40,7 +40,7 @@
 - **自定义页面**：content 目录下的 `.html` 文件直接作为页面——可选 frontmatter
   （title / description），正文原样放进 `.docs-content`（可写原生元素与 `<script>`，
   SPA 换页后脚本重新执行），与 markdown 页一视同仁：参与侧栏 active、上下页推导、
-  面包屑与 SPA 路由（sidebar 按 link 配置）；
+  面包屑与 SPA 路由（sidebar 按 link 配置）；支持引用**页面级模块脚本**（见下文专节）； 
 - **`<oaspress-demo>`**：示例容器。构建期把示例块源码捕获并注入 `data-source`（base64，
   不依赖运行时序列化），运行期提供标题栏 + 查看源码（`oas-code`，自带复制）；
 - **壳层**：`oas-app-bar` 顶栏、`oas-sidebar` 侧栏、`oas-anchor` 页内目录、
@@ -269,6 +269,42 @@ CJK 的分词支持），搜索 `每個` / `月` 等分词均可命中。
 站点客户端只需保证 `oas-command` 组件已注册（框架注入的 `assets/client.ts`
 已内置）与 `data-search-src` 属性不被移除。
 
+## 页面级模块脚本
+
+内容页（markdown 内嵌 HTML 或自定义 `.html` 页）除了内联 `<script>`，还可以引用
+**页面级模块脚本**：content 目录下的独立 `.ts` / `.mts` / `.js` / `.mjs` 文件——
+可使用 `import`（内联脚本不行，构建后内联脚本不过 Vite 处理）：
+
+```html
+<script type="module" src="/assets/scripts/counter.ts"></script>
+```
+
+**规则**：
+
+- `src` 必须是**内容根绝对路径**（`/` 开头、非协议相对），指向 contentDir 下的
+  `.ts` / `.mts` / `.js` / `.mjs` 文件；文件不存在或扩展名不支持的绝对 src 原样
+  保留（交给浏览器报错）；
+- 脚本可 `import` 任意依赖（包括 `@oas-ui/ui/<子路径>` 按需引入的 helper），但
+  **禁止全量入口 `import '@oas-ui/ui'`**——与客户端入口同一道构建门禁，命中即拒绝
+  构建（门禁按源码扫描，注释里也不要出现该导入写法）；
+- 同一脚本被多页引用只打包一次（入口去重）。
+
+**dev / build / SPA 行为**：
+
+- dev：脚本由 Vite 直接服务（原生 ESM + 实时转译），页面 HTML 保留原始
+  `src="/..."` 标签即可；脚本变更由 Vite 模块图自动整页刷新；
+- build：脚本作为与 `client` 并列的打包入口，产物带 hash 进 `dist/assets/`；
+  每页正文里的 `src` 被改写为该页相对路径（`relPrefix(route)` + 产物 file，
+  与客户端脚本同策略）；脚本若抽取了 css（manifest entry.css），对应 stylesheet
+  自动并入该页样式；站点无任何页面脚本时构建行为与之前完全一致；
+- SPA：换页后脚本随内容区重建执行（外链 module script 会带 `?oas-revive=N`
+  查询串绕过「模块顶层代码每 document 只执行一次」的缓存，classic 外链脚本本就
+  每次插入都执行）。
+
+示例站的 `docs/custom-page.html` 演示了内联脚本与页面级模块脚本并存
+（`docs/assets/scripts/counter.ts`）。注意：构建改写按正文里的确切 `src="..."` 文本
+替换，正文文档片段若要展示原始写法，引号请写成 `&quot;` 实体，避免被一并改写。
+
 约定：`contentDir`（默认 `.`）下每个 `*.md` 是一个页面——`index.md` → `/`，
 `components/demo.md` → `/components/demo`；每个 `*.html`（自定义页，跳过 `dist` /
 `node_modules` 等目录）同理——`custom-page.html` → `/custom-page`，正文原样进入
@@ -344,7 +380,9 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
   或任意静态服务器访问；`file://` 直接双击打开时静态 HTML 可见，但组件脚本与路由跳转
   需要一个 http 服务（浏览器对 file:// 下 module script 的 CORS 限制）；
 - dev 模式首帧样式由 `/docs.css`（主题 token + 站点样式合成）承担，Vite 还会为 client.ts
-  里的 CSS import 再注入一份 style，二者重复但无害。
+  里的 CSS import 再注入一份 style，二者重复但无害；
+- 页面级模块脚本的 src 改写按正文确切文本匹配：正文文档片段展示原始写法时，
+  引号需写成 `&quot;` 实体，否则会和真实标签一起被改写为产物路径。
 
 ## 许可
 

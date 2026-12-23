@@ -4,7 +4,7 @@
  * （`en/index.md` → `/en`、`en/components/demo.md` → `/en/components/demo`）。
  */
 
-import { readdir, readFile, mkdir, rm, writeFile } from 'node:fs/promises'
+import { readdir, readFile, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { build } from 'vite'
 import { collectLanguages, createHighlighterFor, MarkdownPipeline, parseFrontmatter, renderCustomHtmlPage } from './markdown.js'
@@ -99,6 +99,7 @@ export function groupRoutesByLocale(
 
 interface ManifestEntry {
   file: string
+  src?: string
   css?: string[]
 }
 
@@ -130,6 +131,85 @@ async function assertSubpathImports(clientEntry: string): Promise<void> {
         '请改为子路径按需导入（如 import \'@oas-ui/ui/basic/button\'），避免把组件库全部组件打入客户端包',
     )
   }
+}
+
+/** 页面级模块脚本允许的扩展名（.ts / .mts / .js / .mjs）。 */
+const PAGE_SCRIPT_EXT_RE = /\.(?:ts|mts|js|mjs)$/
+
+/** 匹配正文里的 <script ...> 开标签并捕获 src 属性值（单双引号均可）。 */
+const SCRIPT_SRC_RE = /<script\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>/gi
+
+/** 判断 src 是否为「内容根绝对路径」（/ 开头且非协议相对）。 */
+function isContentAbsoluteSrc(src: string): boolean {
+  return src.startsWith('/') && !src.startsWith('//')
+}
+
+/**
+ * 收集页面级模块脚本：扫描所有页面 bodyHtml 里的 `<script src="/...">`，
+ * src 为内容根绝对路径、扩展名合法且文件真实存在于 contentDir 下才收录；
+ * 未收录的绝对 src 原样保留（交给作者 / 浏览器报错）。
+ *
+ * 返回：
+ * - bySrc：src（如 `/assets/scripts/counter.ts`）→ contentDir 内文件绝对路径（去重）
+ * - perPage：每个页面引用到的 src 清单（与页面一一对应，供构建后按页改写）
+ */
+async function collectPageScripts(
+  pages: Array<{ route: string; rendered: RenderedPage }>,
+  contentDir: string,
+): Promise<{
+  bySrc: Map<string, string>
+  perPage: Map<string, Array<{ src: string; file: string }>>
+}> {
+  const bySrc = new Map<string, string>()
+  const perPage = new Map<string, Array<{ src: string; file: string }>>()
+  /** 探测失败（不存在 / 非法路径）的 src：原样保留，不重复探测 */
+  const missed = new Set<string>()
+
+  const resolveScript = async (src: string): Promise<string | null> => {
+    const cached = bySrc.get(src)
+    if (cached !== undefined) return cached
+    if (missed.has(src)) return null
+    const file = path.resolve(contentDir, `.${src}`)
+    // 防目录穿越：解析结果必须落在 contentDir 内
+    const rel = path.relative(contentDir, file)
+    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      missed.add(src)
+      return null
+    }
+    const found = await stat(file)
+      .then((s) => (s.isFile() ? file : null))
+      .catch(() => null)
+    if (found === null) {
+      missed.add(src)
+      return null
+    }
+    bySrc.set(src, found)
+    return found
+  }
+
+  for (const page of pages) {
+    const used: Array<{ src: string; file: string }> = []
+    SCRIPT_SRC_RE.lastIndex = 0
+    for (const match of page.rendered.bodyHtml.matchAll(SCRIPT_SRC_RE)) {
+      const src = match[1] ?? match[2] ?? ''
+      if (!isContentAbsoluteSrc(src) || !PAGE_SCRIPT_EXT_RE.test(src)) continue
+      const file = await resolveScript(src)
+      if (file !== null && !used.some((item) => item.src === src)) {
+        used.push({ src, file })
+      }
+    }
+    if (used.length > 0) perPage.set(page.route, used)
+  }
+
+  return { bySrc, perPage }
+}
+
+/** 从 manifest 找页面脚本入口：先按键（相对内容根路径）查，再按 src 字段兜底。 */
+function findManifestEntry(
+  manifest: Record<string, ManifestEntry>,
+  relPath: string,
+): ManifestEntry | undefined {
+  return manifest[relPath] ?? Object.values(manifest).find((entry) => entry.src === relPath)
 }
 
 /** 静态构建入口。 */
@@ -177,7 +257,20 @@ export async function buildSite(options: {
     localeDirKeys,
   )
 
-  // 1) 客户端资源（oas-ui 组件 + 主题 + 站点样式），带 manifest 以便拿到 hash 文件名
+  // 页面级模块脚本：所有页面渲染完成后收集（内容根绝对路径 src 且文件存在），
+  // 与客户端入口同样过全量导入门禁，再作为并列入口参与打包
+  const pageScripts = await collectPageScripts(pages, contentDir)
+  for (const file of pageScripts.bySrc.values()) {
+    await assertSubpathImports(file)
+  }
+
+  // 1) 客户端资源（oas-ui 组件 + 主题 + 站点样式）+ 页面级模块脚本，
+  // 带 manifest 以便拿到 hash 文件名
+  const scriptInputs: Record<string, string> = { client: clientEntry }
+  let pageScriptIndex = 0
+  for (const file of pageScripts.bySrc.values()) {
+    scriptInputs[`pageScript${pageScriptIndex++}`] = file
+  }
   await build({
     root: contentDir,
     base: './',
@@ -187,7 +280,7 @@ export async function buildSite(options: {
       emptyOutDir: true,
       manifest: true,
       rolldownOptions: {
-        input: { client: clientEntry },
+        input: scriptInputs,
       },
     },
   })
@@ -198,13 +291,57 @@ export async function buildSite(options: {
     throw new Error(`构建产物缺少客户端入口（manifest 未找到 assets/client.ts）`)
   }
 
+  // 页面脚本产物：文件绝对路径 → manifest 条目（file 为站点根相对产物路径）
+  const scriptManifestByFile = new Map<string, ManifestEntry>()
+  const pageScriptCssByRoute = new Map<string, string[]>()
+  for (const [route, used] of pageScripts.perPage) {
+    const css: string[] = []
+    for (const { file } of used) {
+      let item = scriptManifestByFile.get(file)
+      if (!item) {
+        const relPath = path.relative(contentDir, file).replace(/\\/g, '/')
+        const found = findManifestEntry(manifest, relPath)
+        if (!found) {
+          throw new Error(`构建产物缺少页面脚本入口（manifest 未找到 ${relPath}）`)
+        }
+        item = found
+        scriptManifestByFile.set(file, item)
+      }
+      css.push(...(item.css ?? []))
+    }
+    pageScriptCssByRoute.set(route, css)
+  }
+
+  // 按页改写 bodyHtml 里的页面脚本 src 为构建产物路径（页面相对，与客户端脚本同策略）；
+  // 只替换收集到的确切 src（单双引号都处理），未收录的绝对 src 原样保留
+  for (const page of pages) {
+    const used = pageScripts.perPage.get(page.route)
+    if (!used) continue
+    const rel = relPrefix(page.route)
+    for (const { src, file } of used) {
+      const item = scriptManifestByFile.get(file)!
+      const double = `src="${src}"`
+      const single = `src='${src}'`
+      if (!page.rendered.bodyHtml.includes(double) && !page.rendered.bodyHtml.includes(single)) {
+        continue
+      }
+      page.rendered.bodyHtml = page.rendered.bodyHtml
+        .split(double)
+        .join(`src="${rel + item.file}"`)
+        .split(single)
+        .join(`src='${rel + item.file}'`)
+    }
+  }
+
   // 每页套 layout 写 HTML（资源用页面深度对应的相对路径）
   const writePage = async (page: { route: string; rendered: RenderedPage }): Promise<void> => {
     const rel = relPrefix(page.route)
     const locale = localeForRoute(locales, page.route)
+    // 页面脚本抽取的 css 并入该页样式（与客户端 css 去重）
+    const pageStyles = [...new Set([...(entry.css ?? []), ...(pageScriptCssByRoute.get(page.route) ?? [])])]
     const assets: PageAssets = {
       scripts: [rel + entry.file],
-      styles: (entry.css ?? []).map((css) => rel + css),
+      styles: pageStyles.map((css) => rel + css),
     }
     const html = renderLayout({
       ...page.rendered,

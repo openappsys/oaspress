@@ -142,16 +142,28 @@ function scrollToTarget(url: URL): void {
   window.scrollTo({ top: 0, behavior: 'instant' })
 }
 
+/** reviveScripts 的 module script 重求值计数（模块图按 URL 缓存，靠查询串绕过） */
+let reviveSeq = 0
+
 /**
  * 重跑新内容里的 <script>：跨文档解析出的 script 不会执行（解析期脚本被禁用），
  * 逐个原位重建为当前文档的 script 节点（复制 type / src / text 等全部属性）。
  * 依文档顺序插入即依序执行（inline classic 同步执行，module 异步补齐）。
+ *
+ * 外链 module script 特例：模块图按 URL 缓存且顶层代码每个 document 只执行一次，
+ * 换页重建同 URL 的 script 不会重复执行——加递增查询串改变模块 key 强制重求值
+ * （dev 的 Vite 与静态 preview 服务器都忽略该未知查询参数；classic 外链脚本
+ * 本就每次插入都执行，不需要）。
  */
 function reviveScripts(container: ParentNode): void {
   for (const old of Array.from(container.querySelectorAll('script'))) {
     const script = document.createElement('script')
     for (const attr of Array.from(old.attributes)) {
       script.setAttribute(attr.name, attr.value)
+    }
+    const rawSrc = script.getAttribute('src')
+    if (script.type === 'module' && rawSrc) {
+      script.setAttribute('src', `${rawSrc}${rawSrc.includes('?') ? '&' : '?'}oas-revive=${++reviveSeq}`)
     }
     script.text = old.text
     old.replaceWith(script)
