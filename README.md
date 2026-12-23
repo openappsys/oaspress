@@ -409,7 +409,7 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 - 构建产物资源为页面相对路径，页面间路由为站点根绝对路径——通过 `oaspress preview`
   或任意静态服务器访问；`file://` 直接双击打开时静态 HTML 可见，但组件脚本与路由跳转
   需要一个 http 服务（浏览器对 file:// 下 module script 的 CORS 限制）；
-- dev 模式首帧样式由 `/docs.css`（主题 token + 站点样式合成）承担，Vite 还会为 client.ts
+- dev 模式首帧样式由 `/docs.css`（主题 token + 可选的 fallback / skins / glass 皮肤样式（theme 包提供该子路径导出则拼入，缺省跳过） + 站点样式合成）承担，Vite 还会为 client.ts
   里的 CSS import 再注入一份 style，二者重复但无害；
 - 页面级模块脚本的 src 改写按正文确切文本匹配：正文文档片段展示原始写法时，
   引号需写成 `&quot;` 实体，否则会和真实标签一起被改写为产物路径。

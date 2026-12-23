@@ -619,6 +619,14 @@ oaspress-demo .demo-source oas-code {
   margin: 16px 0;
 }
 
+/* ── 顶栏菜单钮（移动抽屉开关） ───────────────────────── */
+
+/* 组件只要有 menu-button 属性就渲染汉堡钮，断点显隐由站点侧控制：
+   桌面三栏布局侧栏常驻 → 隐藏；≤768px 侧栏转抽屉 → 显示（见下方响应式段） */
+.docs-topbar::part(menu-button) {
+  display: none;
+}
+
 /* ── 响应式 ───────────────────────────────────────────── */
 
 @media (max-width: 1024px) {
@@ -637,7 +645,22 @@ oaspress-demo .demo-source oas-code {
     padding-inline: 16px;
   }
 
-  .docs-sidebar-col {
+  /* 顶栏导航链接收纳：导航由侧栏抽屉承担（汉堡钮 oas-menu-toggle 开合） */
+  .docs-nav-link {
     display: none;
+  }
+
+  /* 汉堡钮显示：点击派发 oas-menu-toggle，client 切 oas-sidebar 的 drawer-open */
+  .docs-topbar::part(menu-button) {
+    display: inline-flex;
+  }
+
+  /* 侧栏宿主不占位（不再 display:none 隐藏）：oas-sidebar 按 mobile-breakpoint
+     自动转 fixed 抽屉 + 遮罩（Esc / 遮罩点击自行收起），宿主仅承载属性与事件 */
+  .docs-sidebar-col {
+    position: static;
+    height: auto;
+    border: 0;
+    padding: 0;
   }
 }

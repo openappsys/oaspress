@@ -127,6 +127,46 @@ function bootSidebarNav(): void {
   }
 }
 
+/**
+ * 移动端抽屉（≤768px）：顶栏汉堡钮（oas-menu-toggle）切换 oas-sidebar 的
+ * `drawer-open` 属性（组件 ≤768px 自动转 fixed 抽屉 + 遮罩，Esc / 遮罩点击由
+ * 组件自行移除该属性）。宿主职责：
+ * - 汉堡钮点击 → toggleAttribute('drawer-open')
+ * - `menu-open` 回写同步汉堡钮 aria-expanded：抽屉打开与组件自动关闭都经
+ *   MutationObserver 观察同一属性，单一数据源不双写
+ * - 侧栏选中导航 / SPA 换页前主动收起抽屉（换页后新内容不该被浮层盖住）
+ * 侧栏宿主元素跨 SPA 换页常驻（路由只改 items / active 属性），观察一次即可。
+ */
+function bootMobileDrawer(): void {
+  const sidebar = () => document.getElementById('docs-sidebar')
+  const appbar = () => document.querySelector('.docs-topbar')
+
+  const syncMenuOpen = (): void => {
+    appbar()?.toggleAttribute('menu-open', sidebar()?.hasAttribute('drawer-open') ?? false)
+  }
+  const closeDrawer = (): void => {
+    sidebar()?.removeAttribute('drawer-open')
+    syncMenuOpen()
+  }
+
+  document.addEventListener('oas-menu-toggle', () => {
+    const sb = sidebar()
+    if (!sb) return
+    sb.toggleAttribute('drawer-open')
+    syncMenuOpen()
+  })
+  // 组件在 Esc / 遮罩点击 / 断点回桌面时自移除 drawer-open → 回写 menu-open
+  const mo = new MutationObserver(syncMenuOpen)
+  const sb = sidebar()
+  if (sb) mo.observe(sb, { attributes: true, attributeFilter: ['drawer-open'] })
+  // 侧栏条目点选导航后收起抽屉（选中值即当前路由的分支不动抽屉，仅导航分支收起）
+  sidebar()?.addEventListener('oas-select', () => {
+    if (sidebar()?.hasAttribute('drawer-open')) closeDrawer()
+  })
+  // SPA 换页（含程序化导航兜底）前收起抽屉
+  document.addEventListener('oaspress:before-leave', closeDrawer)
+}
+
 /** 写剪贴板：优先 async clipboard，非安全上下文降级 execCommand。 */
 async function copyText(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
@@ -192,6 +232,7 @@ function boot(): void {
   bootRouter()
   bootShellControls()
   bootSidebarNav()
+  bootMobileDrawer()
   bootCodeCopy()
   bootSearch()
 }

@@ -101,7 +101,8 @@ export async function startDevServer(options: {
   const highlighter = await createHighlighterFor(collectLanguages(mdSources))
   const pipeline = new MarkdownPipeline(highlighter, config)
 
-  // dev 首帧样式：/docs.css = @oas-ui/theme token css + 站点 assets/site.css。
+  // dev 首帧样式：/docs.css = @oas-ui/theme token css + 可选皮肤层（fallback /
+  // skins / glass，theme 包提供则依次拼接，缺省跳过）+ 站点 assets/site.css。
   // client.ts 里仍保留 CSS import（build 由 Vite 抽取为 stylesheet link；
   // dev 下 Vite 会再注入一份 style，与 /docs.css 重复但无害）。
   const require = createRequire(path.join(contentDir, 'package.json'))
@@ -112,6 +113,15 @@ export async function startDevServer(options: {
     throw new Error(
       `无法解析 @oas-ui/theme 的 CSS（contentDir: ${contentDir}），请在内容目录安装 @oas-ui/theme 依赖`,
     )
+  }
+  // 皮肤层样式：可选（theme 包未导出该子路径时跳过，对未用皮肤的站点无副作用）
+  const optionalThemeCssPaths: string[] = []
+  for (const subpath of ['fallback.css', 'skins.css', 'glass.css']) {
+    try {
+      optionalThemeCssPaths.push(require.resolve(`@oas-ui/theme/${subpath}`))
+    } catch {
+      // theme 包无此子路径导出：跳过
+    }
   }
   const siteCssPath = path.join(contentDir, 'assets', 'site.css')
 
@@ -202,9 +212,12 @@ export async function startDevServer(options: {
     void (async () => {
       const themeCss = await readFile(themeCssPath, 'utf8')
       const siteCss = await readFile(siteCssPath, 'utf8')
+      const optionalCss = await Promise.all(
+        optionalThemeCssPaths.map(async (file) => await readFile(file, 'utf8')),
+      )
       res.setHeader('Content-Type', 'text/css; charset=utf-8')
       res.setHeader('Cache-Control', 'no-store')
-      res.end(`${themeCss}\n${siteCss}`)
+      res.end([themeCss, ...optionalCss, siteCss].join('\n'))
     })().catch((error) => {
       res.statusCode = 500
       res.setHeader('Content-Type', 'text/plain; charset=utf-8')

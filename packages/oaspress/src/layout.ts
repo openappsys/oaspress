@@ -345,14 +345,13 @@ export function renderLayout(input: LayoutInput): string {
     .join('\n  ')
 
   // SEO head 片段：canonical / Open Graph / Twitter card / generator /
-  // hreflang alternates / JSON-LD / md 镜像 alternate
+  // hreflang alternates / JSON-LD / md 镜像 alternate（仅 markdown 源页面有）
   const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
   const seoHtml = renderSeoHead({
     config,
     route,
     pageTitle,
     description: input.description || effectiveDescription(locale, config),
-    localeDirKeys: locales.localeDirKeys,
     markdownHref: input.markdownHref,
     alternates: siteUrl
       ? hreflangAlternates(locales, locale, route, input.localeRoutes, siteUrl)
@@ -439,7 +438,7 @@ ${seoHtml}
 </head>
 <body${pagefindIgnoreAttr}>
   ${skipLinkHtml}
-  <oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed">
+  <oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed" menu-button menu-controls="docs-sidebar">
     ${navHtml}
     ${searchTriggerHtml}
     ${langSwitchHtml}
@@ -447,7 +446,7 @@ ${seoHtml}
   </oas-app-bar>
   <div class="docs-shell">
     <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
-      <oas-sidebar class="docs-sidebar" items='${jsonAttr(sidebarVm)}' active="${escapeHtml(route)}"></oas-sidebar>
+      <oas-sidebar id="docs-sidebar" class="docs-sidebar" items='${jsonAttr(sidebarVm)}' active="${escapeHtml(route)}"></oas-sidebar>
     </aside>
     <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
 ${breadcrumbHtml}${bodyHtml}

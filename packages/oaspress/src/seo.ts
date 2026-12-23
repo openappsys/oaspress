@@ -73,23 +73,21 @@ export interface SeoHeadInput {
   description: string
   /** hreflang alternates（多语言且配置 siteUrl 时由调用方算好绝对链接）。 */
   alternates?: Array<{ hreflang: string; href: string }>
-  /** locale 目录 key 清单（决定 locale 首页镜像路径 `/en/index.md`）。 */
-  localeDirKeys?: readonly string[]
   /**
-   * 每页 markdown 镜像 href 显式覆盖（调用方知道真实源文件时传入，如目录式路由
-   * `/components` 源自 `components/index.md`，镜像应为 `/components/index.md`）。
-   * 缺省按 route 推导（见 markdownMirrorHref）。
+   * 该页 markdown 镜像 href（调用方知道真实源文件时传入，按源文件相对路径，
+   * 如目录式路由 `/components` 源自 `components/index.md` → `/components/index.md`）。
+   * 只有真实存在 markdown 源文件的页面才传入——自定义 `.html` 页与 404 无源文件，
+   * 不传即不输出 md 镜像 alternate（避免 head 指向构建不产出的 404 文件）。
    */
   markdownHref?: string
 }
 
 /**
- * 路由 → 每页 markdown 镜像路径（无源文件信息时的纯路由推导，作 fallback 用）：
+ * 路由 → 每页 markdown 镜像路径的纯路由推导（工具函数，公开导出保留）：
  * `/` → `/index.md`，`/components/demo` → `/components/demo.md`，
  * locale 首页（路由恰为一个 locale 目录 key，如 `/en`）→ `/en/index.md`。
- * 注意：目录式路由（如 `/components` 源自 `components/index.md`）从路由本身无法区分
- * 源是 `components.md` 还是 `components/index.md`——调用方知道真实源文件时应显式
- * 传 `markdownHref`（build / dev 均如此），本函数仅用于无文件信息的场景（如 404 页）。
+ * 注意：head alternate 现在只认真实源文件（`markdownHref`），不再使用本函数作
+ * head 输出 fallback；导出仅保留给消费方做自己的镜像路径推导。
  */
 export function markdownMirrorHref(route: string, localeDirKeys: readonly string[] = []): string {
   if (route === '/') return '/index.md'
@@ -142,10 +140,11 @@ export function renderSeoHead(input: SeoHeadInput): string {
   }
 
   // 每页 markdown 镜像 alternate（llms 关闭时不产出镜像，链接也不给）；
-  // 有显式 markdownHref（真实源文件推导）优先，缺省按 route 推导
-  if (config.llms !== false) {
+  // 只有真实存在 markdown 源文件的页面（调用方传 markdownHref）才输出——
+  // 自定义 .html 页与 404 无源文件，不输出，避免 head 指向构建不产出的 404 文件
+  if (config.llms !== false && input.markdownHref) {
     lines.push(
-      `  <link rel="alternate" type="text/markdown" href="${escapeXml(input.markdownHref ?? markdownMirrorHref(route, input.localeDirKeys))}">`,
+      `  <link rel="alternate" type="text/markdown" href="${escapeXml(input.markdownHref)}">`,
     )
   }
 
