@@ -15,7 +15,10 @@ Web Components（壳层由 [oas-ui](https://oas-ui.dev/) 组件构成），客�
   支持行高亮 / 行聚焦 / diff 标记 / 行号与复制按钮（语法见[组件演示](/components/demo)）；
 - **内容容器**：`::: tip / warning / danger / details` 渲染为 oas-ui 提示与折叠组件；
 - **壳层即组件**：顶栏、侧栏、页内目录、面包屑、主题切换、回到顶部全部是 oas-ui 自定义元素；
-- **自定义页面**：content 目录里的 `.html` 文件直接作为页面，套同一壳层并参与路由与侧栏。
+- **自定义页面**：content 目录里的 `.html` 文件直接作为页面，套同一壳层并参与路由与侧栏；
+- **SEO 与发现性**：构建期补全 canonical / Open Graph / Twitter card / JSON-LD，
+  产出 `sitemap.xml`、`robots.txt` 与 `llms.txt` / `llms-full.txt` / 每页 markdown 镜像
+  （见 README「SEO 与发现性」）。
 
 ::: tip 快速开始
 在仓库根目录运行 `pnpm dev`，浏览器打开 `http://localhost:4180` 即可预览本站；

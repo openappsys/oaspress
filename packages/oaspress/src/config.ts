@@ -45,6 +45,9 @@ export async function loadConfig(
     locales: user.locales,
     contentDir: user.contentDir ?? '.',
     outDir: user.outDir ?? 'dist',
+    siteUrl: user.siteUrl ? user.siteUrl.replace(/\/+$/, '') : undefined,
+    llms: user.llms,
+    author: user.author,
   }
   return { config, configDir: path.dirname(resolved) }
 }

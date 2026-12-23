@@ -23,6 +23,10 @@
   - 语法可组合：`​```ts diff line-numbers {1,3}`；
 - **导航辅助**：面包屑（`oas-breadcrumb`，由 sidebar / nav 推导「首页 / 分组 / 页面」，
   随 SPA 内容区换页更新）；页脚（`config.footer`，静态壳层）；回到顶部（`oas-back-top`）；
+- **SEO 与发现性**：每页 head 补全 canonical / Open Graph / Twitter card /
+  `generator` / JSON-LD（WebPage + WebSite）；SPA 换页同步 head SEO 元信息；
+  build 产出 `sitemap.xml`（需 `siteUrl`）、`robots.txt` 与 llms 产出
+  （`llms.txt` / `llms-full.txt` / 每页 markdown 镜像，详见下方「SEO 与发现性」）；
 - **404 页**：build 产出 `dist/404.html`（同壳层）；preview 对未知页面路由返回
   404 状态并回退该页；dev 同样返回同构 404 页；
 - **自定义页面**：content 目录下的 `.html` 文件直接作为页面——可选 frontmatter
@@ -35,8 +39,10 @@
   `oas-breadcrumb` 面包屑、`oas-back-top` 回到顶部、
   `oas-switch` 深色模式开关（`html.dark`，遵循 oas-ui 主题约定，localStorage 持久化）；
 - **dev**：Vite dev server 中间件实时渲染 markdown 路由，md 变更整页刷新；
+  `/robots.txt`、`/sitemap.xml`（需 `siteUrl`）、`/llms.txt`、`/llms-full.txt` 与
+  每页 `*.md` 镜像按请求动态生成（与 build 静态产出一致）；
 - **build / preview**：产出 `dist`（每页 `index.html` + 带 hash 的 `assets/`，
-  基础 title / description SEO 标签），preview 用内置 Node 静态服务器。
+  完整 SEO head 与发现文件，见「SEO 与发现性」），preview 用内置 Node 静态服务器。
 
 ## 快速开始
 
@@ -74,6 +80,8 @@ import type { DocsConfig } from 'oaspress'
 export default {
   title: 'OASPress',
   description: '站点描述',
+  // 部署时替换为真实域名；影响 canonical / og:url / sitemap / llms 绝对链接
+  siteUrl: 'https://docs.example.com',
   nav: [{ text: '首页', link: '/' }],
   sidebar: [
     { text: '指南', items: [{ text: '介绍', link: '/' }] },
@@ -85,6 +93,51 @@ export default {
   },
 } satisfies DocsConfig
 ```
+
+## 配置字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `title` | `string`（必填） | 站点标题（顶栏与页面 title 后缀）。 |
+| `description` | `string` | 全局默认描述（页面无 frontmatter description 时回退；同时进 OG / Twitter / JSON-LD）。 |
+| `lang` | `string` | 页面 html lang，默认 `zh-CN`。 |
+| `nav` | `NavItem[]` | 顶部导航。 |
+| `sidebar` | `SidebarGroup[]`（必填） | 左侧边栏分组（决定页面顺序、上下页与 llms 分组）。 |
+| `footer` | `string \| FooterConfig` | 页脚文案与链接（渲染为每页底部静态页脚）。 |
+| `locales` | `Record<string, LocaleOption>` | 多语言（仅保留字段，不做路由）。 |
+| `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
+| `outDir` | `string` | 输出目录（相对配置文件目录），默认 `dist`。 |
+| `siteUrl` | `string` | 站点规范根 URL（如 `https://docs.example.com`），末尾斜杠自动归一化。存在时产出 canonical / `og:url` / `sitemap.xml` / robots.txt Sitemap 行与 llms 绝对链接；缺省时跳过依赖绝对 URL 的输出。 |
+| `llms` | `boolean \| { title?, description? }` | llms 产出开关，默认开启；`false` 关闭全部 llms 输出；对象可覆盖 `llms.txt` / `llms-full.txt` 头部的标题与描述。 |
+| `author` | `string` | 作者（可选，写入页面 JSON-LD 的 `author` 字段）。 |
+
+## SEO 与发现性
+
+**每页 head（构建期生成，SPA 换页时由客户端路由同步）**：
+
+- `<link rel="canonical" href="{siteUrl}{route}">`（配置了 `siteUrl` 时）；
+- Open Graph：`og:type=website`、`og:site_name`、`og:title`、`og:description`、`og:url`（需 `siteUrl`）；
+- Twitter card：`twitter:card=summary`、`twitter:title`、`twitter:description`；
+- `<meta name="generator" content="oaspress">`；
+- JSON-LD（`application/ld+json`）：schema.org `WebPage`（name / description / url），
+  `isPartOf` 指向 `WebSite`（站点 title / siteUrl），配置了 `author` 时带作者；
+  内容做 JSON 安全转义（`<` → `\u003c` 等，防 `</script>` 注入）；
+- `<link rel="alternate" type="text/markdown" href="{route}.md">`（llms 开启时，指向每页镜像）。
+
+SPA 换页只替换内容区，客户端路由会把新文档的 description / canonical / OG /
+twitter / JSON-LD 同步到当前 head（新页缺失则移除对应标签）。
+
+**静态发现文件（build 写入 dist）**：
+
+| 文件 | 条件 | 内容 |
+| --- | --- | --- |
+| `sitemap.xml` | 需 `siteUrl` | 全部页面（含自定义 `.html` 页；404 不纳入），根路由规范为 `{siteUrl}/`。 |
+| `robots.txt` | 总是 | `User-agent: *` + `Allow: /`；配置了 `siteUrl` 时追加 `Sitemap:` 行。 |
+| `llms.txt` | `llms !== false` | llmstxt.org 风格：站点标题 + 描述 + 按 sidebar 分组的页面列表（`- [标题](链接)：描述`；有 `siteUrl` 用绝对链接，否则相对路由；不在 sidebar 的页面进「其他」组）。 |
+| `llms-full.txt` | `llms !== false` | 全部 markdown 页原文拼接（frontmatter 已剥离），每页带标题与 `Source:` 来源分隔。 |
+| `每页 .md 镜像` | `llms !== false` | markdown 页原文写到对应路由（`/` → `index.md`、`components/demo` → `components/demo.md`），与 head alternate 一致；`.html` 自定义页无镜像、不进 `llms-full.txt`。 |
+
+dev 模式下这些文件按请求动态生成（内容与 build 一致），便于本地核对。
 
 约定：`contentDir`（默认 `.`）下每个 `*.md` 是一个页面——`index.md` → `/`，
 `components/demo.md` → `/components/demo`；每个 `*.html`（自定义页，跳过 `dist` /
@@ -111,7 +164,7 @@ export default {
 
 ## 非目标（M0 不做）
 
-搜索、多语言路由、版本化、插件系统、MDX/组件式 markdown 扩展、sitemap / llms 等输出。
+搜索、多语言路由、版本化、插件系统、MDX/组件式 markdown 扩展。
 这些属于后续里程碑。
 
 ## 已知限制（当前实现）

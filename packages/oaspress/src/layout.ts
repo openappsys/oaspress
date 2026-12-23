@@ -6,6 +6,7 @@
  */
 
 import { escapeHtml } from './markdown.js'
+import { renderSeoHead } from './seo.js'
 import type { DocsConfig, FooterLink, Heading, PagerLink, RenderedPage } from './types.js'
 
 /** 侧栏组件的 items 视图模型（分组 + 子项）。 */
@@ -167,6 +168,14 @@ export function renderLayout(input: LayoutInput): string {
     )
     .join('\n  ')
 
+  // SEO head 片段：canonical / Open Graph / Twitter card / generator / JSON-LD / md 镜像 alternate
+  const seoHtml = renderSeoHead({
+    config,
+    route,
+    pageTitle,
+    description: input.description,
+  })
+
   const sidebarVm = buildSidebarVm(config)
   const anchorVm = buildAnchorVm(input.headings)
   const tocHtml =
@@ -199,6 +208,7 @@ export function renderLayout(input: LayoutInput): string {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(pageTitle)}</title>
   ${input.description ? `<meta name="description" content="${escapeHtml(input.description)}">` : ''}
+${seoHtml}
   ${stylesHtml}
   <script>${THEME_BOOT}</script>
   <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>

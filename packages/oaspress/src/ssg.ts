@@ -5,8 +5,15 @@
 import { readdir, readFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { build } from 'vite'
-import { collectLanguages, createHighlighterFor, MarkdownPipeline, renderCustomHtmlPage } from './markdown.js'
+import { collectLanguages, createHighlighterFor, MarkdownPipeline, parseFrontmatter, renderCustomHtmlPage } from './markdown.js'
 import { buildPager, relPrefix, renderLayout, type PageAssets } from './layout.js'
+import {
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
+  normalizeSiteUrl,
+} from './seo.js'
 import type { DocsConfig, RenderedPage } from './types.js'
 
 export interface SitePaths {
@@ -110,12 +117,15 @@ export async function buildSite(options: {
   const pipeline = new MarkdownPipeline(highlighter, config)
 
   const pages: Array<{ route: string; rendered: RenderedPage }> = []
+  const mdSourceByRoute = new Map<string, string>()
   for (const file of files) {
     const route = routeFromPath(contentDir, file)
     if (file.endsWith('.html')) {
       pages.push({ route, rendered: renderCustomHtmlPage(await readFile(file, 'utf8'), route, config) })
     } else {
-      pages.push({ route, rendered: pipeline.render(mdSources.get(file) ?? '', route) })
+      const source = mdSources.get(file) ?? ''
+      mdSourceByRoute.set(route, source)
+      pages.push({ route, rendered: pipeline.render(source, route) })
     }
   }
 
@@ -187,4 +197,55 @@ export async function buildSite(options: {
     }),
     'utf8',
   )
+
+  // ── SEO / 发现性产出（404 不进 sitemap；siteUrl 缺省时跳过依赖绝对 URL 的输出）──
+  const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
+  if (siteUrl) {
+    await writeFile(
+      path.join(outDir, 'sitemap.xml'),
+      buildSitemapXml(
+        pages.map((page) => page.route),
+        siteUrl,
+      ),
+      'utf8',
+    )
+  }
+  await writeFile(path.join(outDir, 'robots.txt'), buildRobotsTxt(siteUrl), 'utf8')
+
+  if (config.llms !== false) {
+    // llms.txt / llms-full.txt：条目取自渲染完成的页面（title / description 与页面一致）
+    const llmsPages = pages.map((page) => ({
+      route: page.route,
+      title: page.rendered.title,
+      description: page.rendered.description,
+    }))
+    await writeFile(path.join(outDir, 'llms.txt'), buildLlmsTxt(config, llmsPages), 'utf8')
+    const llmsFullPages = pages.flatMap((page) => {
+      const source = mdSourceByRoute.get(page.route)
+      // .html 自定义页没有 markdown 原文，不进 llms-full
+      if (source === undefined) return []
+      return [
+        {
+          route: page.route,
+          title: page.rendered.title,
+          description: page.rendered.description,
+          markdown: parseFrontmatter(source).body,
+        },
+      ]
+    })
+    await writeFile(
+      path.join(outDir, 'llms-full.txt'),
+      buildLlmsFullTxt(config, llmsFullPages),
+      'utf8',
+    )
+
+    // 每页 markdown 镜像：`/` → dist/index.md，`/components/demo` → dist/components/demo.md
+    //（与 head 中 alternate href 一致）
+    for (const [route, source] of mdSourceByRoute) {
+      const outFile =
+        route === '/' ? path.join(outDir, 'index.md') : path.join(outDir, route + '.md')
+      await mkdir(path.dirname(outFile), { recursive: true })
+      await writeFile(outFile, parseFrontmatter(source).body, 'utf8')
+    }
+  }
 }

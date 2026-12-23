@@ -6,7 +6,7 @@
  * - 预取：pointerenter / focusin 委托到站内链接，后台拉取进 LRU 缓存（上限 20 条）
  * - 换页后按原顺序重跑新内容里的 <script>（页内 demo 绑定依赖）
  * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、sidebar active、
- *   title 与 meta description
+ *   title 与 head SEO 元信息（description / canonical / OG / twitter / JSON-LD）
  * - 过渡：document.startViewTransition 可用且未开启减少动效偏好时包裹 DOM 替换
  * - 兜底：fetch 失败 / 非 200 / 解析不到内容区 → location.href 整页导航；
  *   禁 JS 环境与极旧浏览器保留整页 MPA 行为
@@ -155,20 +155,69 @@ function reviveScripts(container: ParentNode): void {
   }
 }
 
-/** 同步 meta description（新页缺失则移除；当前页缺失而新页有则补建） */
-function updateMetaDescription(doc: Document): void {
-  const incoming = doc.querySelector('meta[name="description"]')
-  const current = document.querySelector('meta[name="description"]')
-  if (current) {
-    if (incoming) current.setAttribute('content', incoming.getAttribute('content') ?? '')
-    else current.remove()
-    return
+/**
+ * SPA 换页后同步 head 元信息：description、canonical、Open Graph、
+ * Twitter card 与 JSON-LD（新页缺失则移除；当前页缺失而新页有则补建）。
+ * md 镜像 alternate 不随换页变化，无需同步。
+ */
+function syncHeadMeta(doc: Document): void {
+  const metaKeys: Array<['name' | 'property', string]> = [
+    ['name', 'description'],
+    ['property', 'og:type'],
+    ['property', 'og:site_name'],
+    ['property', 'og:title'],
+    ['property', 'og:description'],
+    ['property', 'og:url'],
+    ['name', 'twitter:card'],
+    ['name', 'twitter:title'],
+    ['name', 'twitter:description'],
+  ]
+  for (const [attr, key] of metaKeys) {
+    const incoming = doc.head.querySelector(`meta[${attr}="${key}"]`)
+    const current = document.head.querySelector(`meta[${attr}="${key}"]`)
+    if (incoming) {
+      const content = incoming.getAttribute('content') ?? ''
+      if (current) {
+        current.setAttribute('content', content)
+      } else {
+        const meta = document.createElement('meta')
+        meta.setAttribute(attr, key)
+        meta.setAttribute('content', content)
+        document.head.append(meta)
+      }
+    } else {
+      current?.remove()
+    }
   }
-  if (incoming) {
-    const meta = document.createElement('meta')
-    meta.setAttribute('name', 'description')
-    meta.setAttribute('content', incoming.getAttribute('content') ?? '')
-    document.head.append(meta)
+
+  const incomingCanonical = doc.head.querySelector('link[rel="canonical"]')
+  const currentCanonical = document.head.querySelector('link[rel="canonical"]')
+  if (incomingCanonical) {
+    const href = incomingCanonical.getAttribute('href') ?? ''
+    if (currentCanonical) currentCanonical.setAttribute('href', href)
+    else {
+      const link = document.createElement('link')
+      link.setAttribute('rel', 'canonical')
+      link.setAttribute('href', href)
+      document.head.append(link)
+    }
+  } else {
+    currentCanonical?.remove()
+  }
+
+  const incomingLd = doc.head.querySelector('script[type="application/ld+json"]')
+  const currentLd = document.head.querySelector('script[type="application/ld+json"]')
+  if (incomingLd) {
+    const text = incomingLd.textContent ?? ''
+    if (currentLd) currentLd.textContent = text
+    else {
+      const script = document.createElement('script')
+      script.setAttribute('type', 'application/ld+json')
+      script.textContent = text
+      document.head.append(script)
+    }
+  } else {
+    currentLd?.remove()
   }
 }
 
@@ -203,7 +252,7 @@ function swapContent(doc: Document, url: URL): void {
   }
 
   document.title = doc.title
-  updateMetaDescription(doc)
+  syncHeadMeta(doc)
 
   scrollToTarget(url)
   newMain.focus({ preventScroll: true })

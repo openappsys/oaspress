@@ -5,6 +5,7 @@ export type {
   FooterConfig,
   FooterLink,
   Heading,
+  LlmsOptions,
   LocaleOption,
   NavItem,
   PagerLink,
@@ -16,6 +17,24 @@ export { loadConfig, type LoadedConfig } from './config.js'
 export { buildSite, resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
 export { startDevServer } from './dev.js'
 export { startPreviewServer } from './preview.js'
+export {
+  absolutePageUrl,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildPageJsonLd,
+  buildRobotsTxt,
+  buildSitemapXml,
+  escapeXml,
+  groupLlmsEntries,
+  markdownMirrorHref,
+  normalizeSiteUrl,
+  renderSeoHead,
+  stripFrontmatter,
+  toJsonLdText,
+  type LlmsFullPageEntry,
+  type LlmsPageEntry,
+  type SeoHeadInput,
+} from './seo.js'
 export {
   MarkdownPipeline,
   collectLanguages,

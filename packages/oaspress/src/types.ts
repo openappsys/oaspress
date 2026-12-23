@@ -35,6 +35,14 @@ export interface FooterConfig {
   links?: FooterLink[]
 }
 
+/** llms 产出配置：`true` / 省略 = 开启（站点 title/description 作头部）；`false` = 关闭；对象可覆盖头部文案。 */
+export interface LlmsOptions {
+  /** llms.txt / llms-full.txt 头部标题（缺省用站点 title）。 */
+  title?: string
+  /** llms.txt / llms-full.txt 头部描述（缺省用站点 description）。 */
+  description?: string
+}
+
 /** oaspress.config.ts 的 default 导出类型。 */
 export interface DocsConfig {
   /** 站点标题（顶栏与页面 title 后缀）。 */
@@ -49,6 +57,16 @@ export interface DocsConfig {
   sidebar: SidebarGroup[]
   /** 页脚：字符串或 { text, links }。渲染为每页底部的静态页脚。 */
   footer?: string | FooterConfig
+  /**
+   * 站点规范根 URL（如 `https://docs.example.com`，末尾斜杠自动归一化）。
+   * 存在时产出 canonical / og:url / sitemap.xml / robots.txt Sitemap 行与
+   * llms.txt 绝对链接；缺省时跳过依赖绝对 URL 的输出（canonical、og:url、sitemap）。
+   */
+  siteUrl?: string
+  /** llms 产出（llms.txt / llms-full.txt / 每页 .md 镜像），默认开启；`false` 全部关闭。 */
+  llms?: boolean | LlmsOptions
+  /** 作者（可选，写入页面 JSON-LD 的 author 字段）。 */
+  author?: string
   /** 多语言（M0 仅保留字段，不做路由）。 */
   locales?: Record<string, LocaleOption>
   /** 内容目录（相对配置文件目录），默认 `.`。 */

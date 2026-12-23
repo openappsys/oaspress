@@ -7,6 +7,8 @@ import type { DocsConfig } from 'oaspress'
 export default {
   title: 'OASPress',
   description: '原生、框架无关的文档站框架示例站点',
+  // 示例占位站点根：部署时替换为真实域名（影响 canonical / og:url / sitemap / llms 链接）
+  siteUrl: 'https://docs.example.com',
   lang: 'zh-CN',
   nav: [
     { text: '首页', link: '/' },
