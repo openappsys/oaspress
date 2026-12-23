@@ -2,6 +2,7 @@
  * HTML layout：站点壳层由 oas-ui 组件构成
  * （oas-app-bar / oas-sidebar / oas-anchor / oas-switch），
  * sidebar / 目录数据以 JSON 属性传入，主题初始化脚本内联防闪烁。
+ * main 带 tabindex="-1"：客户端路由换页后程序化聚焦，提示读屏器焦点位移。
  */
 
 import { escapeHtml } from './markdown.js'
@@ -25,7 +26,7 @@ export interface AnchorVm {
 export interface PageAssets {
   /** 客户端入口脚本路径（页面相对 / 站点绝对）。 */
   scripts: string[]
-  /** 样式表路径（dev 由入口脚本注入，故为空数组）。 */
+  /** 样式表路径（dev 为 /docs.css 合成样式，build 为 Vite 抽取的 hash css）。 */
   styles: string[]
 }
 
@@ -139,6 +140,7 @@ export function renderLayout(input: LayoutInput): string {
   ${input.description ? `<meta name="description" content="${escapeHtml(input.description)}">` : ''}
   ${stylesHtml}
   <script>${THEME_BOOT}</script>
+  <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
   ${scriptsHtml}
 </head>
 <body>
@@ -150,7 +152,7 @@ export function renderLayout(input: LayoutInput): string {
     <aside class="docs-sidebar-col">
       <oas-sidebar class="docs-sidebar" items='${jsonAttr(sidebarVm)}' active="${escapeHtml(route)}"></oas-sidebar>
     </aside>
-    <main class="docs-content" id="docs-main">
+    <main class="docs-content" id="docs-main" tabindex="-1">
 ${input.bodyHtml}
     </main>
     <aside class="docs-toc">${tocHtml}

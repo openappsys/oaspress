@@ -1,0 +1,339 @@
+/**
+ * 客户端路由：拦截站内链接 → fetch 目标页 HTML → 只替换内容区并更新 URL
+ * （history.pushState），壳层（oas-app-bar / oas-sidebar / 主题开关）保持不动。
+ *
+ * - 前进 / 后退：popstate 按 location.href 重新加载（不 push）
+ * - 预取：pointerenter / focusin 委托到站内链接，后台拉取进 LRU 缓存（上限 20 条）
+ * - 换页后按原顺序重跑新内容里的 <script>（页内 demo 绑定依赖）
+ * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、sidebar active、
+ *   title 与 meta description
+ * - 过渡：document.startViewTransition 可用且未开启减少动效偏好时包裹 DOM 替换
+ * - 兜底：fetch 失败 / 非 200 / 解析不到内容区 → location.href 整页导航；
+ *   禁 JS 环境与极旧浏览器保留整页 MPA 行为
+ */
+
+/** 缓存条目上限（简单 LRU：命中即刷新为最新，超限淘汰最旧） */
+const PREFETCH_LIMIT = 20
+
+/** 页面 HTML 缓存：key 不含 hash */
+const cache = new Map<string, string>()
+
+/** 只应用最后一次导航的结果（快速连点 / 导航途中再点的竞态保护） */
+let navigationSeq = 0
+let currentFetch: AbortController | null = null
+let booted = false
+
+/**
+ * 已渲染路径（pathname + search）：同页早退判定的基准。
+ * popstate 触发时浏览器已先把 location 改成目标 URL，若直接比 location
+ * 会把「前进 / 后退换页」误判成同页；只有内容真正被替换后才更新本值。
+ */
+let renderedPath = typeof location === 'undefined' ? '' : location.pathname + location.search
+
+/** hover / focus 预取去重：同一链接元素只预取一次 */
+const prefetched = new WeakSet<HTMLAnchorElement>()
+
+/** 缓存 key：origin + pathname + search（hash 不参与） */
+function cacheKey(url: URL): string {
+  return url.origin + url.pathname + url.search
+}
+
+/** 命中缓存并刷新 LRU 顺序 */
+function cachedHtml(key: string): string | undefined {
+  const html = cache.get(key)
+  if (html !== undefined) {
+    cache.delete(key)
+    cache.set(key, html)
+  }
+  return html
+}
+
+/** 超上限时淘汰最旧条目（Map 保持插入序） */
+function trimCache(): void {
+  while (cache.size > PREFETCH_LIMIT) {
+    const oldest = cache.keys().next()
+    if (oldest.done) break
+    cache.delete(oldest.value)
+  }
+}
+
+/** 目标是否像站内页面路由：排除资源类路径（.css / .js / 图片等） */
+function isPagePath(url: URL): boolean {
+  const pathname = url.pathname
+  if (pathname.endsWith('/')) return true
+  const last = pathname.slice(pathname.lastIndexOf('/') + 1)
+  return !last.includes('.') || last.endsWith('.html')
+}
+
+/**
+ * 从链接元素解析可路由的站内 URL；不可路由（外链 / hash / 下载 /
+ * 新窗口 / 资源路径 / 显式排除）返回 null。
+ */
+function routableUrlFrom(anchor: HTMLAnchorElement): URL | null {
+  const raw = anchor.getAttribute('href') ?? ''
+  if (!raw || raw.startsWith('#') || /^(mailto|tel):/i.test(raw)) return null
+  if (anchor.hasAttribute('download') || anchor.hasAttribute('data-no-router')) return null
+  if (anchor.target && anchor.target !== '_self') return null
+  if (/\bexternal\b/.test(anchor.rel)) return null
+  let url: URL
+  try {
+    url = new URL(anchor.href)
+  } catch {
+    return null
+  }
+  if (url.origin !== location.origin || !isPagePath(url)) return null
+  return url
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+interface ViewTransitionHost {
+  startViewTransition?: (updateCallback: () => void) => unknown
+}
+
+/** 有 startViewTransition 且未开启减少动效时走过渡，否则直接替换 */
+function withViewTransition(apply: () => void): void {
+  const host = document as Document & ViewTransitionHost
+  if (typeof host.startViewTransition === 'function' && !prefersReducedMotion()) {
+    host.startViewTransition(apply)
+  } else {
+    apply()
+  }
+}
+
+/** hash → 元素 id（容错解码；slug 为纯 ASCII 时原样通过） */
+function hashId(hash: string): string {
+  try {
+    return decodeURIComponent(hash.slice(1))
+  } catch {
+    return hash.slice(1)
+  }
+}
+
+/** 带 hash 滚到目标锚点（scroll-margin-top 由 site.css 处理），否则回页首 */
+function scrollToTarget(url: URL): void {
+  if (url.hash) {
+    const target = document.getElementById(hashId(url.hash))
+    if (target) {
+      target.scrollIntoView({ behavior: 'instant', block: 'start' })
+      return
+    }
+  }
+  window.scrollTo({ top: 0, behavior: 'instant' })
+}
+
+/**
+ * 重跑新内容里的 <script>：跨文档解析出的 script 不会执行（解析期脚本被禁用），
+ * 逐个原位重建为当前文档的 script 节点（复制 type / src / text 等全部属性）。
+ * 依文档顺序插入即依序执行（inline classic 同步执行，module 异步补齐）。
+ */
+function reviveScripts(container: ParentNode): void {
+  for (const old of Array.from(container.querySelectorAll('script'))) {
+    const script = document.createElement('script')
+    for (const attr of Array.from(old.attributes)) {
+      script.setAttribute(attr.name, attr.value)
+    }
+    script.text = old.text
+    old.replaceWith(script)
+  }
+}
+
+/** 同步 meta description（新页缺失则移除；当前页缺失而新页有则补建） */
+function updateMetaDescription(doc: Document): void {
+  const incoming = doc.querySelector('meta[name="description"]')
+  const current = document.querySelector('meta[name="description"]')
+  if (current) {
+    if (incoming) current.setAttribute('content', incoming.getAttribute('content') ?? '')
+    else current.remove()
+    return
+  }
+  if (incoming) {
+    const meta = document.createElement('meta')
+    meta.setAttribute('name', 'description')
+    meta.setAttribute('content', incoming.getAttribute('content') ?? '')
+    document.head.append(meta)
+  }
+}
+
+/** 用解析出的新文档替换内容区 / 上下页 / TOC，并同步元信息、滚动与焦点 */
+function swapContent(doc: Document, url: URL): void {
+  const newMain = doc.querySelector<HTMLElement>('main.docs-content')
+  const currentMain = document.querySelector('main.docs-content')
+  // 结构不符（异常页 / 非站点 HTML）→ 整页导航兜底
+  if (!newMain || !currentMain) {
+    location.href = url.href
+    return
+  }
+
+  // 跨文档节点插入即被收养：内容里的自定义元素按新文档注册表升级渲染
+  currentMain.replaceWith(newMain)
+  reviveScripts(newMain)
+
+  const currentPager = document.querySelector('nav.docs-pager')
+  const newPager = doc.querySelector('nav.docs-pager')
+  if (currentPager && newPager) {
+    currentPager.replaceChildren(...Array.from(newPager.childNodes))
+  }
+
+  const currentToc = document.querySelector('.docs-toc')
+  const newToc = doc.querySelector('.docs-toc')
+  if (currentToc && newToc) {
+    currentToc.replaceChildren(...Array.from(newToc.childNodes))
+  }
+
+  for (const sidebar of document.querySelectorAll('oas-sidebar')) {
+    sidebar.setAttribute('active', url.pathname)
+  }
+
+  document.title = doc.title
+  updateMetaDescription(doc)
+
+  scrollToTarget(url)
+  newMain.focus({ preventScroll: true })
+}
+
+/** 拉取整页 HTML；失败 / 非 200 返回 null（由调用方决定兜底路径） */
+async function fetchPageHtml(url: URL, signal: AbortSignal): Promise<string | null> {
+  try {
+    const response = await fetch(url, { headers: { Accept: 'text/html' }, signal })
+    if (!response.ok) return null
+    return await response.text()
+  } catch {
+    return null
+  }
+}
+
+async function navigate(url: URL, options: { push: boolean }): Promise<void> {
+  // 同页（pathname + search 一致，含 hash 变化）：只更新历史与滚动，不重取
+  if (url.pathname + url.search === renderedPath) {
+    if (options.push) history.pushState({ oaspress: true }, '', url.href)
+    scrollToTarget(url)
+    return
+  }
+
+  const seq = ++navigationSeq
+  currentFetch?.abort()
+  const abort = new AbortController()
+  currentFetch = abort
+
+  const key = cacheKey(url)
+  let html = cachedHtml(key)
+  if (html === undefined) {
+    const fetched = await fetchPageHtml(url, abort.signal)
+    if (fetched === null) {
+      if (abort.signal.aborted) return // 被更新的导航取消：静默让位
+      location.href = url.href // 网络 / 非 200：整页导航兜底
+      return
+    }
+    if (seq !== navigationSeq) return // 期间发起了更新的导航：丢弃本次结果
+    html = fetched
+    cache.set(key, html)
+    trimCache()
+  }
+
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  if (!doc.querySelector('main.docs-content')) {
+    location.href = url.href
+    return
+  }
+
+  try {
+    if (options.push) history.pushState({ oaspress: true }, '', url.href)
+  } catch {
+    location.href = url.href
+    return
+  }
+  withViewTransition(() => swapContent(doc, url))
+  // 只在 seq 仍是最新（结果未被丢弃）且走到这里（未被上面的 return 拦截）时更新；
+  // swapContent 的结构不符兜底会整页跳转，本值随页面重载自然失效
+  renderedPath = url.pathname + url.search
+}
+
+/** pointerenter / focusin 预取：不阻塞导航，失败静默（真正导航时自然重试） */
+function maybePrefetch(anchor: HTMLAnchorElement): void {
+  if (!booted || prefetched.has(anchor)) return
+  const url = routableUrlFrom(anchor)
+  if (!url) return
+  prefetched.add(anchor)
+  const key = cacheKey(url)
+  if (cache.has(key)) return
+  void fetch(url, { headers: { Accept: 'text/html' } })
+    .then(async (response) => {
+      if (!response.ok) return
+      const html = await response.text()
+      cache.set(key, html)
+      trimCache()
+    })
+    .catch(() => {
+      // 预取失败静默
+    })
+}
+
+function onClick(event: MouseEvent): void {
+  if (event.defaultPrevented || event.button !== 0) return
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  const target = event.target
+  if (!(target instanceof Element)) return
+  const anchor = target.closest('a[href]')
+  if (!(anchor instanceof HTMLAnchorElement)) return
+  const url = routableUrlFrom(anchor)
+  if (!url) return
+  event.preventDefault()
+  void navigate(url, { push: true })
+}
+
+function onPointerEnter(event: PointerEvent): void {
+  const target = event.target
+  if (!(target instanceof Element)) return
+  const anchor = target.closest('a[href]')
+  if (anchor instanceof HTMLAnchorElement) maybePrefetch(anchor)
+}
+
+function onFocusIn(event: FocusEvent): void {
+  const target = event.target
+  if (!(target instanceof Element)) return
+  const anchor = target.closest('a[href]')
+  if (anchor instanceof HTMLAnchorElement) maybePrefetch(anchor)
+}
+
+function onPopState(): void {
+  void navigate(new URL(location.href), { push: false })
+}
+
+/** 启动路由（幂等）：不支持 pushState 的环境直接跳过，保留整页 MPA */
+export function bootRouter(): void {
+  if (booted) return
+  if (typeof window.history?.pushState !== 'function') return
+  booted = true
+  history.replaceState({ oaspress: true }, '', location.href)
+  renderedPath = location.pathname + location.search
+  document.addEventListener('click', onClick, true)
+  document.addEventListener('pointerenter', onPointerEnter, true)
+  document.addEventListener('focusin', onFocusIn)
+  window.addEventListener('popstate', onPopState)
+}
+
+/**
+ * 供壳层交互（sidebar oas-select）调用的编程式导航：
+ * 路由可用走 SPA 换页，不可路由 / 未启动时回退整页跳转。
+ */
+export function navigateTo(target: string): void {
+  if (!booted) {
+    location.href = target
+    return
+  }
+  let url: URL
+  try {
+    url = new URL(target, location.href)
+  } catch {
+    location.href = target
+    return
+  }
+  if (url.origin !== location.origin || !isPagePath(url)) {
+    location.href = url.href
+    return
+  }
+  void navigate(url, { push: true })
+}

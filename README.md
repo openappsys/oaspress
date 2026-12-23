@@ -67,6 +67,8 @@ export default {
 约定：`contentDir`（默认 `.`）下每个 `*.md` 是一个页面——`index.md` → `/`，
 `components/demo.md` → `/components/demo`；`assets/client.ts` 是框架注入的客户端入口
 （注册 oas-ui 组件、载入 `@oas-ui/theme` token 与站点样式、主题切换与侧栏导航行为）。
+客户端入口必须用**子路径按需导入**（如 `import '@oas-ui/ui/basic/button'`），
+禁止全量入口 `import '@oas-ui/ui'`——build 有门禁会拒绝构建。
 
 ## 非目标（M0 不做）
 
@@ -81,7 +83,9 @@ export default {
 - 配置文件变更需重启 dev；`locales` / 多语言路由仅保留配置字段；
 - 构建产物资源为页面相对路径，页面间路由为站点根绝对路径——通过 `oaspress preview`
   或任意静态服务器访问；`file://` 直接双击打开时静态 HTML 可见，但组件脚本与路由跳转
-  需要一个 http 服务（浏览器对 file:// 下 module script 的 CORS 限制）。
+  需要一个 http 服务（浏览器对 file:// 下 module script 的 CORS 限制）；
+- dev 模式首帧样式由 `/docs.css`（主题 token + 站点样式合成）承担，Vite 还会为 client.ts
+  里的 CSS import 再注入一份 style，二者重复但无害。
 
 ## 许可
 

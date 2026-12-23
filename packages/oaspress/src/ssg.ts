@@ -64,6 +64,28 @@ async function consumeManifest(outDir: string): Promise<Record<string, ManifestE
   return manifest
 }
 
+/** 精确全量入口导入（引号内就是 '@oas-ui/ui' 本体；子路径 '@oas-ui/ui/xxx' 不匹配）。 */
+const BARREL_IMPORT_RE = /["']@oas-ui\/ui["']/
+
+/**
+ * build 门禁：客户端入口禁止全量导入 '@oas-ui/ui'（会把全部组件打进单文件）。
+ * 只允许子路径按需导入（如 import '@oas-ui/ui/basic/button'）。
+ */
+async function assertSubpathImports(clientEntry: string): Promise<void> {
+  let source: string
+  try {
+    source = await readFile(clientEntry, 'utf8')
+  } catch {
+    return // 入口文件缺失交给后续 Vite 构建报错
+  }
+  if (BARREL_IMPORT_RE.test(source)) {
+    throw new Error(
+      `客户端入口 ${clientEntry} 包含全量入口导入 '@oas-ui/ui'：` +
+        '请改为子路径按需导入（如 import \'@oas-ui/ui/basic/button\'），避免把组件库全部组件打入客户端包',
+    )
+  }
+}
+
 /** 静态构建入口。 */
 export async function buildSite(options: {
   config: DocsConfig
@@ -74,6 +96,8 @@ export async function buildSite(options: {
 
   const files = await scanMarkdownFiles(contentDir)
   const clientEntry = path.join(contentDir, 'assets', 'client.ts')
+
+  await assertSubpathImports(clientEntry)
 
   const sources = await Promise.all(files.map((file) => readFile(file, 'utf8')))
   const highlighter = await createHighlighterFor(collectLanguages(sources))

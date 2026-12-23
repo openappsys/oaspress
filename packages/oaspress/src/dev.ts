@@ -8,6 +8,7 @@
 
 import { readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { createServer, type ViteDevServer } from 'vite'
 import { collectLanguages, createHighlighterFor, MarkdownPipeline } from './markdown.js'
@@ -44,10 +45,48 @@ export async function startDevServer(options: {
   const highlighter = await createHighlighterFor(collectLanguages(sources))
   const pipeline = new MarkdownPipeline(highlighter, config)
 
+  // dev 首帧样式：/docs.css = @oas-ui/theme token css + 站点 assets/site.css。
+  // client.ts 里仍保留 CSS import（build 由 Vite 抽取为 stylesheet link；
+  // dev 下 Vite 会再注入一份 style，与 /docs.css 重复但无害）。
+  const require = createRequire(path.join(contentDir, 'package.json'))
+  let themeCssPath: string
+  try {
+    themeCssPath = require.resolve('@oas-ui/theme')
+  } catch {
+    throw new Error(
+      `无法解析 @oas-ui/theme 的 CSS（contentDir: ${contentDir}），请在内容目录安装 @oas-ui/theme 依赖`,
+    )
+  }
+  const siteCssPath = path.join(contentDir, 'assets', 'site.css')
+
   const server = await createServer({
     root: contentDir,
     appType: 'custom',
     server: { port, strictPort: true },
+  })
+
+  // dev 首帧样式（先于 markdown 路由处理）
+  server.middlewares.use((req, res, next) => {
+    if (req.method !== 'GET') {
+      next()
+      return
+    }
+    const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+    if (pathname !== '/docs.css') {
+      next()
+      return
+    }
+    void (async () => {
+      const themeCss = await readFile(themeCssPath, 'utf8')
+      const siteCss = await readFile(siteCssPath, 'utf8')
+      res.setHeader('Content-Type', 'text/css; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(`${themeCss}\n${siteCss}`)
+    })().catch((error) => {
+      res.statusCode = 500
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+      res.end(`样式合成失败：${error instanceof Error ? error.message : String(error)}`)
+    })
   })
 
   // markdown 路由渲染（挂在 Vite 内部中间件之后）
@@ -61,7 +100,7 @@ export async function startDevServer(options: {
       }
       const route = routeFromPath(contentDir, file)
       const page = pipeline.render(await readFile(file, 'utf8'), route)
-      const assets: PageAssets = { scripts: ['/assets/client.ts'], styles: [] }
+      const assets: PageAssets = { scripts: ['/assets/client.ts'], styles: ['/docs.css'] }
       const html = renderLayout({
         ...page,
         config,
@@ -77,9 +116,9 @@ export async function startDevServer(options: {
     })
   })
 
-  // markdown 变更 → 整页刷新
+  // markdown / 站点样式变更 → 整页刷新
   const onWatch = (changed: string): void => {
-    if (changed.endsWith('.md')) {
+    if (changed.endsWith('.md') || path.normalize(changed) === siteCssPath) {
       server.ws.send({ type: 'full-reload' })
     }
   }

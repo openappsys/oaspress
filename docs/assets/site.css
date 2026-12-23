@@ -27,8 +27,31 @@ body {
 
 /* ── 顶栏 ─────────────────────────────────────────────── */
 
+/* 升级前就预置定位占位：避免未升级时 inline 行盒占一行、
+   升级为 position:fixed 后 .docs-shell 上跳导致的布局漂移（CLS） */
 .docs-topbar {
+  display: block;
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: var(--docs-topbar-height);
   z-index: 100;
+}
+
+/* 锚点组件升级前稳定占位（自定义元素默认 inline） */
+oas-anchor {
+  display: block;
+}
+
+/* 跨页导航平滑过渡（view transitions），尊重减少动效偏好 */
+@view-transition {
+  navigation: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
 }
 
 .docs-nav-link {
@@ -61,9 +84,18 @@ body {
   position: sticky;
   top: calc(var(--docs-topbar-height) + 8px);
   height: calc(100vh - var(--docs-topbar-height) - 16px);
+  /* 右侧分隔线：栏位与正文之间的视觉分界（透明侧栏替代默认灰底） */
+  border-inline-end: 1px solid var(--oas-color-border);
+  padding-inline-end: 12px;
 }
 
 .docs-sidebar {
+  /* 覆盖组件默认灰底，铺满 264px 栏位；
+     保持组件自带的纵向 flex 语义（菜单列表伸展 + 折叠钮固定在底部） */
+  --oas-sidebar-bg: transparent;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
   height: 100%;
 }
 
@@ -79,6 +111,11 @@ body {
   font-weight: 600;
   color: var(--oas-color-text-secondary);
   margin-bottom: 8px;
+}
+
+/* 客户端路由换页后程序化聚焦 main（焦点位移提示读屏器），视觉上不画轮廓 */
+main.docs-content:focus {
+  outline: none;
 }
 
 /* ── 正文排版 ─────────────────────────────────────────── */
