@@ -39,11 +39,12 @@ import {
 } from './i18n.js'
 import type { DocsConfig, Heading, NavItem, PagerLink, RenderedPage, SidebarGroup, UiStrings } from './types.js'
 
-/** 侧栏组件的 items 视图模型（分组 + 子项）。 */
+/** 侧栏组件的 items 视图模型（分组 + 子项）。icon 仅当配置存在时带该字段。 */
 export interface SidebarVm {
   label: string
   value: string
-  children: Array<{ label: string; value: string }>
+  icon?: string
+  children: Array<{ label: string; value: string; icon?: string }>
 }
 
 /** 锚点组件的 items 视图模型（h2 顶层 + h3 子级）。 */
@@ -124,12 +125,17 @@ export function relPrefix(route: string): string {
   return depth === 0 ? '' : '../'.repeat(depth)
 }
 
-/** 侧栏配置 → 侧栏组件 items。 */
+/** 侧栏配置 → 侧栏组件 items。icon 仅当配置存在时带该字段（组件折叠态只显示带 icon / avatar 的项）。 */
 export function buildSidebarVm(sidebar: SidebarGroup[]): SidebarVm[] {
   return sidebar.map((group, index) => ({
     label: group.text,
     value: `__group_${index}`,
-    children: group.items.map((item) => ({ label: item.text, value: item.link })),
+    ...(group.icon !== undefined ? { icon: group.icon } : {}),
+    children: group.items.map((item) => ({
+      label: item.text,
+      value: item.link,
+      ...(item.icon !== undefined ? { icon: item.icon } : {}),
+    })),
   }))
 }
 

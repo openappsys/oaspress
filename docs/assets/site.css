@@ -5,7 +5,7 @@
 
 :root {
   --docs-topbar-height: 56px;
-  --docs-sidebar-width: 264px;
+  --docs-sidebar-width: 220px;
   --docs-toc-width: 220px;
   --docs-max-width: 1280px;
   --docs-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Cascadia Mono', monospace;
@@ -320,55 +320,21 @@ oas-command.docs-search-command:not(:defined) {
   position: sticky;
   /* 桌面全高栏位贴视口底：顶缘与壳层内容盒顶一致（topbar+20px），高度 =
      视口 - 顶栏 - 20px → 底缘恰在视口底；sticky 顶距与初始位置一致不跳动。
-     折叠钮由组件 flex 列钉在侧栏底部（钮下 8px 呼吸）；长菜单由组件内部
-     .panel（overflow-y:auto + flex 收缩）滚动，不撑破栏位 */
+     侧栏零视觉定制：默认灰底面板自带视觉分界，不再套站点分隔线/内距 */
   top: calc(var(--docs-topbar-height) + 20px);
   height: calc(100vh - var(--docs-topbar-height) - 20px);
-  /* 右侧分隔线：栏位与正文之间的视觉分界（透明侧栏替代默认灰底），
-     贯穿全高栏位 */
-  border-inline-end: 1px solid var(--oas-color-border);
-  padding-inline-end: 12px;
-}
-
-.docs-sidebar {
-  /* 覆盖组件默认灰底，铺满栏位；恢复组件 height:100% 全高（外链样式对
-     :host 恒优先，此前的 height:auto 会把组件 flex 列压成内容高、折叠钮
-     悬在栏中）。组件自带纵向 flex 语义：panel 伸展 + 折叠钮钉底。
-     宽度：展开态 100%，折叠态不写（外链对 :host 恒优先，写了会压死
-     组件 64px 折叠规则）；移动抽屉（data-mobile）宿主不占位（col 高度
-     auto，百分比高度自然失效）。高度不硬撑内容：长菜单由组件内部
-     .panel（overflow-y:auto）滚动 */
-  --oas-sidebar-bg: transparent;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-.docs-sidebar:not([collapsed]) {
-  width: 100%;
 }
 
 /* ── 侧栏折叠（桌面紧凑 rail） ─────────────────────────── */
 
 /* 网格左列随折叠态收缩（:has 跟随组件状态，SPA 换页不重置折叠），
-   正文随之左移，不再留下 264px 空白区；栏位内距与分隔线是按 264px
-   展开的占位，折叠态去掉后 rail 精确等于折叠宽度。仅桌面：
-   ≤768px 侧栏是覆盖式抽屉（data-mobile），折叠宽度语义不适用。 */
+   正文随之左移，不再留下空栏位。仅桌面：≤768px 侧栏是覆盖式抽屉
+   （data-mobile），折叠宽度语义不适用。 */
 @media (min-width: 769px) {
   .docs-shell:has(.docs-sidebar[collapsed]) {
     grid-template-columns: var(--oas-sidebar-collapsed-width, 64px) minmax(0, 1fr) var(--docs-toc-width);
   }
-
-  .docs-shell:has(.docs-sidebar[collapsed]) .docs-sidebar-col {
-    padding-inline-end: 0;
-    border-inline-end: none;
-  }
 }
-
-/* 折叠 rail 不再做宿主悬浮卡片：全高 rail 是布局的正常一列，悬停 / 聚焦 /
-   flyout 开态保持列内原样（flyout 本身是 body 级 portal 单层实底浮层，
-   站点皮肤见 client.ts SIDEBAR_SKIN_COLLAPSED）。折叠态列宽收缩见上方
-   :has 规则；≤768px 折叠宽度语义不适用（覆盖式抽屉）。 */
 
 /* ── 目录（右栏） ─────────────────────────────────────── */
 

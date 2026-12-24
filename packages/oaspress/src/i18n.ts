@@ -216,11 +216,16 @@ export function effectiveNav(locale: ResolvedLocale, config: DocsConfig): NavIte
   })
 }
 
-/** locale 生效的侧栏（链接已加前缀；决定页面顺序、上下页与 llms 分组）。 */
+/** locale 生效的侧栏（链接已加前缀；决定页面顺序、上下页与 llms 分组）。icon 原样透传。 */
 export function effectiveSidebar(locale: ResolvedLocale, config: DocsConfig): SidebarGroup[] {
   return (locale.sidebar ?? config.sidebar).map((group) => ({
     text: group.text,
-    items: group.items.map((item) => ({ text: item.text, link: localeLink(locale, item.link) })),
+    ...(group.icon !== undefined ? { icon: group.icon } : {}),
+    items: group.items.map((item) => ({
+      text: item.text,
+      link: localeLink(locale, item.link),
+      ...(item.icon !== undefined ? { icon: item.icon } : {}),
+    })),
   }))
 }
 

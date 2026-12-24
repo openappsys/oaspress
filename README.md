@@ -128,7 +128,7 @@ export default {
 | `lang` | `string` | 默认语言页面 html lang（root locale 缺省回退值），默认 `zh-CN`。 |
 | `dir` | `'ltr' \| 'rtl'` | 站点默认文字方向（页面 html dir）。缺省按 `lang` 推导（ar / he / fa / ur 等 RTL 语言 → `rtl`，其余 `ltr`）；locale 可用自身 `dir` 覆盖。详见「RTL」。 |
 | `nav` | `NavItem[]` | 顶部导航。单项给 `link`（渲染为链接，外链 http(s) 自动新窗口）；或给 `items`（非空数组）渲染为**分组下拉**（见「顶栏导航与分组下拉」），`link` 与 `items` 二选一。 |
-| `sidebar` | `SidebarGroup[]`（必填） | 左侧边栏分组（决定页面顺序、上下页与 llms 分组）。 |
+| `sidebar` | `SidebarGroup[]`（必填） | 左侧边栏分组（决定页面顺序、上下页与 llms 分组）。分组与子项均可选 `icon`（内置图标名），见「左侧边栏」。 |
 | `footer` | `string \| FooterConfig` | 页脚文案与链接（渲染为每页底部静态页脚）。 |
 | `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `dir` / `title` / `description` / `nav` / `sidebar` / `footer` / `ui`（界面文案覆写），缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
 | `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
@@ -141,6 +141,36 @@ export default {
 | `version` | `string \| { text, href? }` | 版本标识：顶栏导航链接之后、搜索入口之前渲染版本徽标（纯文本 pill；带 `href` 时为链接，外链 http(s) 自动 `target="_blank" rel="noopener noreferrer"`，站内路由走 SPA）。≤768px 自动隐藏防顶栏拥挤。 |
 | `ogImage` | `string` | 社交分享图：写入每页 head 的 `og:image` 与 `twitter:image`；站内相对路径（如 `'/og-image.png'`）在有 `siteUrl` 时转绝对 URL，外链原样输出。有值时 `twitter:card` 升级为 `summary_large_image`，缺省 `summary`。图片文件放 `public/` 下。 |
 | `allowBarrelImport` | `boolean` | 允许客户端入口与页面级模块脚本全量导入 `'@oas-ui/ui'`（跳过构建门禁），默认 `false`。仅适合需要整库注册全量组件的站点（如组件库自己的文档站）；代价是客户端包包含全部组件、体积显著增大。详见「页面级模块脚本」。 |
+
+## 左侧边栏
+
+`sidebar` 为分组数组：`{ text, icon?, items: [{ text, link, icon? }] }`——链接写相对路由即自动加该语言前缀（root 不加），外链 http(s) 原样输出。
+
+- `sidebar[].icon`（可选）：内置图标名（`@oas-ui/icons` 注册表，客户端入口已
+  `import '@oas-ui/icons/register'`）。**建议给每个分组配上 icon**：侧栏折叠态
+  （64px rail）只显示带 icon / avatar 的项，有 children + icon 的分组折叠为一个
+  图标，悬停 / 点击弹出 flyout 展示子项；不配 icon 的分组折叠后将隐藏（组件默认
+  行为）。
+- `sidebar[].items[].icon`（可选）：子链接同样可配内置图标名；折叠态带 icon 的
+  子项直接以图标出现在 rail 上。
+
+```ts
+sidebar: [
+  { text: '指南', icon: 'edit', items: [{ text: '介绍', link: '/' }] },
+  {
+    text: '示例',
+    icon: 'star',
+    items: [
+      { text: '组件演示', link: '/components/demo' },
+      { text: '自定义页面', link: '/custom-page' },
+    ],
+  },
+]
+```
+
+侧栏为 `oas-sidebar`（oas-ui 真实组件）默认样式与默认行为：当前页高亮走 `active`
+属性，点选派发 `oas-select`（站点客户端按 value 走 SPA 导航）；≤768px 自动转
+抽屉（顶栏汉堡钮开合），Esc / 遮罩点击自动关闭。
 
 ## 顶栏导航与分组下拉
 
