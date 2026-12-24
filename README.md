@@ -168,9 +168,8 @@ export default {
   `target="_blank" rel="noopener noreferrer"`。SPA 换页 / 语言切换后同步
   两棵导航树（桌面 + 抽屉）的文案 / 链接 / 高亮，并保留用户手动展开的分组
   （旧展开集合 ∪ 新页初始集合）。
-- **底部分组总开关**（站点侧原生 button `#docs-sidebar-collapse`）：按钮文案
-  即可见文字（「收起分组」/「展开分组」，随语言切换同步）；全部分组已展开时
-  点击全部收起，否则全部展开。无分组时按钮自动隐藏，无持久化偏好。
+- **不设分组总开关**：分组只由各自标题按钮独立开合，不做「全收起/全展开」
+  总开关——全收起会把当前页所在组一并收起、隐藏当前页高亮，且与分组按钮重复。
 - **移动端（≤768px）**：桌面侧栏列隐藏，同一渲染函数输出的导航树进
   `oas-drawer` 抽屉（body 级单例）——顶栏汉堡钮开合（RTL 站点抽屉从右滑出），
   Esc / 遮罩 / ✕ 关闭由组件内置，SPA 换页前自动收起（`oaspress:before-leave`）；
@@ -178,9 +177,6 @@ export default {
 - `sidebar[].icon` / `sidebar[].items[].icon`（可选）：`@oas-ui/icons` 内置
   图标名，作为分组 / 子项的前导图标（构建期查注册表内联为 SVG，客户端零
   图标运行时开销；未注册 / 未知名字静默省略，不留空壳）。
-
-界面文案 `collapseSidebar` / `expandSidebar`（zh：收起分组 / 展开分组）是底部
-分组总开关按钮的可见文案，随语言切换同步。
 
 ```ts
 sidebar: [
@@ -323,7 +319,6 @@ locales: {
 | `footerLinksLabel` | 页脚链接 | Footer links |
 | `skipToContent` | 跳转到正文 | Skip to content |
 | `sidebarNavLabel` | 站点导航 | Site navigation |
-| `collapseSidebar` / `expandSidebar` | 收起分组 / 展开分组 | Collapse groups / Expand groups |
 | `pagerNavLabel` | 上一页 / 下一页 | Previous / next pages |
 | `copy` / `copyCodeLabel` | 复制 / 复制代码 | Copy / Copy code |
 | `langSwitchLabel` | 切换语言 | Switch language |

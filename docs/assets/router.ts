@@ -450,17 +450,6 @@ function replaceDocument(doc: Document, url: URL): HTMLElement | null {
     }
   }
 
-  // 桌面折叠按钮（aside 常驻，不随换页替换）：i18n 标签随新文档同步
-  // （可见文案由 client 在 oaspress:after-swap 按当前展开状态刷新）
-  const newCollapse = doc.querySelector('#docs-sidebar-collapse')
-  const currentCollapse = document.querySelector('#docs-sidebar-collapse')
-  if (newCollapse && currentCollapse) {
-    for (const name of ['data-label-collapse', 'data-label-expand']) {
-      const incoming = newCollapse.getAttribute(name)
-      if (incoming !== null) currentCollapse.setAttribute(name, incoming)
-    }
-  }
-
   syncShell(doc)
   syncShellState(url.pathname)
 

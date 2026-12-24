@@ -316,9 +316,8 @@ oas-command.docs-search-command:not(:defined) {
   min-width: 0;
 }
 
-/* 侧栏列：sticky 全高列，纵向 flex——披露式导航树在上（自身可滚动），
-   底部总开关按钮自然跟随其下（短菜单贴菜单底，长菜单时导航内部滚动、
-   按钮始终可见）。高度 = 视口 - 顶栏 - 24px，底缘略收 4px 呼吸 */
+/* 侧栏列：sticky 全高列，仅放披露式导航树（自身可在超长时内部滚动）。
+   高度 = 视口 - 顶栏 - 24px，底缘略收呼吸 */
 .docs-sidebar-col {
   position: sticky;
   /* 顶缘与壳层内容盒顶一致（topbar+20px）；sticky 顶距与初始位置一致不跳动 */
@@ -328,13 +327,11 @@ oas-command.docs-search-command:not(:defined) {
   padding-bottom: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
 /* ── 侧栏导航（原生披露式导航树：<nav> + <ul> + disclosure 分组） ── */
 
-/* 导航容器：短菜单自然高、总开关按钮紧跟其下；超长菜单内部滚动（细滚动条）
-   而底部按钮保持可见。min-height:0 允许在 flex 列里收缩 */
+/* 导航容器：短菜单自然高；超长菜单内部滚动（细滚动条）。min-height:0 允许收缩 */
 .docs-sidenav {
   flex: 0 1 auto;
   min-height: 0;
@@ -565,38 +562,6 @@ oas-command.docs-search-command:not(:defined) {
   display: block;
 }
 
-/* 底部总开关：紧凑幽灵文字按钮（颜色走主题 token，含暗色变体） */
-.docs-sidebar-collapse {
-  align-self: flex-start;
-  appearance: none;
-  margin: 4px 0 0;
-  padding: 5px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--oas-color-text-secondary);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.4;
-  cursor: pointer;
-  transition: color 0.15s ease, background-color 0.15s ease;
-}
-
-.docs-sidebar-collapse:hover {
-  color: var(--oas-color-text-primary);
-  background: var(--oas-color-bg-hover);
-}
-
-.docs-sidebar-collapse:focus-visible {
-  outline: 2px solid var(--oas-color-primary);
-  outline-offset: 1px;
-}
-
-.docs-sidebar-collapse[hidden] {
-  display: none;
-}
-
 /* 抽屉内的导航树（portal 宿主结构与站点类名解耦，用 data-docs-nav 精确匹配）：
    触控目标与字号加大到移动端舒适档 */
 [data-docs-nav='drawer'] .docs-side-group-btn {
@@ -618,8 +583,7 @@ oas-command.docs-search-command:not(:defined) {
   .docs-js .docs-side-chevron,
   [dir='rtl'] .docs-js .docs-side-chevron,
   .docs-side-link,
-  .docs-side-group-btn,
-  .docs-sidebar-collapse {
+  .docs-side-group-btn {
     transition: none;
   }
 }
@@ -1145,7 +1109,7 @@ oaspress-demo .demo-source oas-code + oas-code {
     display: inline-flex;
   }
 
-  /* 桌面侧栏列（含底部总开关按钮）整体让位：导航由 body 末尾的 oas-drawer 抽屉承担，
+  /* 桌面侧栏列整体让位：导航由 body 末尾的 oas-drawer 抽屉承担，
      抽屉内是同一渲染函数输出的披露式导航树（data-docs-nav="drawer"，router 换页一并
      同步）。抽屉关闭态面板 visibility:hidden（组件自带），可聚焦项不进 Tab 序，
      无需站点侧兜底规则 */

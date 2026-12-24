@@ -573,14 +573,6 @@ export function renderLayout(input: LayoutInput): string {
   // 当前页所在分组初始展开（SPA 换页前首帧即可见当前页导航上下文）；
   // 404（sidebarActive 为空）或当前页不在 sidebar → 不展开任何分组
   const sidebarActive = input.sidebarActive ?? route
-  // 底部总开关初始文案按初始展开状态预渲染（所有分组初始即全展开 → 「收起分组」，
-  // 否则「展开分组」），避免首帧闪烁；实际状态由客户端按 aria-expanded 刷新
-  const initialAllExpanded =
-    sidebar.length > 0 &&
-    sidebar.every(
-      (group) => sidebarActive !== '' && group.items.some((item) => item.link === sidebarActive),
-    )
-  const initialButtonLabel = initialAllExpanded ? t.collapseSidebar : t.expandSidebar
   const anchorVm = buildAnchorVm(input.headings)
   const tocHtml =
     anchorVm.length > 0
@@ -668,7 +660,6 @@ ${seoHtml}
   <div class="docs-shell">
     <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
       ${renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'ds')}
-      <button type="button" id="docs-sidebar-collapse" class="docs-sidebar-collapse" data-label-collapse="${escapeHtml(t.collapseSidebar)}" data-label-expand="${escapeHtml(t.expandSidebar)}">${escapeHtml(initialButtonLabel)}</button>
     </aside>
     <div class="docs-main-col">
       <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>

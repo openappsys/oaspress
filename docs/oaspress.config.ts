@@ -108,8 +108,6 @@ export default {
         footerLinksLabel: 'روابط التذييل',
         skipToContent: 'الانتقال إلى المحتوى',
         sidebarNavLabel: 'تنقّل الموقع',
-        collapseSidebar: 'طي المجموعات',
-        expandSidebar: 'توسيع المجموعات',
         copy: 'نسخ',
         copyCodeLabel: 'نسخ الشيفرة',
         langSwitchLabel: 'تبديل اللغة',

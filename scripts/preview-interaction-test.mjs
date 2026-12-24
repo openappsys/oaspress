@@ -9,8 +9,8 @@
  *  5. 搜索高亮 mark（build 产物）；
  *  6. 侧栏导航（原生披露式导航树）：初始展开与 aria-current 唯一、无菜单角色、
  *     分组 disclosure 点击/键盘开合（aria-expanded ↔ panel inert 同步）、叶子链接
- *     鼠标/键盘 SPA 换页（手动展开组保留、marker 保留）、底部总开关三段循环
- *     （收起 ↔ 展开全部分组，列宽恒定）、移动抽屉（汉堡开合 / menu-open 同步 /
+ *     鼠标/键盘 SPA 换页（手动展开组保留、marker 保留）、分组独立开合与列宽恒定
+ *     （无全收起总开关）、移动抽屉（汉堡开合 / menu-open 同步 /
  *     分组开合 / 链接点击关闭 / Esc 关闭）、语言切换后侧栏英文同步、/ar RTL。
  * 截图输出到 scripts/tmp-preview-shots/。
  */
@@ -327,7 +327,7 @@ async function main() {
     check('XSS 样查询词无注入元素', xss === 0, `injected=${xss}`)
     await page.keyboard.press('Escape')
 
-    /* ── 6. 侧栏导航（原生披露式导航树）：disclosure / SPA / 总开关 / 抽屉 / 多语言 ── */
+    /* ── 6. 侧栏导航（原生披露式导航树）：disclosure / SPA / 独立开合 / 抽屉 / 多语言 ── */
     await page.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
     await page.waitForTimeout(900)
 
@@ -472,50 +472,58 @@ async function main() {
       JSON.stringify(afterSpa),
     )
 
-    // 6.5 底部总开关三段循环：收一组 → 全开 → 全收 → 全开；列宽恒定 236px
-    await page.click('#ds-gbtn-1') // 收起示例组，制造「有组未开」状态
-    await page.waitForTimeout(400)
+    // 6.5 无全收起总开关；分组独立开合互不干扰（收一组不动另一组与当前页高亮），列宽恒定
     const widthAt = () => page.evaluate(() => Math.round(document.querySelector('.docs-sidebar-col')?.getBoundingClientRect().width ?? 0))
     const widths = [await widthAt()]
-    const masterBefore = await page.evaluate(() => ({
-      allOpen: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-btn')].every((btn) => btn.getAttribute('aria-expanded') === 'true'),
-      text: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
-    }))
-    await page.click('#docs-sidebar-collapse')
-    await page.waitForTimeout(400)
+    // 先归一到两组均展开（若未开则点开）
+    const ensureOpen = async (id) => {
+      const exp = await page.evaluate((bid) => document.getElementById(bid)?.getAttribute('aria-expanded'), id)
+      if (exp !== 'true') { await page.click(`#${id}`); await page.waitForTimeout(350) }
+    }
+    await ensureOpen('ds-gbtn-0')
+    await ensureOpen('ds-gbtn-1')
+    // 收起组 0（含当前页的组），断言组 1 保持展开且高亮由 aria-current 元素自身属性保留（当前页链接随组收起在 inert 内，组 1 不受影响）
+    await page.click('#ds-gbtn-0')
+    await page.waitForTimeout(350)
     widths.push(await widthAt())
-    const masterExpand = await page.evaluate(() => ({
-      allOpen: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-btn')].every((btn) => btn.getAttribute('aria-expanded') === 'true'),
-      anyInert: [...document.querySelectorAll('#docs-nav-desktop .docs-side-panel')].some((panel) => panel.hasAttribute('inert')),
-      text: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
+    const onlyG1Open = await page.evaluate(() => ({
+      g0: document.getElementById('ds-gbtn-0')?.getAttribute('aria-expanded'),
+      g1: document.getElementById('ds-gbtn-1')?.getAttribute('aria-expanded'),
+      p0H: Math.round(document.getElementById('ds-gpanel-0')?.getBoundingClientRect().height ?? -1),
+      p1H: Math.round(document.getElementById('ds-gpanel-1')?.getBoundingClientRect().height ?? -1),
+      p0Inert: document.getElementById('ds-gpanel-0')?.hasAttribute('inert') === true,
+      p1Inert: document.getElementById('ds-gpanel-1')?.hasAttribute('inert') === true,
     }))
-    await page.click('#docs-sidebar-collapse')
-    await page.waitForTimeout(400)
+    // 再收起组 1 → 两组独立全由用户各自控制
+    await page.click('#ds-gbtn-1')
+    await page.waitForTimeout(350)
     widths.push(await widthAt())
-    const masterCollapse = await page.evaluate(() => ({
-      allOpen: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-btn')].every((btn) => btn.getAttribute('aria-expanded') === 'true'),
-      allInert: [...document.querySelectorAll('#docs-nav-desktop .docs-side-panel')].every((panel) => panel.hasAttribute('inert')),
-      groupTextsVisible: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-text')].every((el) => el.getBoundingClientRect().height > 0),
-      text: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
+    const bothClosed = await page.evaluate(() => ({
+      g0: document.getElementById('ds-gbtn-0')?.getAttribute('aria-expanded'),
+      g1: document.getElementById('ds-gbtn-1')?.getAttribute('aria-expanded'),
+      labelsVisible: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-text')].every((el) => el.getBoundingClientRect().height > 0),
+      masterButtonExists: document.getElementById('docs-sidebar-collapse') !== null,
+      asideOnlyNav: (() => {
+        const col = document.querySelector('.docs-sidebar-col')
+        return col !== null && col.childElementCount === 1 && col.firstElementChild?.matches('nav.docs-sidenav') === true
+      })(),
     }))
-    await page.click('#docs-sidebar-collapse')
-    await page.waitForTimeout(400)
-    widths.push(await widthAt())
-    const masterRestore = await page.evaluate(() => ({
-      allOpen: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-btn')].every((btn) => btn.getAttribute('aria-expanded') === 'true'),
-      text: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
-    }))
+    // 恢复组 1 展开（后续用例走 /components/demo 链接需组 1 内链接可见）
+    await ensureOpen('ds-gbtn-1')
     check(
-      '总开关：有组未开显示「展开分组」→ 点击全开变「收起分组」→ 再点全收（panel 全 inert、组名可见）变「展开分组」→ 再点恢复全开',
-      masterBefore.allOpen === false && masterBefore.text === '展开分组' &&
-        masterExpand.allOpen === true && masterExpand.anyInert === false && masterExpand.text === '收起分组' &&
-        masterCollapse.allOpen === false && masterCollapse.allInert === true && masterCollapse.groupTextsVisible &&
-        masterCollapse.text === '展开分组' && masterRestore.allOpen === true && masterRestore.text === '收起分组',
-      JSON.stringify({ masterBefore, masterExpand, masterCollapse, masterRestore }),
+      '无全收起总开关按钮，侧栏列内只有导航树',
+      bothClosed.masterButtonExists === false && bothClosed.asideOnlyNav === true,
     )
-    check('总开关循环中侧栏列宽恒定（236px ±1）', widths.every((width) => Math.abs(width - 236) <= 1), `widths=${widths.join(',')}`)
+    check(
+      '分组独立开合：收起组 0 不影响组 1 展开，组状态与面板高度/inert 成对同步，组名恒显',
+      onlyG1Open.g0 === 'false' && onlyG1Open.g1 === 'true' && onlyG1Open.p0H === 0 &&
+        onlyG1Open.p1H > 0 && onlyG1Open.p0Inert === true && onlyG1Open.p1Inert === false &&
+        bothClosed.g0 === 'false' && bothClosed.g1 === 'false' && bothClosed.labelsVisible,
+      JSON.stringify({ onlyG1Open, bothClosed }),
+    )
+    check('分组独立开合中侧栏列宽恒定（236px ±1）', widths.every((width) => Math.abs(width - 236) <= 1), `widths=${widths.join(',')}`)
 
-    // 6.6 语言切换 zh → en：侧栏分组英文、aria-current 指向 en 路由、总开关文案匹配
+    // 6.6 语言切换 zh → en：侧栏分组英文、aria-current 指向 en 路由、分组按钮英文可读
     await page.click('#docs-nav-desktop a.docs-side-link[href="/components/demo"]')
     await page.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
     await page.evaluate(() => {
@@ -530,23 +538,22 @@ async function main() {
       const texts = [...(nav?.querySelectorAll('.docs-side-group-text') ?? [])].map((el) => el.textContent?.trim())
       const current = nav?.querySelector('.docs-side-link[aria-current="page"]')
       const groups = [...(nav?.querySelectorAll('.docs-side-group-btn') ?? [])]
-      const allOpen = groups.length > 0 && groups.every((btn) => btn.getAttribute('aria-expanded') === 'true')
       return {
         texts,
         currentHref: current?.getAttribute('href') ?? '',
-        allOpen,
-        btnText: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
+        groupCount: groups.length,
+        allHaveExpanded: groups.every((btn) => btn.getAttribute('aria-expanded') !== null),
       }
     })
     check(
-      '语言切换后侧栏英文（Guide/Examples）、aria-current 指向 /en/components/demo、总开关文案与展开状态匹配',
+      '语言切换后侧栏英文（Guide/Examples）、aria-current 指向 /en/components/demo、分组按钮状态属性齐全',
       enSidebar.texts.includes('Guide') && enSidebar.texts.includes('Examples') &&
         enSidebar.currentHref === '/en/components/demo' &&
-        enSidebar.btnText === (enSidebar.allOpen ? 'Collapse groups' : 'Expand groups'),
+        enSidebar.groupCount === 2 && enSidebar.allHaveExpanded,
       JSON.stringify(enSidebar),
     )
 
-    // 6.7 /ar RTL：dir=rtl、无横向溢出、总开关阿语文案、当前页高亮唯一
+    // 6.7 /ar RTL：dir=rtl、无横向溢出、分组按钮阿语文案、当前页高亮唯一
     await page.goto(`${base}/ar`, { waitUntil: 'load', timeout: 20_000 })
     await page.waitForTimeout(900)
     const arNav = await page.evaluate(() => {
@@ -555,13 +562,13 @@ async function main() {
         dir: document.documentElement.getAttribute('dir'),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         currentCount: nav?.querySelectorAll('.docs-side-link[aria-current="page"]').length ?? -1,
-        btnText: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
+        groupLabel: nav?.querySelector('.docs-side-group-text')?.textContent?.trim() ?? '',
       }
     })
     check(
-      '/ar：dir=rtl、无横向溢出、侧栏 aria-current 唯一、总开关阿语文案',
+      '/ar：dir=rtl、无横向溢出、侧栏 aria-current 唯一、分组按钮阿语文案',
       arNav.dir === 'rtl' && arNav.overflow === 0 && arNav.currentCount === 1 &&
-        (arNav.btnText === 'طي المجموعات' || arNav.btnText === 'توسيع المجموعات'),
+        arNav.groupLabel === 'الدليل',
       JSON.stringify(arNav),
     )
 

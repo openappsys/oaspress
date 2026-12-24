@@ -91,10 +91,6 @@ export interface UiStrings {
   skipToContent: string
   /** 左侧栏 aside aria-label（站点导航）。 */
   sidebarNavLabel: string
-  /** 桌面侧栏底部折叠按钮 aria-label（展开态显示，点击收起侧栏）。 */
-  collapseSidebar: string
-  /** 桌面侧栏底部折叠按钮 aria-label（折叠态显示，点击展开侧栏）。 */
-  expandSidebar: string
   /** 上一页 / 下一页 nav aria-label。 */
   pagerNavLabel: string
   /** 代码块复制按钮（初始文案与 aria-label）。 */
