@@ -13,7 +13,7 @@
 - **markdown 管线**：标题自动加 id 锚点并收集 h2/h3 目录；h2/h3 悬停浮现
   「链接到本节」锚点链接（点击直达本节，键盘聚焦可见）；段落 / 列表 / 表格 / 行内代码 /
   引用；`::: tip / info / success / warning / danger / details 标题` 容器（渲染为
-  oas-alert / oas-collapsible）；代码围栏构建期 Shiki 高亮（浅色 / 暗色双主题静态 HTML，
+  oas-alert / oas-collapsible，**支持嵌套**）；代码围栏构建期 Shiki 高亮（浅色 / 暗色双主题静态 HTML，
   前端不加载 markdown-it / shiki）；
 - **代码块增强**（构建期注入类名 / 结构，交互由站点客户端事件委托承担，SPA 换页后同样生效）：
   - 顶部条：语言标签 + 复制按钮（`navigator.clipboard`，成功 / 失败文案反馈）；
@@ -21,16 +21,19 @@
   - 行聚焦：meta `focus={2,4-5}` 或注释 `// [!code focus]`（聚焦行加底色标注）；
   - diff 标记：meta `diff`（行首 `+` / `-` 渲染增 / 删底色，内容原样保留）、
     meta `add={1,3}` / `remove={2}`，或注释 `// [!code ++]` / `// [!code --]`（标记被移除）；
-  - 行号：meta `line-numbers`（CSS counter 实现，构建期零 JS）；
+  - 行号：meta `line-numbers`（CSS counter 实现，构建期零 JS；**横向滚动时行号列固定可见**）；
   - 语法可组合：`​```ts diff line-numbers {1,3}`；
 - **导航辅助**：面包屑（`oas-breadcrumb`，由 sidebar / nav 推导「首页 / 分组 / 页面」，
   随 SPA 内容区换页更新）；页脚（`config.footer`，静态壳层）；回到顶部（`oas-back-top`）；
-  跳转到正文 skip link（body 首元素，键盘聚焦浮现）；壳层 landmark 均带可读名称
+  跳转到正文 skip link（body 首元素，键盘聚焦浮现）；顶栏导航支持**分组下拉**
+  （`oas-dropdown`，见下方「顶栏导航与分组下拉」）；壳层 landmark 均带可读名称
   （无障碍门禁见「无障碍门禁」，RTL 见「RTL」）；
 - **站内搜索**：build 用 Pagefind 对产物建索引（`dist/pagefind/`，默认开启，`search: false`
-  关闭）；顶栏搜索入口 + `oas-command` 搜索弹层（Ctrl/Cmd+K 唤起、↑/↓ 选择、Enter 打开、
-  Esc 关闭），索引运行时动态加载、不进客户端包；多语言站点按每页 `html lang` 分语言检索
-  （详见下方「站内搜索」）；
+  关闭）；dev 后台建轻量索引到临时目录并由 dev 中间件服务（内容变更后防抖重建，
+  **dev 下搜索真实可用**）；顶栏搜索入口 + `oas-command` 搜索弹层（Ctrl/Cmd+K 唤起、
+  ↑/↓ 选择、Enter 打开、Esc 关闭），索引运行时动态加载、不进客户端包；结果摘要带
+  **关键词 `<mark>` 高亮**（白名单净化，无 HTML 注入面）；多语言站点按每页 `html lang`
+  分语言检索（详见下方「站内搜索」）；
 - **SEO 与发现性**：每页 head 补全 canonical / Open Graph / Twitter card /
   `generator` / JSON-LD（WebPage + WebSite，有面包屑时追加 BreadcrumbList）；配置
   `ogImage` 时输出 `og:image` / `twitter:image`（twitter card 升级 `summary_large_image`）；
@@ -54,9 +57,11 @@
   版本徽标（`version` 配置，导航后搜索前，≤768px 自动隐藏）、
   `oas-select` 语言切换（多语言时出现在顶栏 trailing 区，单语言自动隐藏）、
   搜索入口（顶栏 trailing 区，打开 `oas-command` 搜索弹层，见「站内搜索」）；
-- **dev**：Vite dev server 中间件实时渲染 markdown 路由，md 变更整页刷新；
-  `/robots.txt`、`/sitemap.xml`（需 `siteUrl`）、`/llms.txt`、`/llms-full.txt` 与
-  每页 `*.md` 镜像按请求动态生成（与 build 静态产出一致）；
+- **dev**：Vite dev server 中间件实时渲染 markdown 路由；**内容热更新**——md / 自定义
+  HTML 变更通过 Vite HMR 自定义事件通知浏览器，当前页**原地换内容**（保留滚动位置与
+  焦点，不整页刷新；路由已不存在或加载失败回退整页刷新）；`/robots.txt`、`/sitemap.xml`
+  （需 `siteUrl`）、`/llms.txt`、`/llms-full.txt` 与每页 `*.md` 镜像按请求动态生成
+  （与 build 静态产出一致）；dev 搜索见「站内搜索」；
 - **build / preview**：产出 `dist`（每页 `index.html` + 带 hash 的 `assets/`，
   完整 SEO head 与发现文件，见「SEO 与发现性」），preview 用内置 Node 静态服务器。
 
@@ -68,7 +73,7 @@
 pnpm install
 pnpm build      # 构建框架包 + 示例站（产出 docs/dist）
 pnpm preview    # http://localhost:4181 预览构建产物
-pnpm dev        # http://localhost:4180 开发模式（md 改动整页刷新）
+pnpm dev        # http://localhost:4180 开发模式（md 改动原地热更新，dev 搜索可用）
 pnpm typecheck
 ```
 
@@ -122,10 +127,10 @@ export default {
 | `description` | `string` | 全局默认描述（页面无 frontmatter description 时回退；同时进 OG / Twitter / JSON-LD）。 |
 | `lang` | `string` | 默认语言页面 html lang（root locale 缺省回退值），默认 `zh-CN`。 |
 | `dir` | `'ltr' \| 'rtl'` | 站点默认文字方向（页面 html dir）。缺省按 `lang` 推导（ar / he / fa / ur 等 RTL 语言 → `rtl`，其余 `ltr`）；locale 可用自身 `dir` 覆盖。详见「RTL」。 |
-| `nav` | `NavItem[]` | 顶部导航。 |
+| `nav` | `NavItem[]` | 顶部导航。单项给 `link`（渲染为链接，外链 http(s) 自动新窗口）；或给 `items`（非空数组）渲染为**分组下拉**（见「顶栏导航与分组下拉」），`link` 与 `items` 二选一。 |
 | `sidebar` | `SidebarGroup[]`（必填） | 左侧边栏分组（决定页面顺序、上下页与 llms 分组）。 |
 | `footer` | `string \| FooterConfig` | 页脚文案与链接（渲染为每页底部静态页脚）。 |
-| `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `dir` / `title` / `description` / `nav` / `sidebar` / `footer`，缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
+| `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `dir` / `title` / `description` / `nav` / `sidebar` / `footer` / `ui`（界面文案覆写），缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
 | `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
 | `outDir` | `string` | 输出目录（相对配置文件目录），默认 `dist`。 |
 | `siteUrl` | `string` | 站点规范根 URL（如 `https://docs.example.com`），末尾斜杠自动归一化。存在时产出 canonical / `og:url` / `sitemap.xml` / robots.txt Sitemap 行与 llms 绝对链接；缺省时跳过依赖绝对 URL 的输出。 |
@@ -136,6 +141,43 @@ export default {
 | `version` | `string \| { text, href? }` | 版本标识：顶栏导航链接之后、搜索入口之前渲染版本徽标（纯文本 pill；带 `href` 时为链接，外链 http(s) 自动 `target="_blank" rel="noopener noreferrer"`，站内路由走 SPA）。≤768px 自动隐藏防顶栏拥挤。 |
 | `ogImage` | `string` | 社交分享图：写入每页 head 的 `og:image` 与 `twitter:image`；站内相对路径（如 `'/og-image.png'`）在有 `siteUrl` 时转绝对 URL，外链原样输出。有值时 `twitter:card` 升级为 `summary_large_image`，缺省 `summary`。图片文件放 `public/` 下。 |
 | `allowBarrelImport` | `boolean` | 允许客户端入口与页面级模块脚本全量导入 `'@oas-ui/ui'`（跳过构建门禁），默认 `false`。仅适合需要整库注册全量组件的站点（如组件库自己的文档站）；代价是客户端包包含全部组件、体积显著增大。详见「页面级模块脚本」。 |
+
+## 顶栏导航与分组下拉
+
+`nav` 项二选一：
+
+- **单链接项** `{ text, link }`：渲染为顶栏链接；外链（http(s)）自动
+  `target="_blank" rel="noopener noreferrer"`；当前页命中 `link` 时带
+  `aria-current="page"`；
+- **分组项** `{ text, items }`（`items` 为非空数组时生效，此时忽略 `link`）：
+  渲染为 `oas-dropdown` 分组下拉（oas-ui 真实组件），触发器为原生按钮。子项
+  `{ text, link }` 沿用 nav 语义：链接写相对路由即自动加语言前缀（root 不加），
+  外链 http(s) 新窗口打开（`noopener`）。
+
+```ts
+nav: [
+  { text: '首页', link: '/' },
+  {
+    text: '示例',
+    items: [
+      { text: '组件演示', link: '/components/demo' },
+      { text: '自定义页面', link: '/custom-page' },
+    ],
+  },
+  { text: 'GitHub', link: 'https://github.com/example/repo' },
+]
+```
+
+交互与无障碍由 `oas-dropdown` / `oas-menu` 组件内置：点击开合、↑/↓/Home/End 键盘
+导航、Enter 选中、Esc 关闭并把焦点还给触发器、点击外部关闭、`aria-haspopup` /
+`aria-expanded` 自动同步；菜单子项为 `role="menuitem"`（站内项渲染为真实 `<a>`，
+点击走站点 SPA 路由）。SPA 换页 / 语言切换后顶栏整体同步（分组结构与文案随
+locale 生效配置重建），当前页在组内时触发器与面板内对应子项均标注
+`aria-current="page"`。≤768px 分组下拉与单链接一并隐藏（导航由侧栏抽屉承担），
+保证顶栏不溢出。
+
+约定：分组子项必须提供 `link`（缺 link 的子项在渲染期丢弃）；`link` 与 `items`
+同时给出时按分组处理。
 
 ## 主题（跟随系统 / 浅色 / 深色）
 
@@ -186,11 +228,64 @@ locales: {
 （标题 / 导航链接 / 语言控件当前值 / 主题控件当前值与选项文案 / 版本徽标）、
 页脚与回到顶部 tooltip。
 
-**界面文案**：框架内置词表（`本页目录 / 上一页 / 下一页 / 主题模式（跟随系统 / 浅色 /
-深色）/ 回到顶部 / 页面不存在 / 返回首页 / 首页 / 复制 / 搜索 / 搜索文档 / 搜索弹层空态
-与降级提示 / 链接到本节 / 查看版本发布` 等）按 locale 的 `lang` 提供 zh / en 两套；
-未知语言一律回落**英文**。语言前缀 locale 未显式给 `lang` 时默认取 key
-（`en` → `en`），root 回退顶层 `lang`。
+**界面文案（内置词表 + `ui` 覆写）**：框架内置词表按 locale 的 `lang` 提供 zh / en
+两套（未知语言一律回落**英文**）；每个 locale 可用 `ui` 键逐条覆写界面文案，
+缺失键回退内置值（内置表为底 → locale.ui 覆盖）：
+
+```ts
+locales: {
+  root: { label: '简体中文', lang: 'zh-CN' },
+  ar: {
+    label: 'العربية',
+    lang: 'ar',
+    // 内置词表按 lang 回落英文；覆写后壳层文案为阿拉伯语（缺失键回退英文）
+    ui: {
+      tocHeading: 'محتويات الصفحة',
+      backTop: 'العودة إلى الأعلى',
+      searchLabel: 'بحث',
+      // …其余键见下表
+    },
+  },
+}
+```
+
+`UiStrings` 全部键与 zh / en 内置值（`searchNoResults` 支持 `{query}` 占位符，
+客户端替换为当前搜索词；其余键为纯文案）：
+
+| 键 | zh 内置 | en 内置 |
+| --- | --- | --- |
+| `tocHeading` | 本页目录 | On this page |
+| `pagerPrev` / `pagerNext` | 上一页 / 下一页 | Previous / Next |
+| `themeLabel` | 主题模式 | Theme mode |
+| `themeAuto` / `themeLight` / `themeDark` | 跟随系统 / 浅色 / 深色 | Auto / Light / Dark |
+| `versionRelease` | 查看版本发布 | View releases |
+| `headingAnchorLabel` | 链接到本节 | Link to this section |
+| `backTop` | 回到顶部 | Back to top |
+| `notFoundTitle` | 页面不存在 | Page not found |
+| `notFoundText` | 页面不存在或已被移动。 | Page not found or has been moved. |
+| `backHome` | 返回首页 | Back to home |
+| `home` | 首页 | Home |
+| `breadcrumbLabel` | 面包屑 | Breadcrumb |
+| `footerLinksLabel` | 页脚链接 | Footer links |
+| `skipToContent` | 跳转到正文 | Skip to content |
+| `sidebarNavLabel` | 站点导航 | Site navigation |
+| `pagerNavLabel` | 上一页 / 下一页 | Previous / next pages |
+| `copy` / `copyCodeLabel` | 复制 / 复制代码 | Copy / Copy code |
+| `langSwitchLabel` | 切换语言 | Switch language |
+| `searchLabel` | 搜索 | Search |
+| `searchTooltip` | 搜索文档（Ctrl K） | Search docs (Ctrl K) |
+| `searchPrompt` | 输入关键词，搜索站内文档 | Type keywords to search the docs |
+| `searchNoResults` | 未找到与「{query}」相关的内容 | No results for "{query}" |
+| `searchPreparing` | 搜索索引准备中，请稍候… | Preparing the search index, please try again… |
+| `searchUnavailable` | 搜索仅在构建产物（oaspress build / preview）中可用 | Search is only available in the built site (oaspress build / preview) |
+| `searchLoadFailed` | 搜索加载失败，请稍后重试 | Failed to load search, please try again later |
+| `otherGroup` | 其他 | Other |
+
+覆写对全部壳层文案生效：右侧目录标题、上下页、主题三态控件选项、语言切换
+aria-label、搜索入口与弹层空态词表（`data-search-strings`）、代码块复制按钮、
+回到顶部 tooltip、404 页（root locale 的 `ui` 同样生效）、skip link 等。
+`searchTooltip` 建议以 `searchLabel` 的可见文案开头（无障碍规则要求可访问名称
+包含可见文本）。
 
 **SEO 与发现性**：`sitemap.xml` 含全部语言页面；每页 markdown 镜像按语言路由落盘
 （`/en` → `en/index.md`）；`llms.txt` / `llms-full.txt` 按语言分节（默认语言在前，
@@ -232,9 +327,10 @@ locales: {
 与 hreflang alternate 自动包含 RTL locale（示例站的 `ar` 首页 → `ar/index.md`，
 hreflang 值 `ar`）。
 
-已知限制：框架内置界面文案仅 zh / en 两套，RTL 语言回落英文（与「多语言」的
-未知语言回落规则一致）；oas-ui 组件内置文案经 `@oas-ui/i18n` 动态加载，缺失时
-保持英文。内容文案由站点自行负责。
+已知限制：框架内置界面文案仅 zh / en 两套，RTL 语言缺省回落英文（与「多语言」的
+未知语言回落规则一致），可用 locale 的 `ui` 键覆写为该语言文案（见「界面文案
+覆写」）；oas-ui 组件内置文案经 `@oas-ui/i18n` 动态加载，缺失时保持英文。内容
+文案由站点自行负责。
 
 
 ## SEO 与发现性
@@ -293,6 +389,21 @@ export default {
 }
 ```
 
+## dev 体验：内容热更新
+
+dev 下 markdown / 自定义 HTML 内容变更**不整页刷新**：
+
+- dev watcher 把内容变更合并（120ms）后通过 Vite HMR 自定义事件
+  `oaspress:content-changed` 推送给浏览器（`import.meta.hot` 监听，仅 dev 生效，
+  构建产物中该代码被 Vite 静态消除）；
+- 客户端对当前路由重新 fetch（带 cache-bust 查询串）并**原地替换**内容区 / TOC /
+  上下页 / 壳层文案——不滚动、不移动焦点、不写 history，阅读位置完整保留；
+  内容里的内联脚本与页面级模块脚本照常重新执行（页内计数器等状态会复位）；
+- 当前路由已不存在（文件被删除）或加载失败 → 回退整页刷新兜底；
+- 站点样式（`assets/site.css`）变更仍走整页刷新；配置文件变更需重启 dev；
+- TOC / 侧栏 active / title / head SEO 元信息随热更新一并同步（复用 SPA 换页
+  的同一套替换逻辑）。
+
 ## 站内搜索
 
 `search` 配置默认开启（`search: false` 关闭）。搜索由两半组成：
@@ -313,9 +424,21 @@ Ctrl/Cmd+K 全局唤起与焦点归还均由组件内置。输入防抖 150ms �
 （`/pagefind/pagefind.js` 由客户端在**运行时动态 import**，不进客户端包），结果取前
 8 条（标题 + 摘要），点击走现有 SPA 路由（不整页刷新）并关闭弹层。
 
-**dev 限制**：dev 模式不建索引（索引只随 build 产出）。dev 下搜索入口仍可见，
-打开弹层显示「搜索仅在构建产物（oaspress build / preview）中可用」；索引缺失 /
-网络失败时弹层内同样给可读提示，不会在 console 抛错。
+**摘要关键词高亮**：结果摘要优先使用 Pagefind 的 `excerpt`（关键词带
+`<mark>` 标记），无 `excerpt` 回退纯文本摘要。`<mark>` 以主题 token 着色
+（`--oas-color-primary` 半透明底 + `--oas-color-primary-text`，明暗自适应）。
+安全实现：oas-command 组件的 description 只按纯文本渲染，站点客户端在结果行
+渲染后对描述节点做 **DOM 增强**——Pagefind 摘要先解码 HTML 实体，再按**精确
+匹配**的 `<mark>` / `</mark>` 标记切分，其余一切内容一律作为文本节点写入
+（text node 天然惰性，任何标记都不会被解析）——全程不经过 innerHTML，
+`<img onerror=…>` 之类的查询词不会产生任何注入元素。
+
+**dev 搜索**：dev 启动时后台把全部路由渲染成轻量 HTML（os.tmpdir 临时目录，
+不落 dist / 不污染内容目录）并用 Pagefind Node API 建索引，dev 中间件服务
+`/pagefind/*`（no-store）；内容变更（md / 自定义 HTML）后防抖 500ms 重建，
+已打开的页面下次检索自动命中新内容。启动建索引有短暂窗口期：就绪前打开弹层
+显示「准备中」提示，再次输入即重试（dev 页面带 `data-search-dev`，索引加载
+失败不作永久失败）。进程退出时清理临时目录。
 
 **多语言**：索引按每页 `<html lang>` 自动分语言（`zh-CN` 站点内容与 `en` 目录各自
 成索引）；检索语言跟随当前页 `html lang`——中文页搜中文、英文页搜英文；SPA 切换
@@ -395,7 +518,7 @@ typescript 判 ts，默认 js；多个脚本按出现顺序合并展示；`src=`
 | ```` ```ts focus={2,4-5} ```` | 行聚焦，聚焦行加底色标注（也可行尾 `// [!code focus]`） |
 | ```` ```ts diff ```` | 行首 `+` / `-` 的行渲染增 / 删底色，内容原样保留 |
 | ```` ```ts add={1,3} remove={2} ```` | 按行号标增 / 删（也可行尾 `// [!code ++]` / `// [!code --]`，标记被移除） |
-| ```` ```ts line-numbers ```` | 显示行号（CSS counter，构建期零 JS） |
+| ```` ```ts line-numbers ```` | 显示行号（CSS counter，构建期零 JS；横向滚动时行号列固定可见） |
 
 语言名也可以直接用 `diff`（Shiki diff 语法着色 + 增 / 删底色）。
 
@@ -410,7 +533,8 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
   - **桌面（1280×720）**：`/`、`/components/demo`、`/custom-page`、`/en`、
     `/en/components/demo`、`/ar` 与未知路由（404 页），每页 light / dark
     （根元素 `dark` 类，与站点主题约定一致）各一遍；另扫 `/components/demo`
-    上搜索弹层打开态（light + dark）；
+    上搜索弹层打开态（light + dark），以及 `/` 上**顶栏导航分组下拉打开态**
+    （light + dark，扫描展开后的菜单面板）；
   - **移动端（390×844）**：`/` 与 `/components/demo` light / dark 各一遍，附带
     **横向溢出门禁**（全页 `scrollWidth` 不得超过视口宽，顶栏拥挤即失败）；并扫描
     移动抽屉打开态（面板 + 遮罩，light）与关闭验证（Esc）；
@@ -437,7 +561,12 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
   （目标 5.6:1，为行高亮 / diff 底色留余量），浅色深色双主题分别处理；
 - 行聚焦用「聚焦行加底色」而非「非聚焦行降透明度」（降透明度会等比压低
   文字对比度）；diff 增 / 删底色为半透明叠加（叠在代码区背景上），保留
-  视觉提示且不压低 token 色对比度。
+  视觉提示且不压低 token 色对比度；
+- **嵌套提示容器对比度**：容器嵌套渲染出 alert 套 alert 时，内层半透明底色
+  叠加外层底色会把文字对比度压到 AA 之下——站点样式把内层 alert 的 box 换成
+  「类型色 10% + 页面背景色」的**不透明**等效底色（视觉与顶层一致、不叠加）；
+- 顶栏导航分组下拉打开态纳入门禁扫描（展开后的菜单面板 light / dark 各一遍，
+  键盘可达性与 `aria-current` 由组件与站点客户端同步逻辑保证）。
 
 ## 非目标（M0 不做）
 
@@ -446,7 +575,6 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 
 ## 已知限制（当前实现）
 
-- 容器不支持嵌套（`:::` 内再写 `:::`）；
 - `<oaspress-demo>` 的开标签与闭标签需各独占一行（内容行不限；行内正文提及该标签不受影响）；
 - 版本徽标 ≤768px 隐藏（防顶栏拥挤）；顶栏移动端抽屉入口统一为汉堡钮，
   sidebar 组件自带的移动触发钮由站点样式隐藏；
@@ -455,13 +583,19 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
   开合状态由 `aria-expanded` 表达；
 - dev 模式高亮语言在启动时收集，新增未用过的语言需重启 dev；
 - 配置文件变更需重启 dev；
-- 站内搜索只在构建产物中可用（dev 不建索引，弹层给可读提示）；
-  搜索入口的快捷键标注按根元素 `data-platform` 呈现（macOS 显示 ⌘K），
+- dev 搜索索引在启动时后台构建（秒级窗口期，就绪前弹层给「准备中」提示并允许
+  重试）；搜索入口的快捷键标注按根元素 `data-platform` 呈现（macOS 显示 ⌘K），
   由站点客户端启动时检测；
+- 搜索摘要高亮按精确 `<mark>` 标记切分：若页面正文本身包含字面 `<mark>` 文本
+  且恰好出现在搜索摘要里，会被当作高亮标记渲染（仅外观差异，无安全影响）；
+- 容器嵌套按「行首 `:::`（无名称）关闭最内层」配对，不识别代码围栏内的
+  `:::`（与单层容器时代一致，代码块内请避免行首冒号三连）；未闭合容器在文末
+  自动补闭合（优雅降级，不吞后续文档）；
 - 多语言：前缀 locale 的 sidebar 若缺省回退顶层配置（链接加前缀后指向该语言，
   未翻译的页面会是死链），建议每个 locale 显式配置自己的 sidebar；
   当前路由无对应翻译页时，语言切换落到目标语言首页；
-  框架内置界面文案仅 zh / en 两套，其他语言回落英文（内容文案由站点自行负责）。
+  框架内置界面文案仅 zh / en 两套，其他语言回落英文（可用 locale 的 `ui` 覆写），
+  内容文案由站点自行负责；
 - 构建产物资源为页面相对路径，页面间路由为站点根绝对路径——通过 `oaspress preview`
   或任意静态服务器访问；`file://` 直接双击打开时静态 HTML 可见，但组件脚本与路由跳转
   需要一个 http 服务（浏览器对 file:// 下 module script 的 CORS 限制）；

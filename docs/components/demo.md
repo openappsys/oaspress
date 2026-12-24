@@ -26,6 +26,24 @@ description: 标题层级、内容容器、构建期代码高亮与 oas-ui 组�
 details 容器由 `oas-collapsible` 渲染，内容默认展开，点击标题可收起。
 :::
 
+### 嵌套容器
+
+容器支持嵌套：`::: 名称` 开新容器，行首 `:::` 关闭最内层（按栈配对，
+`::::` 更多冒号也可）。容器内的列表、代码块与其他容器都正常解析：
+
+::: tip 外层提示
+外层内容可以包含**格式化文本**、列表：
+
+- 列表项一
+- 列表项二
+
+::: warning 内层注意
+这是一个嵌套在 tip 内部的 warning 容器——按栈配对，互不干扰。
+:::
+
+外层容器在内层关闭后继续生效。
+:::
+
 ## 代码块
 
 代码围栏在构建期由 Shiki 高亮为静态 HTML，浅色 / 暗色双主题跟随站点主题切换。
@@ -101,7 +119,8 @@ const removed = '删除行' // [!code --]
 
 也可以按行号精确标注：`add={1,3}` / `remove={2}`。
 
-**行号**——meta `line-numbers`（CSS counter 实现，构建期零 JS）：
+**行号**——meta `line-numbers`（CSS counter 实现，构建期零 JS）。
+行号列在横向滚动时固定可见（sticky 定位在代码区起侧，长行滚动也不滚走）：
 
 ```ts line-numbers
 export function sum(values: number[]): number {
@@ -109,6 +128,7 @@ export function sum(values: number[]): number {
   for (const value of values) total += value
   return total
 }
+const veryLongLine = '这一行非常长——把窗口收窄或在小屏上横向滚动代码区，左侧行号列保持固定可见，不会随内容一起滚走，背景与代码区同色、明暗主题各自适配。'
 ```
 
 以上语法可组合使用，例如 ```` ```ts diff line-numbers {1,3} ````。

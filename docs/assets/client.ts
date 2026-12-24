@@ -13,6 +13,7 @@ import '@oas-ui/ui/navigation/anchor'
 import '@oas-ui/ui/navigation/breadcrumb'
 import '@oas-ui/ui/navigation/back-top'
 import '@oas-ui/ui/navigation/command'
+import '@oas-ui/ui/navigation/dropdown'
 import '@oas-ui/ui/layout/sidebar'
 import '@oas-ui/ui/form/select'
 import '@oas-ui/ui/data/code'
@@ -20,8 +21,8 @@ import '@oas-ui/ui/data/collapsible'
 import '@oas-ui/theme'
 import './site.css'
 import { defineDocsDemoElement } from './demo-element.js'
-import { bootRouter, localeKeyFromPathname, navigateTo } from './router.js'
-import { bootSearch } from './search.js'
+import { bootRouter, localeKeyFromPathname, navigateTo, refreshCurrentPageAsync } from './router.js'
+import { bootSearch, resetSearchIndex } from './search.js'
 
 defineDocsDemoElement()
 
@@ -269,6 +270,132 @@ function boot(): void {
   bootMobileDrawer()
   bootCodeCopy()
   bootSearch()
+  bootNavDropdowns()
+  bootDevContentHotReload()
+}
+
+/* ── 顶栏导航分组下拉（oas-dropdown） ───────────────────────────
+ *
+ * 布局期用 items JSON 渲染分组菜单（子项 kind=action：站内项带 href 渲染为
+ * role=menuitem 的 <a>，外链项不带 href）。菜单项选中经组件 oas-select
+ * （composed）冒泡到 document，在此统一处理导航：
+ * - 站内（/ 开头）→ navigateTo 走 SPA（鼠标点击时原生 <a> 的 click 已被路由
+ *   捕获拦截为 SPA，两路汇合同一目标，竞态守卫保证只换一次内容）；
+ * - 外链（http/https）→ window.open 新窗口（键盘 Enter 也能触发；外链项不带
+ *   href 正是为了避免「锚点默认行为 + 此处再开一次」的双开标签）。
+ * aria-current 同步：顶栏子节点被 SPA 换页整体替换后，重扫各分组的 items，
+ * 当前页在组内则给触发器标注 aria-current="page"，并把面板内匹配路由的菜单
+ * <a> 一并标注（面板在组件 shadow / portal 宿主 shadow 中，open shadow 可查）。
+ */
+
+/** 读取单个分组下拉的菜单项清单（items JSON）。 */
+function navDropdownItems(dropdown: Element): Array<{ link: string; external: boolean }> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(dropdown.getAttribute('items') ?? '[]')
+  } catch {
+    return []
+  }
+  if (!Array.isArray(parsed)) return []
+  const out: Array<{ link: string; external: boolean }> = []
+  for (const entry of parsed) {
+    if (entry === null || typeof entry !== 'object') continue
+    const record = entry as { value?: unknown }
+    if (typeof record.value !== 'string' || record.value === '') continue
+    out.push({ link: record.value, external: /^https?:/i.test(record.value) })
+  }
+  return out
+}
+
+/**
+ * 收集下拉面板里的菜单链接锚点：菜单项 <a> 渲染在内层 oas-menu 的 shadow 里
+ * （querySelectorAll 不跨 shadow 边界），需要逐层进入 oas-menu 的 shadowRoot。
+ * root 可以是 oas-dropdown 的 shadow（未 portal）或 portal 宿主的 shadow（展开后
+ * 整个面板迁移到 [data-oas-dropdown-portal] 宿主）。
+ */
+function menuAnchorsIn(root: ParentNode): HTMLAnchorElement[] {
+  const out: HTMLAnchorElement[] = []
+  for (const menu of root.querySelectorAll('oas-menu')) {
+    if (menu.shadowRoot !== null) {
+      out.push(...menu.shadowRoot.querySelectorAll<HTMLAnchorElement>('a.item[href]'))
+    }
+  }
+  return out
+}
+
+/** 把面板内与当前路由一致的菜单链接标注 aria-current="page"（展开后尽力同步）。 */
+function syncDropdownPanelCurrent(dropdown: Element): void {
+  const links = navDropdownItems(dropdown)
+  if (links.length === 0) return
+  const current = location.pathname + location.search
+  const roots: Array<ParentNode> = []
+  if (dropdown.shadowRoot !== null) roots.push(dropdown.shadowRoot)
+  // portal 宿主按 owner 归属匹配（多个下拉各有宿主，避免互相覆盖 aria-current）
+  for (const host of document.querySelectorAll('[data-oas-dropdown-portal]')) {
+    const owner = (host as unknown as { __overlayPortalOwner?: Element }).__overlayPortalOwner
+    if (owner !== dropdown || host.shadowRoot === null) continue
+    roots.push(host.shadowRoot)
+  }
+  for (const anchor of roots.flatMap(menuAnchorsIn)) {
+    const target = anchor.pathname + anchor.search
+    const isExternal = /^https?:/i.test(anchor.getAttribute('href') ?? '')
+    if (!isExternal && target === current) anchor.setAttribute('aria-current', 'page')
+    else anchor.removeAttribute('aria-current')
+  }
+}
+
+/** 顶栏导航 aria-current 同步：触发器按组内是否含当前页标注，面板内链接尽力同步。 */
+function syncNavCurrent(): void {
+  const current = location.pathname + location.search
+  for (const dropdown of document.querySelectorAll('oas-dropdown.docs-nav-dropdown')) {
+    const links = navDropdownItems(dropdown)
+    const trigger = dropdown.querySelector('button')
+    if (trigger !== null) {
+      if (links.some((item) => item.link === current)) trigger.setAttribute('aria-current', 'page')
+      else trigger.removeAttribute('aria-current')
+    }
+    syncDropdownPanelCurrent(dropdown)
+  }
+}
+
+/** 启动导航分组交互（幂等，document 级事件委托——SPA 换页替换宿主元素后依旧生效）。 */
+function bootNavDropdowns(): void {
+  document.addEventListener('oas-select', (event) => {
+    const target = event.target
+    if (!(target instanceof Element) || !target.matches('oas-dropdown.docs-nav-dropdown')) return
+    const detail = (event as CustomEvent<{ value?: unknown }>).detail
+    const link = typeof detail?.value === 'string' ? detail.value : ''
+    if (link === '') return
+    if (link.startsWith('/')) {
+      navigateTo(link)
+    } else if (/^https?:/i.test(link)) {
+      window.open(link, '_blank', 'noopener,noreferrer')
+    }
+  })
+  // 面板展开后（菜单迁移到 portal 宿主）重放 aria-current；触发器状态随换页同步
+  document.addEventListener('oas-open-change', (event) => {
+    const target = event.target
+    if (!(target instanceof Element) || !target.matches('oas-dropdown.docs-nav-dropdown')) return
+    const detail = (event as CustomEvent<{ open?: boolean }>).detail
+    if (detail?.open) window.setTimeout(() => syncDropdownPanelCurrent(target), 50)
+  })
+  // SPA 换页（含语言切换）整体替换顶栏子节点 → 重扫触发器与面板
+  const topbar = document.querySelector('.docs-topbar')
+  if (topbar !== null) {
+    new MutationObserver(() => syncNavCurrent()).observe(topbar, { childList: true })
+  }
+  syncNavCurrent()
+}
+
+/* ── dev 内容热更新（仅 dev 生效；构建产物中 import.meta.hot 被 Vite 静态
+ *    替换为 undefined，整块代码消除，无产物副作用） ────────────────── */
+function bootDevContentHotReload(): void {
+  if (import.meta.hot === undefined) return
+  import.meta.hot.on('oaspress:content-changed', () => {
+    refreshCurrentPageAsync()
+    // 索引随内容变更在 dev 侧重建：丢弃当前实例，下次检索拉新索引
+    resetSearchIndex()
+  })
 }
 
 if (document.readyState === 'loading') {

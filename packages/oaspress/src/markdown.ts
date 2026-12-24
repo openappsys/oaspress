@@ -19,7 +19,7 @@ import {
 } from '@shikijs/transformers'
 import { extractDemoBlocks, restoreDemoBlocks } from './demo-source.js'
 import { SlugAllocator } from './toc.js'
-import { uiStrings, type ResolvedLocale, type UiStrings } from './i18n.js'
+import { uiStrings, effectiveUiStrings, type ResolvedLocale, type UiStrings } from './i18n.js'
 import type { DocsConfig, Heading, RenderedPage } from './types.js'
 
 /** createHighlighter 的返回实例类型（不直引内部命名，随版本演进稳定）。 */
@@ -93,35 +93,39 @@ function alertOpen(type: string, title: string): string {
 }
 
 /**
- * 容器预处理：`::: tip 标题` → 对应自定义元素开标签，`:::` → 闭标签。
- * 前后补空行，让容器内 markdown 正常解析（M0 不支持容器嵌套）。
+ * 容器预处理：`::: tip 标题`（或更多冒号 `::::`）→ 对应自定义元素开标签，
+ * 行首 `:::`（无名称）关闭最内层容器——按栈配对，支持嵌套；容器内 markdown
+ * （列表 / 代码块 / 其他容器）正常解析。未闭合容器在文末优雅补闭合；
+ * 未知名容器 / 无容器时的孤立 `:::` 按普通文本原样保留。
  */
 export function transformContainers(md: string): string {
   const lines = md.split(/\r?\n/)
   const out: string[] = []
-  let openTag: string | null = null
-  let closeTag: string | null = null
+  /** 已开容器栈（栈顶 = 最内层；值为对应自定义元素标签）。 */
+  const stack: string[] = []
   for (const line of lines) {
-    const open: RegExpMatchArray | null =
-      openTag === null ? line.match(/^:::\s*([A-Za-z]+)(?:[ \t]+(.+?))?\s*$/) : null
-    const isClose = openTag !== null && /^:::\s*$/.test(line)
+    const open: RegExpMatchArray | null = line.match(/^(:{3,})\s*([A-Za-z]+)(?:[ \t]+(.+?))?\s*$/)
     if (open) {
       const container: { tag: string; open: (title: string) => string } | undefined =
-        CONTAINERS[open[1].toLowerCase()]
+        CONTAINERS[open[2]!.toLowerCase()]
       if (container) {
-        openTag = container.tag
-        closeTag = container.tag
-        out.push('', `<${container.tag}${container.open((open[2] ?? '').trim())}>`, '')
+        stack.push(container.tag)
+        out.push('', `<${container.tag}${container.open((open[3] ?? '').trim())}>`, '')
         continue
       }
+      // 未知名容器：按普通文本保留（可能只是正文里的字面冒号记号）
+      out.push(line)
+      continue
     }
-    if (isClose && closeTag) {
-      out.push('', `</${closeTag}>`, '')
-      openTag = null
-      closeTag = null
+    if (/^:{3,}\s*$/.test(line) && stack.length > 0) {
+      out.push('', `</${stack.pop()!}>`, '')
       continue
     }
     out.push(line)
+  }
+  // 未闭合容器：文末按开闭逆序补闭合（优雅降级，不让未闭合标签吞掉后续文档）
+  while (stack.length > 0) {
+    out.push('', `</${stack.pop()!}>`, '')
   }
   return out.join('\n')
 }
@@ -437,11 +441,13 @@ export class MarkdownPipeline {
     }
   }
 
-  /** 渲染一个 markdown 页面（locale 决定描述回退与界面文案）。 */
+  /** 渲染一个 markdown 页面（locale 决定描述回退与界面文案；locale.ui 覆写生效）。 */
   render(source: string, route: string, locale?: ResolvedLocale): RenderedPage {
     const { data, body } = parseFrontmatter(source)
     this.firstH1 = null
-    this.strings = uiStrings(locale?.lang ?? this.siteConfig.lang ?? '')
+    this.strings = locale
+      ? effectiveUiStrings(locale)
+      : uiStrings(this.siteConfig.lang ?? '')
     const { md, demos } = extractDemoBlocks(body)
     const html = this.md.render(transformContainers(md))
     const bodyHtml = restoreDemoBlocks(html, demos)

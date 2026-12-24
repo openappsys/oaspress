@@ -29,16 +29,15 @@ import {
   effectiveNav,
   effectiveSidebar,
   effectiveTitle,
+  effectiveUiStrings,
   localeForRoute,
   localeHomeRoute,
   resolveLocales,
   stripLocalePrefix,
-  uiStrings,
   type LocaleInfo,
   type ResolvedLocale,
-  type UiStrings,
 } from './i18n.js'
-import type { DocsConfig, Heading, NavItem, PagerLink, RenderedPage, SidebarGroup } from './types.js'
+import type { DocsConfig, Heading, NavItem, PagerLink, RenderedPage, SidebarGroup, UiStrings } from './types.js'
 
 /** 侧栏组件的 items 视图模型（分组 + 子项）。 */
 export interface SidebarVm {
@@ -81,14 +80,22 @@ export interface LayoutInput extends RenderedPage {
   localeRoutes?: Record<string, string[]>
   /**
    * 渲染顶栏搜索入口与搜索弹层（缺省取 `config.search !== false`）。
-   * dev 保持默认（true）：入口可见，弹层给出「仅构建产物可用」提示。
+   * dev 保持默认（true）：入口可见，配合 searchReady / searchDev 给可用的
+   * dev 搜索（后台索引 + 准备中提示）。
    */
   searchUi?: boolean
   /**
-   * 搜索索引已随构建产出（`dist/pagefind/`）：渲染 data-search-src，
-   * 客户端据此决定动态加载索引还是给降级提示。仅 build 传 true。
+   * 搜索索引已就绪可加载（build：`dist/pagefind/` 已随构建产出；dev：后台
+   * 轻量索引由 dev 中间件服务 `/pagefind/*`）：渲染 data-search-src，客户端
+   * 据此动态加载索引；缺省（false）客户端给「不可用」提示。
    */
   searchReady?: boolean
+  /**
+   * dev 模式标记：搜索命令元素带 data-search-dev，客户端索引加载失败时不作
+   * 永久失败（dev 启动后台建索引存在窗口期，允许下次输入重试 + 「准备中」提示）。
+   * 仅 dev 传 true。
+   */
+  searchDev?: boolean
   /** 整页不进搜索索引（404 页）：body 加 data-pagefind-ignore，且正文不加 data-pagefind-body。 */
   searchIgnore?: boolean
   /** 整页不收录（404 页）：head 输出 `<meta name="robots" content="noindex">`。 */
@@ -173,8 +180,8 @@ export interface BreadcrumbInput {
 
 /**
  * 由 sidebar / nav 配置推导当前页面包屑：首页 / 分组名 / 页面标题。
- * locale 首页不渲染面包屑（首页即层级顶部）；页不在 sidebar 时回退 nav，
- * 仍找不到则回退页面标题。
+ * locale 首页不渲染面包屑（首页即层级顶部）；页不在 sidebar 时回退 nav
+ * （含导航分组子项），仍找不到则回退页面标题。
  */
 export function buildBreadcrumb(input: BreadcrumbInput): BreadcrumbCrumb[] {
   if (input.route === input.homeHref) return []
@@ -186,8 +193,18 @@ export function buildBreadcrumb(input: BreadcrumbInput): BreadcrumbCrumb[] {
       return crumbs
     }
   }
-  const navItem = input.nav.find((item) => item.link === input.route)
-  crumbs.push({ label: navItem?.text ?? input.pageTitle })
+  for (const navItem of input.nav) {
+    if (navItem.link === input.route) {
+      crumbs.push({ label: navItem.text })
+      return crumbs
+    }
+    const child = navItem.items?.find((candidate) => candidate.link === input.route)
+    if (child) {
+      crumbs.push({ label: navItem.text }, { label: child.text })
+      return crumbs
+    }
+  }
+  crumbs.push({ label: input.pageTitle })
   return crumbs
 }
 
@@ -331,10 +348,11 @@ function renderSearchTrigger(searchLabel: string, searchTooltip: string): string
   )
 }
 
-/** 搜索弹层空态文案（客户端按状态更新：提示 / 无结果 / dev 不可用 / 加载失败）。 */
+/** 搜索弹层空态文案（客户端按状态更新：提示 / 无结果 / 准备中 / dev 不可用 / 加载失败）。 */
 export interface SearchStrings {
   prompt: string
   noResults: string
+  preparing: string
   unavailable: string
   loadFailed: string
 }
@@ -344,20 +362,23 @@ export interface SearchStrings {
  * - should-filter="false"：过滤完全交给 Pagefind，组件只负责键盘导航与浮层交互；
  * - Ctrl/Cmd+K 唤起由组件内置 hotkey（默认 mod+k）承担；
  * - data-search-strings 携带空态文案词表（客户端换页时随新文档同步）；
- * - data-search-src 指向构建产物的 pagefind 入口（仅索引已产出时渲染），
+ * - data-search-src 指向 pagefind 入口（build 为构建产物、dev 为 dev 中间件），
  *   客户端运行时动态加载，不进客户端包；
+ * - data-search-dev 仅 dev 渲染：客户端索引加载失败不置永久失败（允许重试）；
  * - 空态插槽文案由构建期按 locale 预渲染（首帧正确），客户端接管后按状态更新。
  */
 function renderSearchCommand(
   searchReady: boolean,
+  searchDev: boolean,
   rel: string,
   strings: SearchStrings,
   prompt: string,
 ): string {
   const srcAttr = searchReady ? ` data-search-src="${escapeHtml(rel + 'pagefind/pagefind.js')}"` : ''
+  const devAttr = searchDev ? ' data-search-dev' : ''
   return (
     `<oas-command id="docs-search-command" class="docs-search-command" should-filter="false"` +
-    ` data-search-strings='${jsonAttr(strings)}'${srcAttr}` +
+    ` data-search-strings='${jsonAttr(strings)}'${srcAttr}${devAttr}` +
     ` aria-label="${escapeHtml(strings.prompt)}">` +
     `<div slot="empty" class="docs-search-empty">${escapeHtml(prompt)}</div>` +
     `</oas-command>`
@@ -370,7 +391,7 @@ export function renderLayout(input: LayoutInput): string {
   const rel = relPrefix(route)
   const locales = resolveLocales(config)
   const locale = localeForRoute(locales.locales, route)
-  const t = uiStrings(locale.lang)
+  const t = effectiveUiStrings(locale)
   const siteTitle = effectiveTitle(locale, config)
   const pageTitle = `${input.title} · ${siteTitle}`
   const lang = escapeHtml(locale.lang)
@@ -381,9 +402,36 @@ export function renderLayout(input: LayoutInput): string {
 
   const navHtml = nav
     .map((item) => {
+      // 分组项（items 非空）：oas-dropdown（oas-ui 真实组件）+ 原生按钮触发器。
+      // 菜单项 kind=action（导航语义，无勾选态）：子链接渲染为 role=menuitem 的
+      // <a>（站内路由由站点客户端事件委托走 SPA），外链不带 href、由客户端
+      // oas-select 处理器 window.open（键盘 Enter 也能触发，且避免双开标签）。
+      if (item.items !== undefined && item.items.length > 0) {
+        const menuItems = item.items.map((child) => {
+          const link = child.link ?? ''
+          const external = /^https?:/i.test(link)
+          return external
+            ? { label: child.text, value: link, kind: 'action' }
+            : { label: child.text, value: link, kind: 'action', href: link }
+        })
+        // 当前页在组内 → 触发器标注 aria-current="page"；面板内子项由客户端
+        // 换页/展开时同步（items JSON 无法表达 aria 状态）
+        const current = item.items.some((child) => child.link === route)
+          ? ' aria-current="page"'
+          : ''
+        return (
+          `<oas-dropdown class="docs-nav-dropdown" slot="trailing" placement="bottom-end"` +
+          ` items='${jsonAttr(menuItems)}'>` +
+          `<button type="button" class="docs-nav-link docs-nav-trigger"${current}>${escapeHtml(item.text)}</button>` +
+          `</oas-dropdown>`
+        )
+      }
+      const link = item.link ?? ''
+      const external = /^https?:/i.test(link)
+      const externalAttrs = external ? ' target="_blank" rel="noopener noreferrer"' : ''
       // 当前页导航项标注 aria-current="page"（读屏器可感知当前位置）
-      const current = item.link === route ? ' aria-current="page"' : ''
-      return `<a class="docs-nav-link" slot="trailing"${current} href="${escapeHtml(item.link)}">${escapeHtml(item.text)}</a>`
+      const current = link === route ? ' aria-current="page"' : ''
+      return `<a class="docs-nav-link" slot="trailing"${current}${externalAttrs} href="${escapeHtml(link)}">${escapeHtml(item.text)}</a>`
     })
     .join('\n    ')
 
@@ -464,10 +512,12 @@ export function renderLayout(input: LayoutInput): string {
   const searchCommandHtml = searchUi
     ? renderSearchCommand(
         searchReady,
+        input.searchDev === true,
         rel,
         {
           prompt: t.searchPrompt,
           noResults: t.searchNoResults,
+          preparing: t.searchPreparing,
           unavailable: t.searchUnavailable,
           loadFailed: t.searchLoadFailed,
         },

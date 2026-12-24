@@ -91,6 +91,38 @@ oas-anchor {
   background: var(--oas-color-bg-hover);
 }
 
+/* ── 顶栏导航分组下拉（oas-dropdown） ─────────────────── */
+
+/* 触发器复用 .docs-nav-link 视觉；原生 button 需补齐重置（a 没有的默认样式） */
+button.docs-nav-trigger {
+  appearance: none;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button.docs-nav-trigger:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 1px;
+}
+
+button.docs-nav-trigger[aria-current='page'] {
+  color: var(--oas-color-primary);
+}
+
+/* 分组下拉宿主占位：oas-dropdown 默认 inline，防基线空隙与升级前抖动 */
+.docs-nav-dropdown {
+  display: inline-block;
+}
+
+/* ≤768px 顶栏导航收纳进侧栏抽屉：分组下拉与单链接一并隐藏，保证顶栏不溢出 */
+@media (max-width: 768px) {
+  .docs-nav-dropdown {
+    display: none;
+  }
+}
+
 /* ── 版本徽标（顶栏 trailing 区，导航之后、搜索之前） ────── */
 
 /* 纯文本 pill（配置 version 才渲染；带 href 时为 a 链接，同一样式）：
@@ -204,7 +236,7 @@ oas-command.docs-search-command:not(:defined) {
   display: none;
 }
 
-/* 空态文案（slot="empty"）：初始提示 / 无结果 / dev 不可用 / 加载失败 */
+/* 空态文案（slot="empty"）：初始提示 / 无结果 / 准备中 / dev 不可用 / 加载失败 */
 .docs-search-empty {
   padding: 32px 20px;
   text-align: center;
@@ -212,6 +244,12 @@ oas-command.docs-search-command:not(:defined) {
   font-size: 13px;
   line-height: 1.6;
 }
+
+/* 搜索结果摘要的关键词高亮 <mark>（站点侧 DOM 写入，见 assets/search.ts）：
+   结果行位于 oas-command 的 portal 宿主 open shadow 内，外部无法用
+   `::part() 后代选择器`（lightningcss / 当前规范均不允许）选中其内部元素，
+   因此 <mark> 的颜色由脚本以内联样式写入、值全部引用主题 CSS 变量 token
+   （token 在 :root 定义，经 body → portal 宿主自然继承，明暗主题自动切换）。 */
 
 /* ── 三栏壳层 ─────────────────────────────────────────── */
 
@@ -487,7 +525,17 @@ html.dark .docs-code pre span {
   background: var(--oas-color-bg-hover);
 }
 
-/* 行号（meta `line-numbers`）：CSS counter，构建期零 JS */
+/* 行号（meta `line-numbers`）：CSS counter，构建期零 JS。
+   行号列横向滚动时保持固定可见：::before 用 position:sticky 钉在滚动视口起侧
+   （代码区恒 LTR → 起侧即左）；行号块同时去掉 pre 的横向内距，让「视口约束边
+   与内容边」重合——sticky 钉边不留缝隙，行号列（含两侧间隙带）的不透明背景
+   完整盖住从其下方滚过的内容。背景用代码区同款 Shiki 双主题背景变量（内联在
+   pre 上的自定义属性继承到 ::before），明暗主题各自适配。
+   占位总宽与普通块一致（16px + 2em + 1.25em）。 */
+.docs-code.line-numbers pre {
+  padding-inline: 0;
+}
+
 .docs-code.line-numbers code {
   counter-reset: docs-line;
 }
@@ -495,13 +543,22 @@ html.dark .docs-code pre span {
 .docs-code.line-numbers .line::before {
   counter-increment: docs-line;
   content: counter(docs-line);
+  position: sticky;
+  inset-inline-start: 0;
   display: inline-block;
   width: 2em;
-  margin-inline-end: 1.25em;
+  box-sizing: content-box;
+  padding-inline-start: 16px;
+  padding-inline-end: 1.25em;
   text-align: right;
   font-size: 0.9em;
   color: var(--oas-color-text-disabled);
+  background: var(--shiki-light-bg);
   user-select: none;
+}
+
+html.dark .docs-code.line-numbers .line::before {
+  background: var(--shiki-dark-bg);
 }
 
 .docs-code-plain {
@@ -688,6 +745,15 @@ oaspress-demo .demo-source oas-code + oas-code {
 .docs-content oas-collapsible {
   display: block;
   margin: 16px 0;
+}
+
+/* 嵌套提示容器（容器嵌套渲染出 alert 套 alert）：组件的半透明底色
+   （类型色 10% 叠加）再叠一层外层底色会把文字对比度压到 AA 之下
+   （--alert-text 只对页面背景校验过）。给内层 alert 的 box 换成
+   「类型色 10% + 页面背景色」的**不透明**等效底色——视觉与顶层 alert
+   完全一致、不与外层叠加，对比度回到顶层基线。颜色全部走主题 token。 */
+.docs-content oas-alert oas-alert::part(box) {
+  background: color-mix(in srgb, var(--alert-type) 10%, var(--oas-color-bg));
 }
 
 /* ── 顶栏菜单钮（移动抽屉开关） ───────────────────────── */

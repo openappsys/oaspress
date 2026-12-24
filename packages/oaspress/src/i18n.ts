@@ -4,13 +4,15 @@
  * 配置模型：`locales` 的 key 是 URL 前缀段——`root` 表示默认语言（无前缀，
  * 内容取 contentDir 顶层），其余 key（如 `en`）对应 `/<key>/...` 路由，
  * 内容取 contentDir 下同名目录。每个 locale 可覆盖 title / description /
- * nav / sidebar / footer，缺省回退顶层配置。
+ * nav / sidebar / footer / ui（界面文案），缺省回退顶层配置。
  *
  * 向后兼容：旧配置 `{ 'zh-CN': { label } }` 没有 `root` key，视为单语言站点
  * （字段仅保留、不参与路由），行为与 M0 完全一致，不会崩溃。
  */
 
-import type { DocsConfig, FooterConfig, NavItem, SidebarGroup } from './types.js'
+import type { DocsConfig, FooterConfig, NavItem, SidebarGroup, UiStrings } from './types.js'
+
+export type { UiStrings } from './types.js'
 
 /**
  * RTL 语言主子标签清单（BCP 47 primary subtag）：命中即页面 html dir=rtl。
@@ -47,6 +49,8 @@ export interface ResolvedLocale {
   sidebar?: SidebarGroup[]
   /** 覆盖页脚。 */
   footer?: string | FooterConfig
+  /** 界面文案覆写（内置词表为底，此处键逐个覆盖；缺失键回退内置值）。 */
+  ui?: Partial<UiStrings>
 }
 
 /** resolveLocales 的结果：root 在前、其余按配置声明顺序。 */
@@ -72,14 +76,20 @@ export function resolveLocales(config: DocsConfig): LocaleInfo {
   const raw = config.locales
   const hasRoot = raw !== undefined && raw !== null && 'root' in raw
   if (!hasRoot) {
-    // 单语言（含旧格式兼容）：locales 仅作元数据保留，不参与路由
+    // 单语言（含旧格式兼容）：locales 仅作元数据保留，不参与路由；
+    // ui 覆写沿用 label 的取法（首个 locale 条目，作用于整站唯一 locale）
     const lang = config.lang ?? 'zh-CN'
+    const firstOption = raw?.[Object.keys(raw ?? {})[0]]
     const root: ResolvedLocale = {
       key: 'root',
       prefix: '',
-      label: raw?.[Object.keys(raw ?? {})[0]]?.label ?? lang,
+      label: firstOption?.label ?? lang,
       lang,
       dir: config.dir ?? dirForLang(lang),
+      ui:
+        firstOption?.ui && typeof firstOption.ui === 'object' && !Array.isArray(firstOption.ui)
+          ? firstOption.ui
+          : undefined,
     }
     return {
       locales: [root],
@@ -116,6 +126,10 @@ export function resolveLocales(config: DocsConfig): LocaleInfo {
       nav: option.nav,
       sidebar: option.sidebar,
       footer: option.footer,
+      ui:
+        option.ui && typeof option.ui === 'object' && !Array.isArray(option.ui)
+          ? option.ui
+          : undefined,
     })
   }
   // root 排最前（语言切换顺序、llms 分组顺序），其余保持声明顺序
@@ -186,12 +200,20 @@ export function effectiveDescription(locale: ResolvedLocale, config: DocsConfig)
   return locale.description ?? config.description ?? ''
 }
 
-/** locale 生效的顶部导航（链接已加前缀、外链原样）。 */
+/** locale 生效的顶部导航（链接已加前缀、外链原样；分组项子链接同样加前缀）。 */
 export function effectiveNav(locale: ResolvedLocale, config: DocsConfig): NavItem[] {
-  return (locale.nav ?? config.nav ?? []).map((item) => ({
-    text: item.text,
-    link: localeLink(locale, item.link),
-  }))
+  return (locale.nav ?? config.nav ?? []).map((item) => {
+    if (item.items !== undefined && item.items !== null && item.items.length > 0) {
+      return {
+        text: item.text,
+        // 分组项：子链接同样按 locale 加前缀（外链原样）；缺 link 的子项丢弃（渲染无意义）
+        items: item.items
+          .filter((child) => typeof child.link === 'string' && child.link !== '')
+          .map((child) => ({ text: child.text, link: localeLink(locale, child.link ?? '') })),
+      }
+    }
+    return { text: item.text, link: localeLink(locale, item.link ?? '') }
+  })
 }
 
 /** locale 生效的侧栏（链接已加前缀；决定页面顺序、上下页与 llms 分组）。 */
@@ -217,54 +239,7 @@ export function effectiveFooter(
 
 /* ── 界面文案词表（按 locale.lang 提供，未知语言回落英文）────── */
 
-/** 壳层与产出物里框架自带的界面文案。 */
-export interface UiStrings {
-  /** 右栏目录标题（「本页目录」）。 */
-  tocHeading: string
-  /** 上一页 / 下一页标签。 */
-  pagerPrev: string
-  pagerNext: string
-  /** 顶栏主题三态控件：aria-label 与三个选项文案。 */
-  themeLabel: string
-  themeAuto: string
-  themeLight: string
-  themeDark: string
-  /** 版本徽标为链接时的 aria-label 后缀（完整 aria-label = `{版本号} · {此文案}`）。 */
-  versionRelease: string
-  /** 标题锚点链接的 aria-label（链接到本节）。 */
-  headingAnchorLabel: string  /** 回到顶部 tooltip。 */
-  backTop: string
-  /** 404 页标题 / 正文 / 返回首页。 */
-  notFoundTitle: string
-  notFoundText: string
-  backHome: string
-  /** 面包屑根节点与 aria-label。 */
-  home: string
-  breadcrumbLabel: string
-  /** 页脚链接 aria-label。 */
-  footerLinksLabel: string
-  /** 跳转到正文 skip link 可见文案。 */
-  skipToContent: string
-  /** 左侧栏 aside aria-label（站点导航）。 */
-  sidebarNavLabel: string
-  /** 上一页 / 下一页 nav aria-label。 */
-  pagerNavLabel: string
-  /** 代码块复制按钮（初始文案与 aria-label）。 */
-  copy: string
-  copyCodeLabel: string
-  /** 语言切换控件 aria-label。 */
-  langSwitchLabel: string
-  /** 顶栏搜索入口可见文案与 aria-label。 */
-  searchLabel: string
-  searchTooltip: string
-  /** 搜索弹层空态文案：初始提示 / 无结果（{query} 占位）/ dev 不可用 / 加载失败。 */
-  searchPrompt: string
-  searchNoResults: string
-  searchUnavailable: string
-  searchLoadFailed: string
-  /** llms 产出里「不在 sidebar 的页面」分组名。 */
-  otherGroup: string
-}
+/** 词表键定义（UiStrings）在 types.ts：公开类型，供 `LocaleOption.ui` 覆写；此处保留内置 zh / en 两套。 */
 
 const ZH_STRINGS: UiStrings = {
   tocHeading: '本页目录',
@@ -293,6 +268,7 @@ const ZH_STRINGS: UiStrings = {
   searchTooltip: '搜索文档（Ctrl K）',
   searchPrompt: '输入关键词，搜索站内文档',
   searchNoResults: '未找到与「{query}」相关的内容',
+  searchPreparing: '搜索索引准备中，请稍候…',
   searchUnavailable: '搜索仅在构建产物（oaspress build / preview）中可用',
   searchLoadFailed: '搜索加载失败，请稍后重试',
   otherGroup: '其他',
@@ -325,6 +301,7 @@ const EN_STRINGS: UiStrings = {
   searchTooltip: 'Search docs (Ctrl K)',
   searchPrompt: 'Type keywords to search the docs',
   searchNoResults: 'No results for "{query}"',
+  searchPreparing: 'Preparing the search index, please try again…',
   searchUnavailable: 'Search is only available in the built site (oaspress build / preview)',
   searchLoadFailed: 'Failed to load search, please try again later',
   otherGroup: 'Other',
@@ -347,4 +324,14 @@ export function uiStrings(lang: string): UiStrings {
     if (base in STRING_SETS) return STRING_SETS[base]!
   }
   return EN_STRINGS
+}
+
+/**
+ * locale 生效的界面文案：内置词表（按 locale.lang）为底 → locale.ui 逐键覆盖，
+ * 缺失键回退内置值。layout / markdown 管线 / 404 页（root locale）统一走这里，
+ * 保证 `ui` 覆写在全部壳层文案（含搜索弹层空态词表、代码块复制按钮）生效。
+ */
+export function effectiveUiStrings(locale: ResolvedLocale): UiStrings {
+  const base = uiStrings(locale.lang)
+  return locale.ui ? { ...base, ...locale.ui } : base
 }

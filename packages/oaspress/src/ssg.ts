@@ -9,7 +9,7 @@ import path from 'node:path'
 import { build } from 'vite'
 import { collectLanguages, createHighlighterFor, MarkdownPipeline, parseFrontmatter, renderCustomHtmlPage } from './markdown.js'
 import { buildPager, relPrefix, renderLayout, type PageAssets } from './layout.js'
-import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar } from './i18n.js'
+import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar, effectiveUiStrings } from './i18n.js'
 import { buildSearchIndex } from './search-index.js'
 import {
   buildLlmsFullTxt,
@@ -370,9 +370,9 @@ export async function buildSite(options: {
 
   // 404：挂在站点根（任意深度未知路由都能用根相对资源），
   // 不在 sidebar 中（无上下页、无面包屑），preview / 静态托管按 404 状态返回本页；
-  // 404 保持默认语言（root locale）文案
+  // 404 保持默认语言（root locale）文案（含 locale.ui 覆写）
   const rootLocale = locales[0]!
-  const t404 = uiStrings(rootLocale.lang)
+  const t404 = effectiveUiStrings(rootLocale)
   const rel = relPrefix('/')
   await writeFile(
     path.join(outDir, '404.html'),

@@ -62,6 +62,9 @@ const SCAN_PAGES = [
 /** 搜索弹层打开态扫描的宿主页面。 */
 const SEARCH_HOST_PAGE = '/components/demo'
 
+/** 导航分组下拉打开态扫描的宿主页面（顶栏含「示例」分组）。 */
+const NAV_DROPDOWN_HOST_PAGE = '/'
+
 /** 移动端（390×844）扫描页面：首页与组件演示（light + dark）。 */
 const MOBILE_PAGES = ['/', '/components/demo']
 
@@ -92,6 +95,32 @@ async function openSearchOverlay(page) {
     { timeout: 5000 },
   )
   await page.waitForTimeout(500)
+}
+
+/**
+ * 打开顶栏导航分组下拉（桌面端）：点击 oas-dropdown 触发器，等待宿主拿到
+ * open 属性且面板（portal 宿主 shadow 内菜单）完成渲染。
+ */
+async function openNavDropdown(page) {
+  await page.click('.docs-nav-dropdown button.docs-nav-trigger')
+  await page.waitForFunction(
+    () => document.querySelector('.docs-nav-dropdown')?.hasAttribute('open') === true,
+    { timeout: 5000 },
+  )
+  await page.waitForTimeout(500)
+}
+
+/**
+ * 关闭导航分组下拉：按 Esc（组件共享 Esc 层负责关闭并把焦点还给触发器），
+ * 供后续扫描复用同一页面。
+ */
+async function closeNavDropdown(page) {
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(
+    () => document.querySelector('.docs-nav-dropdown')?.hasAttribute('open') === false,
+    { timeout: 5000 },
+  )
+  await page.waitForTimeout(300)
 }
 
 /**
@@ -277,6 +306,21 @@ async function main() {
       await enterDarkMode(p)
       await openSearchOverlay(p)
     })
+
+    // 桌面端导航分组下拉打开态（light + dark）：axe 扫描展开后的菜单面板
+    try {
+      await scanOnce(NAV_DROPDOWN_HOST_PAGE, 'light+nav-dropdown-open', openNavDropdown)
+      await closeNavDropdown(page)
+      await scanOnce(NAV_DROPDOWN_HOST_PAGE, 'dark+nav-dropdown-open', async (p) => {
+        await enterDarkMode(p)
+        await openNavDropdown(p)
+      })
+      await closeNavDropdown(page)
+    } catch (error) {
+      overflowFailures.push(
+        `导航下拉打开/关闭失败：${error instanceof Error ? error.message.split('\n').slice(0, 2).join(' | ') : String(error)}`,
+      )
+    }
 
     // 移动端（390×844）：首页与组件演示 × light / dark，附带横向溢出门禁
     const mobileContext = await browser.newContext({ viewport: MOBILE_VIEWPORT })

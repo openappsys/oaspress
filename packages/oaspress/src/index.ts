@@ -12,6 +12,7 @@ export type {
   RenderedPage,
   SidebarGroup,
   SidebarLink,
+  UiStrings,
 } from './types.js'
 export { loadConfig, type LoadedConfig } from './config.js'
 export {
@@ -49,6 +50,7 @@ export {
   effectiveNav,
   effectiveSidebar,
   effectiveTitle,
+  effectiveUiStrings,
   localeForRoute,
   localeHomeRoute,
   localeLink,
@@ -57,7 +59,6 @@ export {
   uiStrings,
   type LocaleInfo,
   type ResolvedLocale,
-  type UiStrings,
 } from './i18n.js'
 export {
   MarkdownPipeline,

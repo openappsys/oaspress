@@ -1,9 +1,11 @@
 /** 站点配置与页面数据的公共类型。 */
 
-/** 顶部导航项。 */
+/** 顶部导航项。`link` 与 `items` 二选一：给 `items`（非空数组）时渲染为分组下拉，`link` 忽略；子项沿用 text/link（子项 link 必填，外链 http(s) 自动新窗口打开）。 */
 export interface NavItem {
   text: string
-  link: string
+  link?: string
+  /** 分组子项（一层）：非空数组时该项渲染为下拉分组。 */
+  items?: NavItem[]
 }
 
 /** 侧栏分组内的页面链接。 */
@@ -43,6 +45,69 @@ export interface LocaleOption {
   sidebar?: SidebarGroup[]
   /** 覆盖页脚。 */
   footer?: string | FooterConfig
+  /**
+   * 界面文案覆写：内置词表（按 locale.lang 提供 zh / en，未知语言回落英文）
+   * 为底，此处给出的键逐个覆盖；缺失键回退内置值。值支持 `{query}` 等占位符
+   * （见 UiStrings 字段说明）。404 页等壳层同样生效（用 root locale 的 ui）。
+   */
+  ui?: Partial<UiStrings>
+}
+
+/**
+ * 壳层与产出物里框架自带的界面文案词表（公开类型，供 `LocaleOption.ui` 覆写）。
+ * 内置 zh / en 两套按 locale.lang 提供；未知语言回落英文。
+ */
+export interface UiStrings {
+  /** 右栏目录标题。 */
+  tocHeading: string
+  /** 上一页 / 下一页标签。 */
+  pagerPrev: string
+  pagerNext: string
+  /** 顶栏主题三态控件：aria-label 与三个选项文案。 */
+  themeLabel: string
+  themeAuto: string
+  themeLight: string
+  themeDark: string
+  /** 版本徽标为链接时的 aria-label 后缀（完整 aria-label = `{版本号} · {此文案}`）。 */
+  versionRelease: string
+  /** 标题锚点链接的 aria-label（链接到本节）。 */
+  headingAnchorLabel: string
+  /** 回到顶部 tooltip。 */
+  backTop: string
+  /** 404 页标题 / 正文 / 返回首页。 */
+  notFoundTitle: string
+  notFoundText: string
+  backHome: string
+  /** 面包屑根节点与 aria-label。 */
+  home: string
+  breadcrumbLabel: string
+  /** 页脚链接 aria-label。 */
+  footerLinksLabel: string
+  /** 跳转到正文 skip link 可见文案。 */
+  skipToContent: string
+  /** 左侧栏 aside aria-label（站点导航）。 */
+  sidebarNavLabel: string
+  /** 上一页 / 下一页 nav aria-label。 */
+  pagerNavLabel: string
+  /** 代码块复制按钮（初始文案与 aria-label）。 */
+  copy: string
+  copyCodeLabel: string
+  /** 语言切换控件 aria-label。 */
+  langSwitchLabel: string
+  /** 顶栏搜索入口可见文案与 aria-label。 */
+  searchLabel: string
+  searchTooltip: string
+  /**
+   * 搜索弹层空态文案：初始提示 / 无结果（含 `{query}` 占位符，客户端替换为
+   * 当前搜索词）/ 索引准备中（dev 后台建索引时）/ 加载失败。
+   */
+  searchPrompt: string
+  searchNoResults: string
+  searchPreparing: string
+  searchUnavailable: string
+  searchLoadFailed: string
+  /** llms 产出里「不在 sidebar 的页面」分组名。 */
+  otherGroup: string
 }
 
 /** 页脚链接。 */
@@ -97,7 +162,8 @@ export interface DocsConfig {
   /**
    * 站内搜索（Pagefind 静态索引），默认开启：build 在写完全部页面后对 dist
    * 建索引（产出 `dist/pagefind/`，客户端运行时动态加载，不进客户端包）；
-   * `false` 跳过索引并隐藏顶栏搜索入口。dev 模式不建索引，搜索入口给出提示。
+   * dev 后台建轻量索引到临时目录并由 dev 中间件服务 `/pagefind/*`（内容变更
+   * 后防抖重建）；`false` 跳过索引并隐藏顶栏搜索入口。
    */
   search?: boolean
   /**

@@ -7,6 +7,9 @@
  * - 换页后按原顺序重跑新内容里的 <script>（页内 demo 绑定依赖）
  * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、sidebar active、
  *   title 与 head SEO 元信息（description / canonical / OG / twitter / JSON-LD）
+ * - dev 内容热更新：refreshCurrentPageAsync 对当前路由原地换内容（不滚动、
+ *   不移动焦点、不写 history，保留阅读位置），由 client.ts 的 HMR 事件触发；
+ *   路由已不存在 / fetch 失败回退整页刷新
  * - 多语言：同步 `<html lang>` 与 `<html dir>`、sidebar items（不同语言的侧栏文案 /
  *   链接）、顶栏（标题 / 导航链接 / 语言控件与主题开关）、页脚与回到顶部 tooltip；
  *   语言控件换页后回填当前语言
@@ -337,15 +340,16 @@ function syncShellState(pathname: string): void {
   }
 }
 
-/** 用解析出的新文档替换内容区 / 上下页 / TOC，并同步元信息、壳层、滚动与焦点 */
-function swapContent(doc: Document, url: URL): void {
+/**
+ * 用解析出的新文档替换内容区 / 上下页 / TOC，并同步元信息与壳层。
+ * 不处理滚动 / 焦点 / 历史记录——由调用方按场景决定（SPA 换页滚动聚焦并
+ * pushState；dev 内容热更新全部不动，保留阅读位置）。结构不符返回 null
+ * （调用方决定兜底：SPA 换页整页导航，热更新整页刷新）。
+ */
+function replaceDocument(doc: Document, url: URL): HTMLElement | null {
   const newMain = doc.querySelector<HTMLElement>('main.docs-content')
   const currentMain = document.querySelector('main.docs-content')
-  // 结构不符（异常页 / 非站点 HTML）→ 整页导航兜底
-  if (!newMain || !currentMain) {
-    location.href = url.href
-    return
-  }
+  if (!newMain || !currentMain) return null
 
   // `<html lang>` / `<html dir>` 先行同步：正文里重跑的脚本 / 站点侧文案按新语言取值，
   // 逻辑属性布局（CSS logical properties）随新文档方向翻转
@@ -383,9 +387,63 @@ function swapContent(doc: Document, url: URL): void {
 
   document.title = doc.title
   syncHeadMeta(doc)
+  return newMain
+}
 
+/** SPA 换页：替换内容并按导航语义处理滚动（hash 目标或回页首）与焦点（main）。 */
+function swapContent(doc: Document, url: URL): void {
+  const newMain = replaceDocument(doc, url)
+  // 结构不符（异常页 / 非站点 HTML）→ 整页导航兜底
+  if (newMain === null) {
+    location.href = url.href
+    return
+  }
   scrollToTarget(url)
   newMain.focus({ preventScroll: true })
+}
+
+/**
+ * dev 内容热更新：对当前路由重新 fetch（带 cache-bust 查询串绕过 HTTP 缓存与
+ * 预取 LRU）并原地替换内容区 / TOC / 上下页 / 壳层文案——不滚动、不移动焦点、
+ * 不写 history，保留用户阅读位置。当前路由已不存在（dev 返回的 404 布局带
+ * robots noindex）或 fetch / 解析失败 → 整页刷新兜底。
+ * 与 navigate 共用 navigationSeq 竞态守卫：热更新途中用户点击链接，导航胜出。
+ */
+async function refreshCurrentPage(): Promise<void> {
+  if (!booted) {
+    location.reload()
+    return
+  }
+  const current = new URL(location.href)
+  const seq = ++navigationSeq
+  currentFetch?.abort()
+  const abort = new AbortController()
+  currentFetch = abort
+  const bustUrl = new URL(current.href)
+  bustUrl.searchParams.set('oas-refresh', String(Date.now()))
+  const html = await fetchPageHtml(bustUrl, abort.signal)
+  if (seq !== navigationSeq) return // 已被更新的导航 / 热更新取代
+  if (html === null) {
+    location.reload()
+    return
+  }
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const stillExists =
+    doc.querySelector('main.docs-content') !== null &&
+    doc.querySelector('meta[name="robots" i][content~="noindex" i]') === null
+  if (!stillExists) {
+    location.reload()
+    return
+  }
+  if (replaceDocument(doc, current) === null) {
+    location.reload()
+    return
+  }
+  // 刷新预取缓存里的当前页，后续 SPA 往返不再拿旧内容
+  const key = cacheKey(current)
+  cache.delete(key)
+  cache.set(key, html)
+  trimCache()
 }
 
 /** 拉取整页 HTML；失败 / 非 200 返回 null（由调用方决定兜底路径） */
@@ -524,4 +582,12 @@ export function navigateTo(target: string): void {
     return
   }
   void navigate(url, { push: true })
+}
+
+/**
+ * dev 内容热更新入口（client.ts 的 HMR 事件监听调用）：
+ * 当前路由原地换内容，保留滚动位置与焦点；失败回退整页刷新。
+ */
+export function refreshCurrentPageAsync(): void {
+  void refreshCurrentPage()
 }

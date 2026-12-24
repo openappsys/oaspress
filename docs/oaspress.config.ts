@@ -21,7 +21,15 @@ export default {
   ogImage: '/og-image.png',
   nav: [
     { text: '首页', link: '/' },
-    { text: '组件演示', link: '/components/demo' },
+    {
+      // 分组导航（一层）：父项 text + 子项 items；子链接写相对路由即自动加语言前缀
+      text: '示例',
+      items: [
+        { text: '组件演示', link: '/components/demo' },
+        { text: '自定义页面', link: '/custom-page' },
+      ],
+    },
+    { text: 'GitHub', link: 'https://github.com/openappsys/oas-ui' },
   ],
   sidebar: [
     { text: '指南', items: [{ text: '介绍', link: '/' }] },
@@ -49,7 +57,12 @@ export default {
       description: 'Example site of the native, framework-agnostic docs site framework',
       nav: [
         { text: 'Home', link: '/' },
-        { text: 'Component demo', link: '/components/demo' },
+        {
+          // en 语言内只有组件演示页有翻译：分组只列真实存在的页面，避免死链
+          text: 'Examples',
+          items: [{ text: 'Component demo', link: '/components/demo' }],
+        },
+        { text: 'GitHub', link: 'https://github.com/openappsys/oas-ui' },
       ],
       sidebar: [
         { text: 'Guide', items: [{ text: 'Introduction', link: '/' }] },
@@ -70,6 +83,40 @@ export default {
       sidebar: [{ text: 'الدليل', items: [{ text: 'مقدمة', link: '/' }] }],
       footer: {
         text: 'موقع OASPress التوضيحي · بلا أطر عمل على العميل',
+      },
+      // 界面文案覆写（ui）：内置词表（按 lang 回落英文）为底，此处键逐个覆盖，
+      // 缺失键回退内置值。RTL 语言缺省回落英文壳层，覆写后壳层文案为阿拉伯语。
+      ui: {
+        tocHeading: 'محتويات الصفحة',
+        pagerPrev: 'السابق',
+        pagerNext: 'التالي',
+        pagerNavLabel: 'السابق / التالي',
+        themeLabel: 'نمط السمة',
+        themeAuto: 'حسب النظام',
+        themeLight: 'فاتح',
+        themeDark: 'داكن',
+        versionRelease: 'عرض الإصدارات',
+        headingAnchorLabel: 'الرابط إلى هذا القسم',
+        backTop: 'العودة إلى الأعلى',
+        notFoundTitle: 'الصفحة غير موجودة',
+        notFoundText: 'الصفحة غير موجودة أو تم نقلها.',
+        backHome: 'العودة إلى الرئيسية',
+        home: 'الرئيسية',
+        breadcrumbLabel: 'مسار التنقل',
+        footerLinksLabel: 'روابط التذييل',
+        skipToContent: 'الانتقال إلى المحتوى',
+        sidebarNavLabel: 'تنقّل الموقع',
+        copy: 'نسخ',
+        copyCodeLabel: 'نسخ الشيفرة',
+        langSwitchLabel: 'تبديل اللغة',
+        searchLabel: 'بحث',
+        searchTooltip: 'بحث في المستندات (Ctrl K)',
+        searchPrompt: 'اكتب كلمات للبحث في مستندات الموقع',
+        searchNoResults: 'لا توجد نتائج لـ «{query}»',
+        searchPreparing: 'جارٍ تحضير فهرس البحث، حاول بعد قليل…',
+        searchUnavailable: 'البحث متاح فقط في النسخة المبنية (oaspress build / preview)',
+        searchLoadFailed: 'تعذّر تحميل البحث، حاول مرة أخرى لاحقًا',
+        otherGroup: 'أخرى',
       },
     },
   },
