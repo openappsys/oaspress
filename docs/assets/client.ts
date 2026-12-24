@@ -372,10 +372,11 @@ ${scope} .foot {
   border-top: 1px solid var(--oas-color-border);
   background: transparent;
 }
-/* 折叠钮：幽灵按钮（内缩、圆角、居中），不再通栏 */
+/* 折叠钮：紧凑居中幽灵图标钮（36×32，与折叠态同档；键盘焦点环只包住
+   小钮，不再通栏得像输入框大框） */
 ${scope} [part='toggle'] {
-  margin: 6px 10px 8px;
-  width: calc(100% - 20px);
+  margin: 6px auto 8px;
+  width: 36px;
   height: 32px;
   border-top: 0;
   border-radius: 8px;
