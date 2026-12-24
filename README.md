@@ -146,13 +146,13 @@ export default {
 
 `sidebar` 为分组数组：`{ text, icon?, items: [{ text, link, icon? }] }`——链接写相对路由即自动加该语言前缀（root 不加），外链 http(s) 原样输出。
 
-- `sidebar[].icon`（可选）：内置图标名（`@oas-ui/icons` 注册表，客户端入口已
-  `import '@oas-ui/icons/register'`）。**建议给每个分组配上 icon**：侧栏折叠态
-  （64px rail）只显示带 icon / avatar 的项，有 children + icon 的分组折叠为一个
-  图标，悬停 / 点击弹出 flyout 展示子项；不配 icon 的分组折叠后将隐藏（组件默认
-  行为）。
-- `sidebar[].items[].icon`（可选）：子链接同样可配内置图标名；折叠态带 icon 的
-  子项直接以图标出现在 rail 上。
+- 壳层桌面侧栏使用组件 `hide-toggle`：关闭“整条侧栏折叠成图标轨”的宽度折叠钮，
+  避免图标轨看不出分组名（组件折叠态只保留 icon/avatar 且无 tooltip 字段、
+  flyout 不带父组标题）；分组展开/收起（点分组行收展子项、组名始终可见）与
+  移动端抽屉（顶栏汉堡打开）保持可用。
+- `sidebar[].icon` / `sidebar[].items[].icon`（可选）：内置图标名（`@oas-ui/icons`
+  注册表，客户端入口已 `import '@oas-ui/icons/register'`），作为展开态分组/子项
+  前的图标展示。
 
 ```ts
 sidebar: [

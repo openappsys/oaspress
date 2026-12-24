@@ -325,17 +325,6 @@ oas-command.docs-search-command:not(:defined) {
   height: calc(100vh - var(--docs-topbar-height) - 20px);
 }
 
-/* ── 侧栏折叠（桌面紧凑 rail） ─────────────────────────── */
-
-/* 网格左列随折叠态收缩（:has 跟随组件状态，SPA 换页不重置折叠），
-   正文随之左移，不再留下空栏位。仅桌面：≤768px 侧栏是覆盖式抽屉
-   （data-mobile），折叠宽度语义不适用。 */
-@media (min-width: 769px) {
-  .docs-shell:has(.docs-sidebar[collapsed]) {
-    grid-template-columns: var(--oas-sidebar-collapsed-width, 64px) minmax(0, 1fr) var(--docs-toc-width);
-  }
-}
-
 /* ── 目录（右栏） ─────────────────────────────────────── */
 
 .docs-toc {
@@ -846,11 +835,6 @@ oaspress-demo .demo-source oas-code + oas-code {
     grid-template-columns: var(--docs-sidebar-width) minmax(0, 1fr);
   }
 
-  /* 折叠态同步收缩左列（与桌面 :has 规则同构，769–1024 断点无右栏） */
-  .docs-shell:has(.docs-sidebar[collapsed]) {
-    grid-template-columns: var(--oas-sidebar-collapsed-width, 64px) minmax(0, 1fr);
-  }
-
   .docs-toc {
     display: none;
   }
@@ -898,8 +882,3 @@ oaspress-demo .demo-source oas-code + oas-code {
   }
 }
 
-/* 折叠态展开卡片内折叠钮键盘焦点环：替代 UA 默认黑框（仅 focus-visible） */
-oas-sidebar::part(toggle):focus-visible {
-  outline: 2px solid var(--oas-color-primary);
-  outline-offset: -2px;
-}
