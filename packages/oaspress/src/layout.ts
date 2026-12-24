@@ -1,6 +1,6 @@
 /**
  * HTML layout：站点壳层由 oas-ui 组件构成
- * （oas-app-bar / oas-sidebar / oas-anchor / oas-switch），
+ * （oas-app-bar / oas-sidebar / oas-anchor / oas-select），
  * sidebar / 目录数据以 JSON 属性传入，主题初始化脚本内联防闪烁。
  * main 带 tabindex="-1"：客户端路由换页后程序化聚焦，提示读屏器焦点位移。
  *
@@ -10,6 +10,11 @@
  * 多语言：按路由所属 locale 取生效的 title / nav / sidebar / footer（链接自动
  * 加前缀）与界面文案词表；多语言时顶栏渲染语言切换控件（oas-select，
  * data-routes 携带各语言路由清单供客户端做 SPA 换页存在性判定）。
+ *
+ * 主题三态：顶栏渲染主题模式控件（oas-select：跟随系统 / 浅色 / 深色），
+ * 持久化 localStorage `oaspress:theme`（值 auto | light | dark，历史 'dark' /
+ * 'light' 存储值自然兼容）；THEME_BOOT 内联脚本按「存储值 + 系统偏好」在首帧
+ * 前应用 dark 类防闪烁，auto 态的系统偏好变化由客户端监听响应。
  *
  * 站内搜索：顶栏渲染搜索入口（原生 button），body 末尾渲染 oas-command 搜索弹层
  * （单例，SPA 换页不替换）；正文区声明 data-pagefind-body、404 页声明
@@ -31,6 +36,7 @@ import {
   uiStrings,
   type LocaleInfo,
   type ResolvedLocale,
+  type UiStrings,
 } from './i18n.js'
 import type { DocsConfig, Heading, NavItem, PagerLink, RenderedPage, SidebarGroup } from './types.js'
 
@@ -85,11 +91,14 @@ export interface LayoutInput extends RenderedPage {
   searchReady?: boolean
   /** 整页不进搜索索引（404 页）：body 加 data-pagefind-ignore，且正文不加 data-pagefind-body。 */
   searchIgnore?: boolean
+  /** 整页不收录（404 页）：head 输出 `<meta name="robots" content="noindex">`。 */
+  noindex?: boolean
 }
 
-/** 主题初始化：早于首帧应用 dark 类，避免闪烁。 */
+/** 主题初始化：早于首帧应用 dark 类，避免闪烁。存储值 auto | light | dark（历史
+ * 'dark' / 'light' 存储值与三态值天然一致）；无存储视为 auto（跟随系统）。 */
 const THEME_BOOT =
-  "try{var k='oaspress:theme';var s=localStorage.getItem(k);if(s==='dark'||(!s&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark')}}catch(e){}"
+  "try{var k='oaspress:theme';var s=localStorage.getItem(k);var m=(s==='dark'||s==='light'||s==='auto')?s:'auto';if(m==='dark'||(m==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark')}}catch(e){}"
 
 /** 单引号属性里安全放 JSON：转义 & 与 '。 */
 function jsonAttr(value: unknown): string {
@@ -229,6 +238,49 @@ function renderLangSwitch(
 }
 
 /**
+ * 版本徽标（配置了 version 才渲染）：导航链接之后、搜索入口之前。
+ * 字符串配置 = 纯文本徽标；对象带 href 时渲染为链接（外链 http(s) 自动
+ * target="_blank" rel="noopener noreferrer"，站内路由走 SPA）。
+ * aria：纯文本徽标文本自明；链接补「版本号 · 查看版本发布」完整可读名称。
+ */
+function renderVersionBadge(
+  version: DocsConfig['version'],
+  releaseLabel: string,
+): string {
+  if (!version) return ''
+  const text = typeof version === 'string' ? version : version.text
+  const href = typeof version === 'string' ? undefined : version.href
+  if (!href) {
+    return `<span class="docs-version" slot="trailing">${escapeHtml(text)}</span>`
+  }
+  const external = /^https?:/i.test(href)
+  const attrs = external ? ' target="_blank" rel="noopener noreferrer"' : ''
+  const ariaLabel = `${text} · ${releaseLabel}`
+  return (
+    `<a class="docs-version" slot="trailing" href="${escapeHtml(href)}"${attrs}` +
+    ` aria-label="${escapeHtml(ariaLabel)}">${escapeHtml(text)}</a>`
+  )
+}
+
+/**
+ * 主题模式控件（三态 oas-select，跟随系统 / 浅色 / 深色）：持久化与 dark 类
+ * 应用由客户端承担；静态 HTML 只给选项词表与缺省值 auto，客户端启动与
+ * SPA 换页后按存储值回填当前模式（构建期不预知客户端主题偏好）。
+ */
+function renderThemeSelect(t: UiStrings): string {
+  const options = [
+    { label: t.themeAuto, value: 'auto' },
+    { label: t.themeLight, value: 'light' },
+    { label: t.themeDark, value: 'dark' },
+  ]
+  return (
+    `<oas-select id="docs-theme-select" slot="trailing" size="small" auto-width` +
+    ` options='${jsonAttr(options)}' value="auto"` +
+    ` aria-label="${escapeHtml(t.themeLabel)}"></oas-select>`
+  )
+}
+
+/**
  * hreflang alternate 链接（多语言且配置 siteUrl 时）：
  * 每个存在同内容翻译的语言一条 + x-default 指向默认语言版本。
  */
@@ -345,14 +397,25 @@ export function renderLayout(input: LayoutInput): string {
     .join('\n  ')
 
   // SEO head 片段：canonical / Open Graph / Twitter card / generator /
-  // hreflang alternates / JSON-LD / md 镜像 alternate（仅 markdown 源页面有）
+  // hreflang alternates / JSON-LD / md 镜像 alternate（仅 markdown 源页面有）；
+  // 面包屑随页计算（根路由为空 → JSON-LD 不含 BreadcrumbList）
   const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
+  const crumbs = buildBreadcrumb({
+    sidebar,
+    nav,
+    route,
+    pageTitle: input.title,
+    homeLabel: t.home,
+    homeHref: localeHomeRoute(locale),
+  })
   const seoHtml = renderSeoHead({
     config,
     route,
     pageTitle,
     description: input.description || effectiveDescription(locale, config),
     markdownHref: input.markdownHref,
+    noindex: input.noindex,
+    breadcrumbs: crumbs.length > 0 ? crumbs : undefined,
     alternates: siteUrl
       ? hreflangAlternates(locales, locale, route, input.localeRoutes, siteUrl)
       : [],
@@ -369,14 +432,7 @@ export function renderLayout(input: LayoutInput): string {
       : ''
 
   // 面包屑：随正文一起放在 .docs-content 顶部，SPA 换页随内容区一并替换
-  const crumbs = buildBreadcrumb({
-    sidebar,
-    nav,
-    route,
-    pageTitle: input.title,
-    homeLabel: t.home,
-    homeHref: localeHomeRoute(locale),
-  })
+  //（crumbs 已在 SEO 段计算，根路由为空 → 不渲染面包屑）
   const breadcrumbHtml =
     crumbs.length > 0
       ? `<oas-breadcrumb class="docs-breadcrumb" items='${jsonAttr(crumbs)}' aria-label="${escapeHtml(t.breadcrumbLabel)}"></oas-breadcrumb>\n`
@@ -396,6 +452,9 @@ export function renderLayout(input: LayoutInput): string {
     input.localeRoutes,
     t.langSwitchLabel,
   )
+
+  // 版本徽标（配置了 version 才渲染）：导航之后、搜索入口之前
+  const versionBadgeHtml = renderVersionBadge(config.version, t.versionRelease)
 
   // 搜索：入口/弹层可见性（config.search === false 且未显式覆盖时不渲染）；
   // searchReady 仅 build 传 true（索引已落盘），dev 弹层给出降级提示
@@ -438,11 +497,12 @@ ${seoHtml}
 </head>
 <body${pagefindIgnoreAttr}>
   ${skipLinkHtml}
-  <oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed" menu-button menu-controls="docs-sidebar">
+  <oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed" menu-button>
     ${navHtml}
+    ${versionBadgeHtml}
     ${searchTriggerHtml}
     ${langSwitchHtml}
-    <oas-switch id="docs-theme-switch" size="small" slot="trailing">${escapeHtml(t.darkMode)}</oas-switch>
+    ${renderThemeSelect(t)}
   </oas-app-bar>
   <div class="docs-shell">
     <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">

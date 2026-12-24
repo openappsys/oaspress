@@ -14,7 +14,6 @@ import '@oas-ui/ui/navigation/breadcrumb'
 import '@oas-ui/ui/navigation/back-top'
 import '@oas-ui/ui/navigation/command'
 import '@oas-ui/ui/layout/sidebar'
-import '@oas-ui/ui/form/switch'
 import '@oas-ui/ui/form/select'
 import '@oas-ui/ui/data/code'
 import '@oas-ui/ui/data/collapsible'
@@ -26,19 +25,49 @@ import { bootSearch } from './search.js'
 
 defineDocsDemoElement()
 
-const THEME_KEY = 'oaspress:theme'
+/* ── 主题三态（跟随系统 auto / 浅色 light / 深色 dark）────────────
+ *
+ * - 持久化 localStorage `oaspress:theme`（值 auto | light | dark；历史
+ *   'dark' / 'light' 存储值与三态值一致，自然兼容）；无存储或非法值视为 auto。
+ * - dark 类应用：dark 恒加、light 恒去、auto 按系统偏好
+ *   matchMedia('(prefers-color-scheme: dark)')；首帧由 layout 内联 THEME_BOOT
+ *   防闪烁，客户端启动后接管。
+ * - 仅 auto 态响应系统偏好变化（监听常驻，回调按当前存储值判定）。
+ */
 
-function isDark(): boolean {
-  return document.documentElement.classList.contains('dark')
+type ThemeMode = 'auto' | 'light' | 'dark'
+
+const THEME_KEY = 'oaspress:theme'
+const THEME_MODES: readonly ThemeMode[] = ['auto', 'light', 'dark']
+
+function themeMode(): ThemeMode {
+  try {
+    const raw = localStorage.getItem(THEME_KEY)
+    return THEME_MODES.includes(raw as ThemeMode) ? (raw as ThemeMode) : 'auto'
+  } catch {
+    // 存储不可用时回退 auto（仅本次会话跟随系统）
+    return 'auto'
+  }
 }
 
-function applyTheme(dark: boolean): void {
-  document.documentElement.classList.toggle('dark', dark)
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)')
+
+function applyDarkClass(mode: ThemeMode): void {
+  document.documentElement.classList.toggle('dark', mode === 'dark' || (mode === 'auto' && darkQuery.matches))
+}
+
+function applyThemeMode(mode: ThemeMode): void {
+  applyDarkClass(mode)
   try {
-    localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light')
+    localStorage.setItem(THEME_KEY, mode)
   } catch {
     // 存储不可用时静默降级（仅本次会话生效）
   }
+}
+
+/** 顶栏主题控件回填当前模式（客户端启动与 SPA 换页后调用；构建期 HTML 只给缺省值）。 */
+function syncThemeControl(): void {
+  document.getElementById('docs-theme-select')?.setAttribute('value', themeMode())
 }
 
 /** 当前 html lang → 界面文案（与框架 layout 词表口径一致；未知语言回落英文）。 */
@@ -93,7 +122,7 @@ function switchLocale(targetKey: string): void {
 }
 
 /**
- * 顶栏控件（主题开关 / 语言切换）走 document 级事件委托：
+ * 顶栏控件（主题三态 / 语言切换）走 document 级事件委托：
  * 跨语言 SPA 换页会整体替换顶栏子节点，直接绑定会随旧元素一起失效。
  * oas-change 为 composed 事件，按 target id 分发。
  */
@@ -101,17 +130,22 @@ function bootShellControls(): void {
   document.addEventListener('oas-change', (event) => {
     const target = event.target
     if (!(target instanceof Element)) return
-    if (target.id === 'docs-theme-switch') {
-      const detail = (event as CustomEvent<{ checked?: boolean }>).detail
-      applyTheme(detail?.checked ?? !isDark())
+    if (target.id === 'docs-theme-select') {
+      const detail = (event as CustomEvent<{ value?: unknown }>).detail
+      const mode = detail?.value
+      if (mode === 'auto' || mode === 'light' || mode === 'dark') applyThemeMode(mode)
     } else if (target.id === 'docs-lang-switch') {
       const detail = (event as CustomEvent<{ value?: unknown }>).detail
       const key = typeof detail?.value === 'string' ? detail.value : ''
       if (key !== '') switchLocale(key)
     }
   })
-  // 初始主题状态回填（静态 HTML 不预知客户端主题偏好）
-  document.getElementById('docs-theme-switch')?.toggleAttribute('checked', isDark())
+  // 初始主题模式回填（静态 HTML 不预知客户端主题偏好）
+  syncThemeControl()
+  // auto 态跟随系统偏好变化（dark / light 固定态不响应）；监听常驻，回调按当前存储值判定
+  darkQuery.addEventListener('change', () => {
+    if (themeMode() === 'auto') applyDarkClass('auto')
+  })
 }
 
 function bootSidebarNav(): void {

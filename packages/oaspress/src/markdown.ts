@@ -365,7 +365,7 @@ export class MarkdownPipeline {
     this.md.renderer.rules.fence = (tokens: Token[], idx: number) => this.renderFence(tokens[idx])
   }
 
-  /** 标题加 id 锚点并收集 h2/h3 目录。 */
+  /** 标题加 id 锚点、h2/h3 追加可点击锚点链接并收集目录。 */
   private collectHeadings(state: StateCore): void {
     const allocator = new SlugAllocator()
     const headings: Heading[] = []
@@ -373,12 +373,26 @@ export class MarkdownPipeline {
       const token = state.tokens[i]
       if (token.type !== 'heading_open' || !token.tag) continue
       const level = Number(token.tag.slice(1))
-      const text = inlinePlainText(state.tokens[i + 1]?.children)
+      const inline = state.tokens[i + 1]
+      const text = inlinePlainText(inline?.children)
       if (!text) continue
       if (level === 1 && this.firstH1 === null) this.firstH1 = text
       const slug = allocator.allocate(text)
       token.attrSet('id', slug)
-      if (level === 2 || level === 3) headings.push({ level, text, slug })
+      if (level === 2 || level === 3) {
+        headings.push({ level, text, slug })
+        // 标题锚点链接：追加到标题 inline children 末尾（渲染器原样输出）。
+        // aria 文案走当前页 locale 词表；data-pagefind-ignore 防止「#」污染
+        // 搜索摘要；纯 hash 链接由浏览器原生定位，客户端路由不拦截。
+        if (inline?.children) {
+          const anchor = new state.Token('html_inline', '', 0)
+          anchor.content =
+            `<a class="docs-heading-anchor" href="#${slug}"` +
+            ` aria-label="${escapeHtml(this.strings.headingAnchorLabel)}" data-pagefind-ignore>` +
+            `<span aria-hidden="true">#</span></a>`
+          inline.children.push(anchor)
+        }
+      }
     }
     this.headings = headings
   }

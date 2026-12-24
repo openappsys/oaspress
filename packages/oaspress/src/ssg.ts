@@ -390,6 +390,9 @@ export async function buildSite(options: {
       pager: { prev: null, next: null },
       localeRoutes,
       searchIgnore: true,
+      // 404 整页不收录：head 输出 robots noindex（正常页无此 meta，SPA 同步 head
+      // 时新页缺失即移除，不会残留）
+      noindex: true,
       // 404 不进索引（searchIgnore），但搜索入口与弹层与常规页一致（索引随站点产出）
       searchReady: config.search !== false,
       bodyOverride: [

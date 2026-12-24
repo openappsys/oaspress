@@ -41,26 +41,55 @@ export function toJsonLdText(value: unknown): string {
     .replace(/\u2029/g, '\\u2029')
 }
 
-/** 页面 JSON-LD：schema.org WebPage，isPartOf WebSite（siteUrl 缺省时省略 url 字段）。 */
+/** 页面 JSON-LD：schema.org @graph（WebSite + WebPage；有面包屑时追加 BreadcrumbList，
+ * WebPage 用 @id 引用 website / breadcrumb）。siteUrl 缺省时省略 url 字段。
+ * item 链接有 siteUrl 时转绝对 URL，缺省输出站点相对路由。 */
 export function buildPageJsonLd(input: {
   config: DocsConfig
   route: string
   pageTitle: string
   description: string
+  /** layout 计算的面包屑（首页 / 分组 / 页面；当前页无 href）。根路由不传（无面包屑层级）。 */
+  breadcrumbs?: Array<{ label: string; href?: string }>
 }): string {
   const siteUrl = input.config.siteUrl ? normalizeSiteUrl(input.config.siteUrl) : undefined
+  const website: Record<string, unknown> = {
+    '@id': siteUrl ? `${siteUrl}/#website` : '#website',
+    '@type': 'WebSite',
+    name: input.config.title,
+  }
+  if (siteUrl) website.url = siteUrl
   const page: Record<string, unknown> = {
-    '@context': 'https://schema.org',
+    '@id': siteUrl ? `${siteUrl}/#webpage` : '#webpage',
     '@type': 'WebPage',
     name: input.pageTitle,
+    isPartOf: { '@id': website['@id'] },
   }
   if (input.description) page.description = input.description
   if (siteUrl) page.url = absolutePageUrl(siteUrl, input.route)
-  const website: Record<string, unknown> = { '@type': 'WebSite', name: input.config.title }
-  if (siteUrl) website.url = siteUrl
-  page.isPartOf = website
   if (input.config.author) page.author = { '@type': 'Person', name: input.config.author }
-  return toJsonLdText(page)
+  const graph: Array<Record<string, unknown>> = [website, page]
+  const crumbs = input.breadcrumbs ?? []
+  if (crumbs.length > 0) {
+    const breadcrumbId = siteUrl ? `${siteUrl}/#breadcrumb` : '#breadcrumb'
+    page.breadcrumb = { '@id': breadcrumbId }
+    graph.push({
+      '@id': breadcrumbId,
+      '@type': 'BreadcrumbList',
+      itemListElement: crumbs.map((crumb, index) => {
+        const item: Record<string, unknown> = {
+          '@type': 'ListItem',
+          position: index + 1,
+          name: crumb.label,
+        }
+        if (crumb.href) {
+          item.item = siteUrl ? absolutePageUrl(siteUrl, crumb.href) : crumb.href
+        }
+        return item
+      }),
+    })
+  }
+  return toJsonLdText({ '@context': 'https://schema.org', '@graph': graph })
 }
 
 export interface SeoHeadInput {
@@ -80,6 +109,10 @@ export interface SeoHeadInput {
    * 不传即不输出 md 镜像 alternate（避免 head 指向构建不产出的 404 文件）。
    */
   markdownHref?: string
+  /** 整页不收录（404 页）：输出 `<meta name="robots" content="noindex">`。 */
+  noindex?: boolean
+  /** 面包屑（layout 由 sidebar/nav 算好）：有值时 JSON-LD 追加 BreadcrumbList。 */
+  breadcrumbs?: Array<{ label: string; href?: string }>
 }
 
 /**
@@ -108,6 +141,9 @@ export function renderSeoHead(input: SeoHeadInput): string {
   const lines: string[] = []
 
   lines.push('  <meta name="generator" content="oaspress">')
+  if (input.noindex) {
+    lines.push('  <meta name="robots" content="noindex">')
+  }
   if (siteUrl) {
     lines.push(
       `  <link rel="canonical" href="${escapeXml(absolutePageUrl(siteUrl, route))}">`,
@@ -132,8 +168,20 @@ export function renderSeoHead(input: SeoHeadInput): string {
     lines.push(`  <meta property="og:url" content="${escapeXml(absolutePageUrl(siteUrl, route))}">`)
   }
 
+  // 分享图：站内相对路径有 siteUrl 时转绝对 URL，外链原样；有图时 twitter card 升级为大图
+  const ogImage = config.ogImage
+  const ogImageExternal = ogImage !== undefined && (/^(https?:)?\/\//i.test(ogImage) || /^[a-z][a-z0-9+.-]*:/i.test(ogImage))
+  if (ogImage) {
+    const ogImageUrl =
+      siteUrl && !ogImageExternal
+        ? `${siteUrl}${ogImage.startsWith('/') ? ogImage : `/${ogImage}`}`
+        : ogImage
+    lines.push(`  <meta property="og:image" content="${escapeXml(ogImageUrl)}">`)
+    lines.push(`  <meta name="twitter:image" content="${escapeXml(ogImageUrl)}">`)
+  }
+
   // Twitter card
-  lines.push('  <meta name="twitter:card" content="summary">')
+  lines.push(`  <meta name="twitter:card" content="${ogImage ? 'summary_large_image' : 'summary'}">`)
   lines.push(`  <meta name="twitter:title" content="${escapeXml(pageTitle)}">`)
   if (description) {
     lines.push(`  <meta name="twitter:description" content="${escapeXml(description)}">`)
@@ -154,6 +202,7 @@ export function renderSeoHead(input: SeoHeadInput): string {
       route,
       pageTitle,
       description,
+      breadcrumbs: input.breadcrumbs,
     })}</script>`,
   )
   return lines.join('\n')

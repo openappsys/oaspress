@@ -91,8 +91,42 @@ oas-anchor {
   background: var(--oas-color-bg-hover);
 }
 
-/* ── 顶栏搜索入口 ─────────────────────────────────────── */
+/* ── 版本徽标（顶栏 trailing 区，导航之后、搜索之前） ────── */
 
+/* 纯文本 pill（配置 version 才渲染；带 href 时为 a 链接，同一样式）：
+   颜色一律走主题 token（含暗色变体）；≤768px 隐藏防顶栏拥挤 */
+.docs-version {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid var(--oas-color-border);
+  border-radius: 999px;
+  background: var(--oas-color-bg-elevated);
+  color: var(--oas-color-text-secondary);
+  font-size: 12px;
+  font-family: var(--docs-font-mono);
+  line-height: 1.5;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+a.docs-version:hover {
+  color: var(--oas-color-primary);
+  border-color: var(--oas-color-primary);
+}
+
+a.docs-version:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 1px;
+}
+
+@media (max-width: 768px) {
+  .docs-version {
+    display: none;
+  }
+}
+
+/* ── 顶栏搜索入口 ─────────────────────────────────────── */
 /* 原生 button（交互由客户端事件委托承担）：颜色一律走主题 token，含暗色变体 */
 .docs-search-trigger {
   appearance: none;
@@ -478,6 +512,36 @@ html.dark .docs-code-plain {
   background-color: var(--oas-color-bg-elevated);
 }
 
+/* ── 标题锚点链接（h2/h3 内，hover / focus-within 浮现） ── */
+
+/* 默认透明（不占位不位移：absolute 定位挂在标题尾部行内）；
+   heading hover / 锚点聚焦浮现。颜色走主题 token 含暗色变体 */
+.docs-content h2 .docs-heading-anchor,
+.docs-content h3 .docs-heading-anchor {
+  opacity: 0;
+  margin-inline-start: 6px;
+  color: var(--oas-color-text-secondary);
+  text-decoration: none;
+}
+
+.docs-content h2:hover .docs-heading-anchor,
+.docs-content h3:hover .docs-heading-anchor,
+.docs-content h2:focus-within .docs-heading-anchor,
+.docs-content h3:focus-within .docs-heading-anchor {
+  opacity: 1;
+}
+
+.docs-content h2:hover .docs-heading-anchor:hover,
+.docs-content h3:hover .docs-heading-anchor:hover {
+  color: var(--oas-color-primary);
+}
+
+.docs-content .docs-heading-anchor:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 /* ── 上下页 ───────────────────────────────────────────── */
 
 .docs-pager {
@@ -597,8 +661,10 @@ oaspress-demo .demo-title {
   color: var(--oas-color-text-secondary);
 }
 
-/* 预览区 = 原有子节点（header / source 之外） */
-oaspress-demo > :not(.demo-header):not(.demo-source) {
+/* 预览区 = 原有子节点（header / source / 内联脚本之外）：
+   script 排除在外（保持 UA display:none）——带内联脚本的示例若把 script
+   设为 block 会让脚本源码以正文文本漏出 */
+oaspress-demo > :not(.demo-header):not(.demo-source):not(script) {
   display: block;
   padding: 20px 16px;
 }
@@ -609,6 +675,11 @@ oaspress-demo .demo-source {
 
 oaspress-demo .demo-source oas-code {
   display: block;
+}
+
+/* 脚本源码块（HTML 块之后）：块间距（组件默认外距为 0，靠站点侧补） */
+oaspress-demo .demo-source oas-code + oas-code {
+  margin-top: 12px;
 }
 
 /* ── 提示容器与折叠的间距 ─────────────────────────────── */
@@ -624,6 +695,15 @@ oaspress-demo .demo-source oas-code {
 /* 组件只要有 menu-button 属性就渲染汉堡钮，断点显隐由站点侧控制：
    桌面三栏布局侧栏常驻 → 隐藏；≤768px 侧栏转抽屉 → 显示（见下方响应式段） */
 .docs-topbar::part(menu-button) {
+  display: none;
+}
+
+/* ── 移动抽屉（≤768px） ───────────────────────────────── */
+
+/* oas-sidebar 组件自带移动触发钮（fixed 悬浮 16px/16px，portal 到 body）会盖住
+   顶栏汉堡钮——本站抽屉入口统一为顶栏汉堡钮（menu-button → client 切
+   drawer-open），隐藏组件内置触发钮（portal 宿主 shadow 内 part=trigger） */
+[data-oas-sidebar-trigger-portal]::part(trigger) {
   display: none;
 }
 
@@ -662,5 +742,14 @@ oaspress-demo .demo-source oas-code {
     height: auto;
     border: 0;
     padding: 0;
+  }
+
+  /* 移动抽屉关闭态下禁止 Tab 焦点跑到屏幕外不可见元素：panel 的 visibility:hidden
+     会被 shadow 内 .submenu:not([hidden]) 的 visibility:visible 覆盖，使展开分组
+     的子菜单按钮重新可见且可聚焦。站点侧把可聚焦 part 一并 visibility:hidden
+     （可见元素才进 Tab 序）；drawer-open 时本规则不生效，条目正常可聚焦/点击 */
+  oas-sidebar:not([drawer-open])::part(item),
+  oas-sidebar:not([drawer-open])::part(close) {
+    visibility: hidden;
   }
 }

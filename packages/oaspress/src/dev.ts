@@ -190,6 +190,8 @@ export async function startDevServer(options: {
       assets,
       pager: { prev: null, next: null },
       localeRoutes: await currentLocaleRoutes(),
+      // 与 build 的 404 同构：robots noindex
+      noindex: true,
       bodyOverride: [
         `<h1>404</h1>`,
         `<p class="docs-404-text">${t.notFoundText}</p>`,

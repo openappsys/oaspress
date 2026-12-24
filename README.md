@@ -9,8 +9,9 @@
 - **CLI**：`oaspress dev | build | preview`（默认端口 4180 / 4181，`--config` / `--port` 可调）；
 - **配置**：`title` / `description` / `lang` / `nav` / `sidebar`（侧栏分组、当前页高亮、
   上一页 / 下一页按 sidebar 顺序推导）/ `footer`（页脚文案与链接）/ `locales`
-  （多语言路由，见下方「多语言」）；
-- **markdown 管线**：标题自动加 id 锚点并收集 h2/h3 目录；段落 / 列表 / 表格 / 行内代码 /
+  （多语言路由，见下方「多语言」）/ `version`（顶栏版本徽标）/ `ogImage`（社交分享图）；
+- **markdown 管线**：标题自动加 id 锚点并收集 h2/h3 目录；h2/h3 悬停浮现
+  「链接到本节」锚点链接（点击直达本节，键盘聚焦可见）；段落 / 列表 / 表格 / 行内代码 /
   引用；`::: tip / info / success / warning / danger / details 标题` 容器（渲染为
   oas-alert / oas-collapsible）；代码围栏构建期 Shiki 高亮（浅色 / 暗色双主题静态 HTML，
   前端不加载 markdown-it / shiki）；
@@ -31,8 +32,10 @@
   Esc 关闭），索引运行时动态加载、不进客户端包；多语言站点按每页 `html lang` 分语言检索
   （详见下方「站内搜索」）；
 - **SEO 与发现性**：每页 head 补全 canonical / Open Graph / Twitter card /
-  `generator` / JSON-LD（WebPage + WebSite）；多语言时补 hreflang alternate
-  （含 `x-default` 指向默认语言）；SPA 换页同步 head SEO 元信息；
+  `generator` / JSON-LD（WebPage + WebSite，有面包屑时追加 BreadcrumbList）；配置
+  `ogImage` 时输出 `og:image` / `twitter:image`（twitter card 升级 `summary_large_image`）；
+  多语言时补 hreflang alternate（含 `x-default` 指向默认语言）；404 页输出
+  `robots noindex` 且不进 sitemap；SPA 换页同步 head SEO 元信息；
   build 产出 `sitemap.xml`（需 `siteUrl`，含全部语言页面）、`robots.txt` 与 llms 产出
   （`llms.txt` / `llms-full.txt` / 每页 markdown 镜像，详见下方「SEO 与发现性」）；
 - **404 页**：build 产出 `dist/404.html`（同壳层）；preview 对未知页面路由返回
@@ -42,10 +45,13 @@
   SPA 换页后脚本重新执行），与 markdown 页一视同仁：参与侧栏 active、上下页推导、
   面包屑与 SPA 路由（sidebar 按 link 配置）；支持引用**页面级模块脚本**（见下文专节）； 
 - **`<oaspress-demo>`**：示例容器。构建期把示例块源码捕获并注入 `data-source`（base64，
-  不依赖运行时序列化），运行期提供标题栏 + 查看源码（`oas-code`，自带复制）；
+  不依赖运行时序列化），示例块内的**内联脚本**同时抽取为脚本源码（`data-script-source`
+  + 语言标记）；运行期提供标题栏 + 查看源码（`oas-code`，自带复制；有脚本时同时展示
+  HTML 与脚本两个代码块），脚本保留在预览区照常执行；
 - **壳层**：`oas-app-bar` 顶栏、`oas-sidebar` 侧栏、`oas-anchor` 页内目录、
   `oas-breadcrumb` 面包屑、`oas-back-top` 回到顶部、
-  `oas-switch` 深色模式开关（`html.dark`，遵循 oas-ui 主题约定，localStorage 持久化）、
+  主题三态切换控件（`oas-select`：跟随系统 / 浅色 / 深色，见下方「主题」）、
+  版本徽标（`version` 配置，导航后搜索前，≤768px 自动隐藏）、
   `oas-select` 语言切换（多语言时出现在顶栏 trailing 区，单语言自动隐藏）、
   搜索入口（顶栏 trailing 区，打开 `oas-command` 搜索弹层，见「站内搜索」）；
 - **dev**：Vite dev server 中间件实时渲染 markdown 路由，md 变更整页刷新；
@@ -101,6 +107,10 @@ export default {
     text: '页脚文案',
     links: [{ text: '组件演示', link: '/components/demo' }],
   },
+  // 顶栏版本徽标（外链自动 target=_blank rel=noopener）
+  version: { text: 'v0.1.0', href: 'https://example.com/releases' },
+  // 社交分享图（public/ 下；有 siteUrl 时转绝对 URL，twitter card 升级大图）
+  ogImage: '/og-image.png',
 } satisfies DocsConfig
 ```
 
@@ -123,7 +133,24 @@ export default {
 | `author` | `string` | 作者（可选，写入页面 JSON-LD 的 `author` 字段）。 |
 | `search` | `boolean` | 站内搜索（Pagefind 静态索引）开关，默认开启；`false` 时 build 跳过索引且不渲染顶栏搜索入口。详见「站内搜索」。 |
 | `favicon` | `string` | 站点图标：写入每页 head 的 `<link rel="icon" href="...">`（值原样转义），如 `'/favicon.svg'`。图标文件放 `public/` 下，见「静态资源目录 public/」。 |
+| `version` | `string \| { text, href? }` | 版本标识：顶栏导航链接之后、搜索入口之前渲染版本徽标（纯文本 pill；带 `href` 时为链接，外链 http(s) 自动 `target="_blank" rel="noopener noreferrer"`，站内路由走 SPA）。≤768px 自动隐藏防顶栏拥挤。 |
+| `ogImage` | `string` | 社交分享图：写入每页 head 的 `og:image` 与 `twitter:image`；站内相对路径（如 `'/og-image.png'`）在有 `siteUrl` 时转绝对 URL，外链原样输出。有值时 `twitter:card` 升级为 `summary_large_image`，缺省 `summary`。图片文件放 `public/` 下。 |
 | `allowBarrelImport` | `boolean` | 允许客户端入口与页面级模块脚本全量导入 `'@oas-ui/ui'`（跳过构建门禁），默认 `false`。仅适合需要整库注册全量组件的站点（如组件库自己的文档站）；代价是客户端包包含全部组件、体积显著增大。详见「页面级模块脚本」。 |
+
+## 主题（跟随系统 / 浅色 / 深色）
+
+顶栏渲染主题三态控件（`oas-select`，紧凑 small 档，选项按界面语言出「跟随系统 / 浅色 / 深色」或「Auto / Light / Dark」），模式持久化在 localStorage `oaspress:theme`：
+
+- **`auto`（缺省）**：跟随系统偏好 `prefers-color-scheme`，系统切换深浅色时实时响应；
+- **`light` / `dark`**：固定浅色 / 深色。
+
+主题以根元素 `dark` 类表达（遵循 oas-ui 主题约定，组件与站点 token 均带暗色变体）；
+首帧由 layout 内联防闪烁脚本按「存储值 + 系统偏好」提前应用，无闪白。
+历史存储值 `'dark'` / `'light'` 与三态值一致，升级无需迁移。
+构建期页面 HTML 不预知客户端偏好，控件当前值由客户端启动与 SPA 换页后回填。
+颜色覆写：站点样式引用 `@oas-ui/theme` 的 CSS 变量 token（含 `html.dark` 暗色变体），
+不要写死色值。
+
 
 ## 多语言
 
@@ -156,11 +183,12 @@ locales: {
 **语言切换**：顶栏 trailing 区出现语言切换控件（`oas-select`，单语言自动隐藏）。
 切换时：当前路由在目标语言存在对应翻译页 → 前缀互换走 SPA 换页（不整页刷新）；
 不存在 → 跳目标语言首页。换页后同步 `<html lang>`、侧栏 items 与高亮、顶栏
-（标题 / 导航链接 / 语言控件当前值 / 主题开关）、页脚与回到顶部 tooltip。
+（标题 / 导航链接 / 语言控件当前值 / 主题控件当前值与选项文案 / 版本徽标）、
+页脚与回到顶部 tooltip。
 
-**界面文案**：框架内置词表（`本页目录 / 上一页 / 下一页 / 深色模式 / 回到顶部 /
-页面不存在 / 返回首页 / 首页 / 复制 / 搜索 / 搜索文档 / 搜索弹层空态与降级提示` 等）
-按 locale 的 `lang` 提供 zh / en 两套；
+**界面文案**：框架内置词表（`本页目录 / 上一页 / 下一页 / 主题模式（跟随系统 / 浅色 /
+深色）/ 回到顶部 / 页面不存在 / 返回首页 / 首页 / 复制 / 搜索 / 搜索文档 / 搜索弹层空态
+与降级提示 / 链接到本节 / 查看版本发布` 等）按 locale 的 `lang` 提供 zh / en 两套；
 未知语言一律回落**英文**。语言前缀 locale 未显式给 `lang` 时默认取 key
 （`en` → `en`），root 回退顶层 `lang`。
 
@@ -215,16 +243,22 @@ hreflang 值 `ar`）。
 
 - `<link rel="canonical" href="{siteUrl}{route}">`（配置了 `siteUrl` 时）；
 - Open Graph：`og:type=website`、`og:site_name`、`og:title`、`og:description`、`og:url`（需 `siteUrl`）；
-- Twitter card：`twitter:card=summary`、`twitter:title`、`twitter:description`；
+  配置 `ogImage` 时输出 `og:image`（站内相对路径有 `siteUrl` 转绝对 URL，外链原样）；
+- Twitter card：`twitter:card=summary`（配置 `ogImage` 时 `summary_large_image`）、
+  `twitter:title`、`twitter:description`、`twitter:image`（配置 `ogImage` 时）；
 - `<meta name="generator" content="oaspress">`；
-- JSON-LD（`application/ld+json`）：schema.org `WebPage`（name / description / url），
-  `isPartOf` 指向 `WebSite`（站点 title / siteUrl），配置了 `author` 时带作者；
-  内容做 JSON 安全转义（`<` → `\u003c` 等，防 `</script>` 注入）；
+- JSON-LD（`application/ld+json`）：schema.org `@graph` 含 `WebSite` + `WebPage`
+  （name / description / url，`isPartOf` 以 `@id` 引用 website）；页面有面包屑
+  （非 locale 首页且能在 sidebar/nav 定位）时追加 `BreadcrumbList`
+  （`position` 从 1 起，`item` 有 `siteUrl` 时为绝对 URL，最后一项为当前页可省略）；
+  配置了 `author` 时带作者；内容做 JSON 安全转义（`<` → `\u003c` 等，防 `</script>` 注入）；
 - `<link rel="alternate" type="text/markdown" href="{镜像路径}">`（llms 开启时，指向每页
-  镜像，路径与源文件一致——`/` → `index.md`、`/components` → `components/index.md`）。
+  镜像，路径与源文件一致——`/` → `index.md`、`/components` → `components/index.md`）；
+- **404 页**：`<meta name="robots" content="noindex">`（不进 sitemap、无 markdown
+  镜像 alternate）；SPA 正常页换页后该 meta 不残留（客户端 head 同步缺失即移除）。
 
 SPA 换页只替换内容区，客户端路由会把新文档的 description / canonical / OG /
-twitter / JSON-LD 同步到当前 head（新页缺失则移除对应标签）。
+twitter（含 og:image / twitter:image）/ JSON-LD 同步到当前 head（新页缺失则移除对应标签）。
 
 **静态发现文件（build 写入 dist）**：
 
@@ -332,6 +366,13 @@ CJK 的分词支持），搜索 `每個` / `月` 等分词均可命中。
 （`docs/assets/scripts/counter.ts`）。注意：构建改写按正文里的确切 `src="..."` 文本
 替换，正文文档片段若要展示原始写法，引号请写成 `&quot;` 实体，避免被一并改写。
 
+**`<oaspress-demo>` 内的内联脚本**：示例块内的内联 `<script>`（有标签体的）在预览区
+照常执行，同时构建期把标签体抽取为脚本源码——「查看源码」面板在 HTML 源码块之外
+再渲染一个代码块（语言标记 `ts` / `js`：script 标签 `lang="ts"` 或 `type` 含
+typescript 判 ts，默认 js；多个脚本按出现顺序合并展示；`src=` 外链脚本标签原样
+保留在 HTML 源码里）。脚本随 SPA 换页随内容区重建执行。示例站的
+`docs/components/demo.md` 有完整样例（「带脚本的示例」点击计数）。
+
 约定：`contentDir`（默认 `.`）下每个 `*.md` 是一个页面——`index.md` → `/`，
 `components/demo.md` → `/components/demo`；**任意目录下的 `index.md` / `index.html`
 一律归一为目录式路由**（`components/index.md` → `/components`，
@@ -365,13 +406,21 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 作为提交前的无障碍门禁：
 
 - **规则集**：`wcag2a` / `wcag2aa` / `wcag21a` / `wcag21aa` / `wcag22aa`；
-- **扫描范围**：`/`、`/components/demo`、`/custom-page`、`/en`、
-  `/en/components/demo`、`/ar` 与未知路由（404 页），每页 light / dark
-  （根元素 `dark` 类，与站点主题约定一致）各一遍；另扫 `/components/demo`
-  上搜索弹层打开态（light + dark）；
-- **判定**：任何未被显式忽略的 violation → exit 1；全部通过 → exit 0。
-  输出按页面 × 主题列出 id / impact / 描述 / targets，并按 impact 汇总。
-  规则忽略必须逐条写进脚本内 `IGNORED_RULES` 并注明原因（保持为空是目标）；
+- **扫描范围**：
+  - **桌面（1280×720）**：`/`、`/components/demo`、`/custom-page`、`/en`、
+    `/en/components/demo`、`/ar` 与未知路由（404 页），每页 light / dark
+    （根元素 `dark` 类，与站点主题约定一致）各一遍；另扫 `/components/demo`
+    上搜索弹层打开态（light + dark）；
+  - **移动端（390×844）**：`/` 与 `/components/demo` light / dark 各一遍，附带
+    **横向溢出门禁**（全页 `scrollWidth` 不得超过视口宽，顶栏拥挤即失败）；并扫描
+    移动抽屉打开态（面板 + 遮罩，light）与关闭验证（Esc）；
+  - **主题 auto 态**：独立 context（`colorScheme: dark`、不注入 localStorage）验证
+    防闪烁脚本首帧自动进入深色后再扫描 `/components/demo`；
+- **判定**：任何 violation、横向溢出或 auto 态首帧失败 → exit 1；
+  全部通过 → exit 0。输出按页面 × 主题 × 视口列出 id / impact / 描述 / targets，
+  并按 impact 汇总。规则忽略必须逐条写进脚本内 `IGNORED_RULES` 并注明原因；
+  当前忽略清单为空（0 ignore，移动端抽屉关闭态可聚焦项已由站点侧
+  `oas-sidebar:not([drawer-open])::part(item/close)` 的 `visibility:hidden` 规则修复）；
 - **服务器**：脚本用 `node:net` 找空闲端口自起 `oaspress preview`，结束只
   kill 自己启动的进程（绝不按端口杀进程）。
 
@@ -379,8 +428,10 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 
 - 壳层 landmark 均带可读名称（侧栏 / 目录 / 上下页 / 页脚链接 aria-label
   按 locale 词表），顶栏当前页导航项带 `aria-current="page"`，body 首元素
-  为「跳转到正文」skip link（`#docs-main`，键盘聚焦浮现）；
-- 正文链接除颜色外带下划线（非颜色线索，WCAG 1.4.1）；
+  为「跳转到正文」skip link（`#docs-main`，键盘聚焦浮现）；顶栏语言 / 主题
+  控件均为带 `aria-label` 的 `oas-select`；
+- 正文链接除颜色外带下划线（非颜色线索，WCAG 1.4.1）；标题锚点链接默认淡显，
+  heading 悬停 / 键盘聚焦（focus-within）浮现，焦点态有可见轮廓；
 - **代码块 token 色对比度构建期门禁**：Shiki 主题个别 token 色（参数橙 /
   注释灰等）对代码区背景达不到 AA，构建期按 WCAG 公式校验并自动加深 / 提亮
   （目标 5.6:1，为行高亮 / diff 底色留余量），浅色深色双主题分别处理；
@@ -397,6 +448,11 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 
 - 容器不支持嵌套（`:::` 内再写 `:::`）；
 - `<oaspress-demo>` 的开标签与闭标签需各独占一行（内容行不限；行内正文提及该标签不受影响）；
+- 版本徽标 ≤768px 隐藏（防顶栏拥挤）；顶栏移动端抽屉入口统一为汉堡钮，
+  sidebar 组件自带的移动触发钮由站点样式隐藏；
+- 顶栏汉堡钮不再携带 `aria-controls`（多语言 + 移动抽屉架构下 `menu-controls`
+  指向的宿主在抽屉打开时面板经 portal 搬空，会被 axe 判 aria-controls 无效）；
+  开合状态由 `aria-expanded` 表达；
 - dev 模式高亮语言在启动时收集，新增未用过的语言需重启 dev；
 - 配置文件变更需重启 dev；
 - 站内搜索只在构建产物中可用（dev 不建索引，弹层给可读提示）；

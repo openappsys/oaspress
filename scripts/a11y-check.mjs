@@ -7,11 +7,16 @@
  *     （`node packages/oaspress/dist/cli.js preview --port <port>`，cwd = docs/，
  *     即先 `pnpm --filter oaspress-example build` 产出 docs/dist 再跑本脚本——
  *     `pnpm test:a11y` 已按此顺序串联）。
- *  2. 轮询 HTTP 就绪后用 chromium 扫描页面：每页 light / dark 各一遍
- *     （dark = 根元素加 `dark` 类，与站点主题约定一致），另测
- *     /components/demo 上搜索弹层打开态。
+ *  2. 轮询 HTTP 就绪后用 chromium 扫描页面：
+ *     - 桌面 1280×720：每页 light / dark 各一遍（dark = 根元素加 `dark` 类，
+ *       与站点主题约定一致），另测 /components/demo 上搜索弹层打开态；
+ *     - 移动端 390×844：/ 与 /components/demo light / dark 各一遍，附带横向
+ *       溢出门禁（全页 scrollWidth 不得超视口），并扫描移动抽屉打开态（面板 +
+ *       遮罩）与关闭验证；
+ *     - 主题 auto 态：独立 context（colorScheme=dark、无 localStorage）验证
+ *       THEME_BOOT 首帧自动深色后再扫描。
  *  3. 输出每页 violation 数量与详情（id / impact / description / targets），
- *     按 impact 汇总；有 violation → exit 1，全 0 → exit 0。
+ *     按 impact 汇总；有 violation 或溢出 / auto 态门禁失败 → exit 1，全过 → exit 0。
  *
  * 纪律：
  *  - finally 只 kill 本脚本自己 spawn 的 child（绝不按端口杀进程，不碰他人端口）；
@@ -57,6 +62,12 @@ const SCAN_PAGES = [
 /** 搜索弹层打开态扫描的宿主页面。 */
 const SEARCH_HOST_PAGE = '/components/demo'
 
+/** 移动端（390×844）扫描页面：首页与组件演示（light + dark）。 */
+const MOBILE_PAGES = ['/', '/components/demo']
+
+/** 移动端视口（390×844，iPhone 12/13/14 尺寸）。 */
+const MOBILE_VIEWPORT = { width: 390, height: 844 }
+
 /** 让页面"安静下来"：网络空闲 + 固定等待（自定义元素升级 / 主题应用）。 */
 async function settlePage(page) {
   try {
@@ -81,6 +92,43 @@ async function openSearchOverlay(page) {
     { timeout: 5000 },
   )
   await page.waitForTimeout(500)
+}
+
+/**
+ * 横向溢出门禁：全页 documentElement 不得横向溢出（顶栏内容把页面撑宽
+ * 即为溢出）。返回溢出像素数（0 = 通过）。
+ */
+async function measureHorizontalOverflow(page) {
+  return page.evaluate(() => {
+    const doc = document.documentElement
+    return Math.max(0, doc.scrollWidth - doc.clientWidth)
+  })
+}
+
+/**
+ * 打开移动抽屉（≤768px）：点击 oas-app-bar 汉堡钮（shadow 内 part=menu-button，
+ * Playwright CSS 引擎可穿透 open shadow DOM），等待 oas-sidebar 拿到 drawer-open。
+ */
+async function openMobileDrawer(page) {
+  await page.click('.docs-topbar [part="menu-button"]')
+  await page.waitForFunction(
+    () => document.getElementById('docs-sidebar')?.hasAttribute('drawer-open') === true,
+    { timeout: 5000 },
+  )
+  await page.waitForTimeout(400)
+}
+
+/**
+ * 关闭移动抽屉：按 Esc（组件自行移除 drawer-open；抽屉打开时遮罩盖住顶栏
+ * 汉堡钮，再点按钮不可行，Esc 也是键盘用户的标准关闭通道）。
+ */
+async function closeMobileDrawer(page) {
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(
+    () => document.getElementById('docs-sidebar')?.hasAttribute('drawer-open') === false,
+    { timeout: 5000 },
+  )
+  await page.waitForTimeout(300)
 }
 
 /** node:net 找空闲端口（listen 0 → 系统分配，拿到即关，随后交给 preview）。 */
@@ -194,22 +242,31 @@ async function main() {
 
     /** { "页面 · 主题": violations[] }，另加 ignored 记录。 */
     const report = []
+    const overflowFailures = []
     let totalRemaining = 0
     let totalIgnored = 0
 
-    const scanOnce = async (route, themeLabel, extra) => {
-      await page.goto(`${base}${route}`, { waitUntil: 'load', timeout: 20_000 })
-      await settlePage(page)
-      if (extra) await extra(page)
+    /** 单次扫描（可带前置操作与溢出门禁）。 */
+    const scanOnce = async (route, themeLabel, extra, hostPage = page) => {
+      await hostPage.goto(`${base}${route}`, { waitUntil: 'load', timeout: 20_000 })
+      await settlePage(hostPage)
+      if (extra) await extra(hostPage)
       const label = `${route} · ${themeLabel}`
-      const { remaining, ignored } = await scanPage(page)
+      const overflow = await measureHorizontalOverflow(hostPage)
+      if (overflow > 0) overflowFailures.push(`${label} → 横向溢出 ${overflow}px`)
+      const { remaining, ignored } = await scanPage(hostPage)
       totalRemaining += remaining.length
       totalIgnored += ignored.length
       report.push({ label, remaining, ignored })
-      console.log(`  ${label} → violations: ${remaining.length}${ignored.length > 0 ? `（ignored: ${ignored.length}）` : ''}`)
+      console.log(
+        `  ${label} → violations: ${remaining.length}` +
+          `${overflow > 0 ? `（横向溢出 ${overflow}px）` : ''}` +
+          `${ignored.length > 0 ? `（ignored: ${ignored.length}）` : ''}`,
+      )
     }
 
     console.log(`[a11y] preview: http://127.0.0.1:${port}（规则集：${AXE_TAGS.join(', ')}）`)
+    // 桌面（1280×720）：全页 × light / dark + 搜索弹层打开态
     for (const route of SCAN_PAGES) {
       await scanOnce(route, 'light')
       await scanOnce(route, 'dark', enterDarkMode)
@@ -220,6 +277,65 @@ async function main() {
       await enterDarkMode(p)
       await openSearchOverlay(p)
     })
+
+    // 移动端（390×844）：首页与组件演示 × light / dark，附带横向溢出门禁
+    const mobileContext = await browser.newContext({ viewport: MOBILE_VIEWPORT })
+    const mobilePage = await mobileContext.newPage()
+    for (const route of MOBILE_PAGES) {
+      await scanOnce(route, 'mobile-light', undefined, mobilePage)
+      await scanOnce(route, 'mobile-dark', enterDarkMode, mobilePage)
+    }
+
+    // 移动抽屉打开态（面板 + 遮罩，light）+ 关闭验证；入口异常记录失败并继续
+    //（保证后续明细段执行，不因单点交互异常吞掉全部扫描结果）
+    try {
+      const route = SEARCH_HOST_PAGE
+      await mobilePage.goto(`${base}${route}`, { waitUntil: 'load', timeout: 20_000 })
+      await settlePage(mobilePage)
+      await openMobileDrawer(mobilePage)
+      const overflow = await measureHorizontalOverflow(mobilePage)
+      if (overflow > 0) overflowFailures.push(`移动抽屉打开 → 横向溢出 ${overflow}px`)
+      const label = `${route} · mobile-drawer-open`
+      const { remaining, ignored } = await scanPage(mobilePage)
+      totalRemaining += remaining.length
+      totalIgnored += ignored.length
+      report.push({ label, remaining, ignored })
+      console.log(`  ${label} → violations: ${remaining.length}（横向溢出 ${overflow}px）`)
+      await closeMobileDrawer(mobilePage)
+    } catch (error) {
+      overflowFailures.push(
+        `移动抽屉打开/关闭失败：${error instanceof Error ? error.message.split('\n').slice(0, 2).join(' | ') : String(error)}`,
+      )
+    }
+    await mobileContext.close()
+
+    // 主题 auto 态（跟随系统）：新 context 不注入 localStorage、系统偏好深色，
+    // 验证 THEME_BOOT 首帧自动深色后再扫描
+    {
+      const autoContext = await browser.newContext({
+        viewport: { width: 1280, height: 720 },
+        colorScheme: 'dark',
+      })
+      const autoPage = await autoContext.newPage()
+      await autoPage.goto(`${base}${SEARCH_HOST_PAGE}`, { waitUntil: 'load', timeout: 20_000 })
+      await settlePage(autoPage)
+      const autoDark = await autoPage.evaluate(() =>
+        document.documentElement.classList.contains('dark'),
+      )
+      if (!autoDark) {
+        overflowFailures.push('auto 态（系统深色）首帧未应用 dark 类（THEME_BOOT 失效）')
+        console.log('  主题 auto 态 → 首帧未自动进入深色（THEME_BOOT 失效）')
+      }
+      const label = `${SEARCH_HOST_PAGE} · auto-system-dark`
+      const { remaining, ignored } = await scanPage(autoPage)
+      totalRemaining += remaining.length
+      totalIgnored += ignored.length
+      report.push({ label, remaining, ignored })
+      console.log(
+        `  ${label} → violations: ${remaining.length}${autoDark ? '' : '（首帧未自动深色！）'}`,
+      )
+      await autoContext.close()
+    }
 
     console.log('\n[a11y] 违规明细（未被显式忽略的全部列出）')
     for (const entry of report) {
@@ -244,8 +360,16 @@ async function main() {
     for (const [impact, count] of byImpact) console.log(`  ${impact}: ${count}`)
     console.log(`  ignored（显式忽略规则种数）: ${IGNORED_RULES.size}`)
 
+    const hasOverflowFailure = overflowFailures.length > 0
+    if (hasOverflowFailure) {
+      console.error('\n[a11y] 横向溢出 / auto 态门禁失败：')
+      for (const item of overflowFailures) console.error(`  - ${item}`)
+    }
     if (totalRemaining > 0) {
       console.error(`\n[a11y] 未通过：${totalRemaining} 条 violation（明细见上）`)
+      process.exitCode = 1
+    } else if (hasOverflowFailure) {
+      console.error('\n[a11y] 未通过：violation 为 0，但溢出 / auto 态门禁失败（见上）')
       process.exitCode = 1
     } else {
       console.log(`\n[a11y] 通过：全部页面 0 violation${totalIgnored > 0 ? `（另显式忽略 ${totalIgnored} 条，清单见脚本 IGNORED_RULES）` : ''}`)

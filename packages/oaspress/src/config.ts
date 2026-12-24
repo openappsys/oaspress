@@ -57,6 +57,20 @@ export async function loadConfig(
     // 仅接受 true 显式开启（缺省 / 其他 truthy 一律视为 false，门禁默认严格）
     allowBarrelImport: user.allowBarrelImport === true,
     favicon: typeof user.favicon === 'string' && user.favicon !== '' ? user.favicon : undefined,
+    version: normalizeVersion(user.version),
+    ogImage: typeof user.ogImage === 'string' && user.ogImage !== '' ? user.ogImage : undefined,
   }
   return { config, configDir: path.dirname(resolved) }
+}
+
+/** version 配置归一：空串 / 空 text 视为未配置；对象需带非空 text。 */
+function normalizeVersion(
+  version: DocsConfig['version'],
+): DocsConfig['version'] {
+  if (typeof version === 'string') return version === '' ? undefined : version
+  if (version === null || typeof version !== 'object') return undefined
+  const text = typeof version.text === 'string' ? version.text : ''
+  if (text === '') return undefined
+  const href = typeof version.href === 'string' && version.href !== '' ? version.href : undefined
+  return { text, href }
 }

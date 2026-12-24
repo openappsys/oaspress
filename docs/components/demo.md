@@ -116,7 +116,9 @@ export function sum(values: number[]): number {
 ## 交互演示
 
 下方示例由 `<oaspress-demo>` 包裹。构建期框架把示例源码捕获并注入
-`data-source` 属性，点「查看源码」即可对照（源码展示与复制由 `oas-code` 承担）。
+`data-source` 属性，点「查看源码」即可对照（源码展示与复制由 `oas-code` 承担）；
+示例块内的**内联脚本**会同时被抽取为脚本源码——源码面板在 HTML 块之外
+再渲染一个代码块（带语言标记与复制），脚本本身保留在预览区照常执行。
 
 <oaspress-demo title="按钮与提示：点击按钮显示消息">
 <oas-button id="demo-hello-btn" type="primary">点击我</oas-button>
@@ -130,9 +132,31 @@ export function sum(values: number[]): number {
 </oas-tabs>
 </oaspress-demo>
 
+### 带脚本的示例
+
+脚本直接写在示例块内（`<script>` 标签），构建期抽取为脚本源码：
+初始加载执行、SPA 离开再回到本页时随内容区重建执行；
+点「查看源码」可同时看到 HTML 与脚本两块源码。
+
+<oaspress-demo title="点击计数：脚本写在示例块内">
+<p>点击次数：<strong id="demo-script-count">0</strong></p>
+<oas-button id="demo-script-btn" type="primary">再点一次</oas-button>
+<script>
+  var n = 0
+  var btn = document.getElementById('demo-script-btn')
+  var out = document.getElementById('demo-script-count')
+  if (btn && out) {
+    btn.addEventListener('click', function () {
+      n += 1
+      out.textContent = String(n)
+    })
+  }
+</script>
+</oaspress-demo>
+
 ## 目录与导航
 
-右侧是本页目录（h2 / h3 自动提取），左侧边栏高亮当前页，
+右侧是本页目录（h2 / h3 自动提取，标题悬停出现锚点链接），左侧边栏高亮当前页，
 页底为上一页 / 下一页链接——它们都来自 `oaspress.config.ts` 的 sidebar 配置。
 
 <script>

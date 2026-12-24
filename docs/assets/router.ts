@@ -183,9 +183,13 @@ function syncHeadMeta(doc: Document): void {
     ['property', 'og:title'],
     ['property', 'og:description'],
     ['property', 'og:url'],
+    ['property', 'og:image'],
     ['name', 'twitter:card'],
+    ['name', 'twitter:image'],
     ['name', 'twitter:title'],
     ['name', 'twitter:description'],
+    // robots noindex（404 等不收录页）：正常页新文档缺失即移除，不会残留
+    ['name', 'robots'],
   ]
   for (const [attr, key] of metaKeys) {
     const incoming = doc.head.querySelector(`meta[${attr}="${key}"]`)
@@ -304,11 +308,21 @@ function syncShell(doc: Document): void {
   }
 }
 
-/** 换页后回填壳层控件状态：主题开关 checked、语言控件当前值。 */
+/** 换页后回填壳层控件状态：主题三态控件当前模式、语言控件当前值。 */
 function syncShellState(pathname: string): void {
-  const dark = document.documentElement.classList.contains('dark')
-  const themeSwitch = document.getElementById('docs-theme-switch')
-  if (themeSwitch) themeSwitch.toggleAttribute('checked', dark)
+  // 主题模式持久化在 localStorage（主题不属于页面内容）：换页替换顶栏子节点后
+  // 按 localStorage 回填（新文档 HTML 里的 value 是构建期缺省值 auto）
+  const themeSelect = document.getElementById('docs-theme-select')
+  if (themeSelect) {
+    let mode = 'auto'
+    try {
+      const raw = localStorage.getItem('oaspress:theme')
+      if (raw === 'auto' || raw === 'light' || raw === 'dark') mode = raw
+    } catch {
+      // 存储不可用 → 缺省 auto
+    }
+    themeSelect.setAttribute('value', mode)
+  }
 
   const langSwitch = document.getElementById('docs-lang-switch')
   if (langSwitch) {

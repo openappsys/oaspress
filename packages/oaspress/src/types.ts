@@ -57,7 +57,7 @@ export interface FooterConfig {
   links?: FooterLink[]
 }
 
-/** llms 产出配置：`true` / 省略 = 开启（站点 title/description 作头部）；`false` = 关闭；对象可覆盖头部文案。 */
+  /** llms 产出配置：`true` / 省略 = 开启（站点 title/description 作头部）；`false` = 关闭；对象可覆盖头部文案。 */
 export interface LlmsOptions {
   /** llms.txt / llms-full.txt 头部标题（缺省用站点 title）。 */
   title?: string
@@ -108,6 +108,20 @@ export interface DocsConfig {
   allowBarrelImport?: boolean
   /** 站点 favicon：写入每页 head 的 `<link rel="icon" href="...">`（值原样转义），如 '/favicon.svg'。 */
   favicon?: string
+  /**
+   * 版本标识：顶栏导航链接之后、搜索入口之前渲染一枚版本徽标。
+   * 字符串 = 纯文本徽标；对象可给 `href`（外链 http(s) 自动
+   * `target="_blank" rel="noopener noreferrer"`，站内路由走 SPA）。
+   * ≤768px 自动隐藏（防顶栏拥挤）。
+   */
+  version?: string | { text: string; href?: string }
+  /**
+   * 社交分享图：写入每页 head 的 `og:image` 与 `twitter:image`。
+   * 站内相对路径（如 '/og-image.png'）在有 `siteUrl` 时转绝对 URL，
+   * 外链（http(s): / 协议相对 //）原样输出；有值时 `twitter:card`
+   * 升级为 `summary_large_image`，缺省 `summary`。
+   */
+  ogImage?: string
   /**
    * 多语言：key 是 URL 前缀段；`root` = 默认语言（无前缀，内容取 contentDir 顶层），
    * 其余 key 对应 `/{key}/...` 路由（内容取 contentDir 下同名目录）。

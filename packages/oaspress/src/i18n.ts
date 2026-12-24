@@ -224,9 +224,15 @@ export interface UiStrings {
   /** 上一页 / 下一页标签。 */
   pagerPrev: string
   pagerNext: string
-  /** 深色模式开关文案。 */
-  darkMode: string
-  /** 回到顶部 tooltip。 */
+  /** 顶栏主题三态控件：aria-label 与三个选项文案。 */
+  themeLabel: string
+  themeAuto: string
+  themeLight: string
+  themeDark: string
+  /** 版本徽标为链接时的 aria-label 后缀（完整 aria-label = `{版本号} · {此文案}`）。 */
+  versionRelease: string
+  /** 标题锚点链接的 aria-label（链接到本节）。 */
+  headingAnchorLabel: string  /** 回到顶部 tooltip。 */
   backTop: string
   /** 404 页标题 / 正文 / 返回首页。 */
   notFoundTitle: string
@@ -264,7 +270,12 @@ const ZH_STRINGS: UiStrings = {
   tocHeading: '本页目录',
   pagerPrev: '上一页',
   pagerNext: '下一页',
-  darkMode: '深色模式',
+  themeLabel: '主题模式',
+  themeAuto: '跟随系统',
+  themeLight: '浅色',
+  themeDark: '深色',
+  versionRelease: '查看版本发布',
+  headingAnchorLabel: '链接到本节',
   backTop: '回到顶部',
   notFoundTitle: '页面不存在',
   notFoundText: '页面不存在或已被移动。',
@@ -291,7 +302,12 @@ const EN_STRINGS: UiStrings = {
   tocHeading: 'On this page',
   pagerPrev: 'Previous',
   pagerNext: 'Next',
-  darkMode: 'Dark mode',
+  themeLabel: 'Theme mode',
+  themeAuto: 'Auto',
+  themeLight: 'Light',
+  themeDark: 'Dark',
+  versionRelease: 'View releases',
+  headingAnchorLabel: 'Link to this section',
   backTop: 'Back to top',
   notFoundTitle: 'Page not found',
   notFoundText: 'Page not found or has been moved.',

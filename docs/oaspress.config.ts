@@ -14,6 +14,11 @@ export default {
   favicon: '/favicon.svg',
   // 站内搜索（Pagefind 静态索引）：默认开启，显式写出以便演示；false 则跳过索引并隐藏搜索入口
   search: true,
+  // 版本标识：顶栏导航后、搜索前渲染版本徽标；外链自动 target=_blank rel=noopener
+  version: { text: 'v0.1.0', href: 'https://github.com/openappsys/oas-ui/releases' },
+  // 社交分享图（public/ 下的静态资源）：写入每页 og:image / twitter:image，
+  // twitter:card 升级 summary_large_image；有 siteUrl 时站内相对路径转绝对 URL
+  ogImage: '/og-image.png',
   nav: [
     { text: '首页', link: '/' },
     { text: '组件演示', link: '/components/demo' },
