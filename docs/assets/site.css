@@ -350,6 +350,11 @@ oas-command.docs-search-command:not(:defined) {
     border: 1px solid var(--oas-color-border);
     border-radius: 12px;
     box-shadow: 0 10px 30px color-mix(in srgb, var(--oas-color-text-primary) 12%, transparent);
+    /* 浮层卡片形态：高度随内容（不再 100% 全高竖条 + 右侧整条竖缝），
+       顶部对齐侧栏列顶（76px），局部盖住右/下正文与阴影 */
+    align-self: start;
+    height: auto;
+    max-height: calc(100vh - var(--docs-topbar-height) - 20px);
     transition:
       width 0.18s var(--oas-ease-out, ease),
       background-color 0.18s,
@@ -364,6 +369,15 @@ oas-command.docs-search-command:not(:defined) {
   .docs-sidebar[collapsed][data-flyout-open] {
     transition: none;
   }
+}
+
+/* 层级修正：侧栏宿主在 expand-on-hover 展开态自带 z-index，但其 sticky 列容器
+   （.docs-sidebar-col）在 Blink 下创建堆叠上下文，会把宿主的 z-index 困在列层内，
+   导致展开卡片永远压不住正文里 position:relative 的内容（面包屑项）。给列容器
+   恒定 z-index（不随悬停切换，避免切换时的部分重绘失效）。取 90：高于正文（auto）、
+   低于顶栏（100）与 body 级 flyout portal（1040 级）/搜索弹层。 */
+.docs-sidebar-col {
+  z-index: 90;
 }
 
 /* ── 目录（右栏） ─────────────────────────────────────── */
@@ -918,4 +932,10 @@ oaspress-demo .demo-source oas-code + oas-code {
   oas-sidebar:not([drawer-open])::part(close) {
     visibility: hidden;
   }
+}
+
+/* 折叠态展开卡片内折叠钮键盘焦点环：替代 UA 默认黑框（仅 focus-visible） */
+oas-sidebar::part(toggle):focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: -2px;
 }
