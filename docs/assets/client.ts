@@ -163,23 +163,31 @@ function bootSidebarNav(): void {
   }
 }
 
-/* ── 桌面折叠 rail 图标 ─────────────────────────────────────
+/* ── 桌面折叠 rail 分组徽章 ─────────────────────────────────
  *
- * 本站侧栏顶层是纯文本分组（buildSidebarVm 不产出 icon），而组件折叠态只保留
- * 有图标的项（无图标项整体隐藏）并只为「有图标的树形父项」启用 flyout 子菜单
- * ——直接折叠会得到一条只剩底部折叠钮的空 rail。折叠时给顶层分组轮换一组内置
- * 图标恢复导航语义（图标按钮 + flyout；expand-on-hover 悬停另可临时展开全宽），
- * 展开时还原原始 items，保证展开态视觉不变。
+ * 本站侧栏顶层是纯文本分组（buildSidebarVm 不产出 icon/avatar），而组件折叠态
+ * 只保留有图标的项（无图标项整体隐藏）并只为「有图标的树形父项」启用 flyout
+ * 子菜单——直接折叠会得到一条只剩底部折叠钮的空 rail。折叠时给顶层分组注入
+ * avatarText（分组 label 首字符：拉丁字母取大写，其它文字取首字）恢复导航语义
+ * （圆角字母徽章 + flyout；expand-on-hover 悬停另可临时展开全宽），展开态还原
+ * 原始 items，保证展开态视觉不变。
  *
- * 注解 / 还原都是幂等纯函数（按位轮换、结果稳定）：MutationObserver 统一收口
- * collapsed 变化（折叠钮 / Ctrl+B 快捷键）与 items 重写（SPA 换页 / 语言切换
- * 由路由整体替换 items 属性）两个入口，二次触发自然收敛，无重入风险。
+ * 徽章只在「桌面折叠」注入：断点内（移动抽屉）面板恒按展开态渲染，不该出现
+ * 徽章——断点状态不在 attribute 上，经 matchMedia 变化补一次同步。
+ *
+ * 注解 / 还原都是幂等纯函数（按 label 派生、结果稳定）：MutationObserver 统一
+ * 收口 collapsed 变化（折叠钮 / Ctrl+B 快捷键）与 items 重写（SPA 换页 / 语言
+ * 切换由路由整体替换 items 属性）两个入口，二次触发自然收敛，无重入风险。
  */
-const RAIL_GROUP_ICONS = ['form', 'tree', 'gear', 'star', 'info', 'search'] as const
-
 type SidebarItemRecord = Record<string, unknown>
 
-function railIconSync(itemsJson: string, collapsed: boolean): string {
+/** 分组徽章字符：label 首字符（拉丁字母取大写；中文等取首字）。 */
+function railBadgeChar(label: unknown): string {
+  const first = [...String(label ?? '').trim()][0] ?? ''
+  return /^[a-z]$/i.test(first) ? first.toUpperCase() : first
+}
+
+function railBadgeSync(itemsJson: string, collapsed: boolean): string {
   let items: unknown
   try {
     items = JSON.parse(itemsJson)
@@ -188,13 +196,13 @@ function railIconSync(itemsJson: string, collapsed: boolean): string {
   }
   if (!Array.isArray(items)) return itemsJson
   return JSON.stringify(
-    items.map((item, index) => {
+    items.map((item) => {
       if (item === null || typeof item !== 'object' || Array.isArray(item)) return item
       const record = item as SidebarItemRecord
       if (record.type === 'divider') return item
       const next = { ...record }
-      if (collapsed) next.icon = RAIL_GROUP_ICONS[index % RAIL_GROUP_ICONS.length]
-      else delete next.icon
+      if (collapsed) next.avatarText = railBadgeChar(record.label)
+      else delete next.avatarText
       return next
     }),
   )
@@ -203,14 +211,299 @@ function railIconSync(itemsJson: string, collapsed: boolean): string {
 function bootSidebarCollapsedRail(): void {
   const sidebar = document.getElementById('docs-sidebar')
   if (!sidebar) return
+  const breakpoint = Number(sidebar.getAttribute('mobile-breakpoint') ?? '768') || 768
+  const mobileMq = window.matchMedia(`(max-width: ${breakpoint}px)`)
   const sync = (): void => {
     const items = sidebar.getAttribute('items') ?? '[]'
-    const next = railIconSync(items, sidebar.hasAttribute('collapsed'))
+    const desktopCollapsed = sidebar.hasAttribute('collapsed') && !mobileMq.matches
+    const next = railBadgeSync(items, desktopCollapsed)
     if (next !== items) sidebar.setAttribute('items', next)
   }
-  const mo = new MutationObserver(sync)
-  mo.observe(sidebar, { attributes: true, attributeFilter: ['collapsed', 'items'] })
+  const mo = new MutationObserver(() => {
+    sync()
+    // 折叠 flyout 面板经 portal 渲染到 body 级宿主 shadow（组件样式随宿主注入，
+    // 站点皮肤需另注一份）：开合边沿（data-flyout-open 变化）时宿主已就位，补注
+    if (sidebar.hasAttribute('data-flyout-open')) {
+      const host = document.querySelector('[data-oas-sidebar-flyout-portal]')
+      if (host?.shadowRoot !== null && host?.shadowRoot !== undefined) {
+        injectSidebarSkin(host.shadowRoot, SIDEBAR_SKIN_COLLAPSED)
+      }
+    }
+  })
+  mo.observe(sidebar, {
+    attributes: true,
+    attributeFilter: ['collapsed', 'items', 'data-flyout-open'],
+  })
+  mobileMq.addEventListener('change', sync)
   sync()
+}
+
+/* ── 侧栏站点皮肤（shadow 注入） ───────────────────────────
+ *
+ * 组件默认视觉偏「工具面板」，站点侧需要文档导航的排版层级。这里对
+ * #docs-sidebar 的开放 shadowRoot 幂等注入一段皮肤 <style>（只注一次），
+ * 在组件默认规则之上做站点级精修；全部颜色引用主题 token（含暗色变体），
+ * 间距/缩进用逻辑属性（RTL 自动镜像）。
+ *
+ * - 展开态（桌面展开）：分组头小号加粗、子项紧凑圆角行、当前页单高亮
+ *   （激活后代的父分组只做文字/箭头指示，不再整行铺色）、子菜单导引线
+ *   缩进、底部折叠钮幽灵化。
+ * - 折叠 rail：分组字母徽章放大为圆角徽章、激活后代徽章转主色、折叠钮
+ *   同款幽灵化；flyout 子项与展开态子项同档排版。
+ *
+ * 作用域守卫：展开规则带 `:host(:not([collapsed]))`、折叠规则带
+ * `:host(:not([data-mobile])[collapsed])`，两态互不污染。
+ *
+ * 注入位置有两类（组件浮层经 portal 渲染到 body 级宿主 shadow，组件 shadow
+ * 里的皮肤够不着）：
+ * - 组件 shadowRoot：桌面展开态 + 折叠 rail（本函数注入）；
+ * - portal 宿主 shadow：移动抽屉面板（无守卫展开态版，宿主 shadow 内只有
+ *   抽屉面板，注入即生效——时机见 bootMobileDrawer）与折叠 flyout 面板
+ *   （折叠版，时机见 bootSidebarCollapsedRail 的 data-flyout-open 边沿）。
+ */
+
+/** 皮肤 <style> 的标记属性（幂等判据）。 */
+const SIDEBAR_SKIN_ATTR = 'data-docs-sidebar-skin'
+
+/**
+ * 展开态皮肤规则。scope 是每条规则的作用域前缀：组件 shadow 注入传
+ * `:host(:not([collapsed]))`（排除折叠 rail），portal 宿主注入传空串。
+ */
+const expandedSkinRules = (scope: string): string => `
+${scope} .nav {
+  padding: 8px 10px 6px;
+  gap: 2px;
+}
+/* 子项：紧凑圆角行，次级文字色，hover 提亮 */
+${scope} .item {
+  min-height: 34px;
+  height: 34px;
+  padding-inline: 10px;
+  gap: 8px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  color: var(--oas-color-text-secondary);
+  transition: background-color 0.15s, color 0.15s;
+}
+/* 粗指针（触屏）保持组件 48px 触控目标，不随桌面紧凑档缩小 */
+@media (pointer: coarse) {
+${scope} .item {
+    height: auto;
+    min-height: var(--oas-control-height-xl, 48px);
+  }
+}
+${scope} .item:hover {
+  background: var(--oas-color-bg-hover);
+  color: var(--oas-color-text-primary);
+}
+/* 键盘焦点环：主色实线内缩，圆角行内不裁不溢 */
+${scope} .item:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: -2px;
+}
+/* 分组头（树形父项）：小号加粗次级色，与子项拉开层级 */
+${scope} .item[aria-expanded] {
+  height: 32px;
+  min-height: 32px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--oas-color-text-secondary);
+}
+${scope} .nav > :first-child .item[aria-expanded] {
+  margin-top: 0;
+}
+${scope} .item[aria-expanded]:hover {
+  background: transparent;
+  color: var(--oas-color-text-primary);
+}
+${scope} .item[aria-expanded] .chevron svg {
+  width: 14px;
+  height: 14px;
+}
+${scope} .item[aria-expanded] .chevron {
+  color: var(--oas-color-text-disabled);
+}
+/* 激活后代：父分组不再整行铺色，只以文字/箭头主色指示 */
+${scope} .item.child-selected {
+  background: transparent;
+  color: var(--oas-color-text-primary);
+}
+${scope} .item.child-selected:hover {
+  background: transparent;
+  color: var(--oas-color-text-primary);
+}
+${scope} .item[aria-expanded].child-selected .chevron {
+  color: var(--oas-color-primary-text);
+}
+/* 当前页：主色浅调底 + 主色文字（hover 加深一档） */
+${scope} .item.active {
+  background: color-mix(in srgb, var(--oas-color-primary) 12%, transparent);
+  color: var(--oas-color-primary-text);
+  font-weight: 500;
+}
+${scope} .item.active:hover {
+  background: color-mix(in srgb, var(--oas-color-primary) 18%, transparent);
+  color: var(--oas-color-primary-text);
+}
+/* 子菜单：收掉组件默认深缩进，导引线移到内层容器（贴子项、不悬空） */
+${scope} .submenu {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+${scope} .submenu-inner {
+  margin-inline-start: 10px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--oas-color-border);
+  gap: 2px;
+}
+/* 无图标子项去掉空图标占位（缩进由导引线容器承担） */
+${scope} .item.sub .icon:empty {
+  display: none;
+}
+${scope} .item.sub {
+  padding-inline-start: 10px;
+}
+/* 底部：内缩分隔线替代通栏线 */
+${scope} .foot {
+  padding: 0;
+  margin: 10px 10px 2px;
+  border-top: 1px solid var(--oas-color-border);
+  background: transparent;
+}
+/* 折叠钮：幽灵按钮（内缩、圆角、居中），不再通栏 */
+${scope} [part='toggle'] {
+  margin: 6px 10px 8px;
+  width: calc(100% - 20px);
+  height: 32px;
+  border-top: 0;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+`
+
+/** 折叠钮 hover / 焦点环（展开与折叠共用；两处注入都带上）。 */
+const SIDEBAR_SKIN_TOGGLE_STATES = `
+[part='toggle']:hover {
+  background: var(--oas-color-bg-hover);
+  color: var(--oas-color-text-primary);
+}
+[part='toggle']:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: -2px;
+}
+`
+
+/** 折叠 rail 皮肤规则（带折叠守卫；组件 shadow / flyout portal 宿主两处注入）。 */
+const SIDEBAR_SKIN_COLLAPSED = `
+/* 分组徽章：首字符徽章放大到 rail 图标档（圆角方形）。
+   底色中性化（灰底灰环次级字）：组件缺省主色淡底会让普通分组与激活后代
+   分组同样泛蓝，rail 下激活态失去辨识度 */
+:host(:not([data-mobile])[collapsed]) .item-avatar {
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--oas-color-text-primary) 8%, var(--oas-color-bg-elevated));
+  box-shadow: inset 0 0 0 1px var(--oas-color-border);
+  color: var(--oas-color-text-secondary);
+}
+/* 激活后代的分组徽章：转主色底/环/字（rail 下子项隐身，激活态经父项保留） */
+:host(:not([data-mobile])[collapsed]) .item.child-selected .item-avatar {
+  background: color-mix(in srgb, var(--oas-color-primary) 14%, var(--oas-color-bg-elevated));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--oas-color-primary) 55%, transparent);
+  color: var(--oas-color-primary-text);
+}
+/* 折叠 rail 折叠钮：幽灵圆钮（内缩随 rail 收窄） */
+:host(:not([data-mobile])[collapsed]) [part='toggle'] {
+  margin: 6px 8px 8px;
+  width: calc(100% - 16px);
+  height: 32px;
+  border-top: 0;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* flyout 子项：与展开态子项同档紧凑排版 */
+:host(:not([data-mobile])[collapsed]) .flyout .item {
+  height: auto;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  color: var(--oas-color-text-secondary);
+  transition: background-color 0.15s, color 0.15s;
+}
+:host(:not([data-mobile])[collapsed]) .flyout .item:hover {
+  background: var(--oas-color-bg-hover);
+  color: var(--oas-color-text-primary);
+}
+:host(:not([data-mobile])[collapsed]) .flyout .item:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: -2px;
+}
+`
+
+/** 组件 shadowRoot 注入版：桌面展开态 + 折叠 rail + 折叠钮状态。 */
+const SIDEBAR_SKIN =
+  expandedSkinRules(':host(:not([collapsed]))') +
+  SIDEBAR_SKIN_TOGGLE_STATES +
+  SIDEBAR_SKIN_COLLAPSED
+
+/** 移动抽屉 portal 宿主注入版：无守卫展开态（宿主 shadow 内只有抽屉面板）。 */
+const SIDEBAR_SKIN_DRAWER = expandedSkinRules('') + SIDEBAR_SKIN_TOGGLE_STATES
+
+/** 幂等注入一份皮肤到指定 shadowRoot。
+ * 组件的浮层 portal 宿主把组件样式表挂在 adoptedStyleSheets（Chromium 级联序
+ * 在普通 <style> 元素之后，后注的 <style> 会被压住）——皮肤同样走 adopted 并
+ * 追加到列表末尾保证生效；环境不支持时回退 <style> 元素（WeakSet + DOM 标记
+ * 双保险幂等；portal 宿主关闭即销毁，WeakSet 引用随 GC 回收，重开自动重注）。 */
+const skinInjectedRoots = new WeakSet<ShadowRoot>()
+
+function injectSidebarSkin(root: ShadowRoot, css: string): void {
+  if (skinInjectedRoots.has(root)) return
+  skinInjectedRoots.add(root)
+  const canAdopt =
+    typeof CSSStyleSheet !== 'undefined' &&
+    'replaceSync' in CSSStyleSheet.prototype &&
+    'adoptedStyleSheets' in root
+  if (canAdopt) {
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(css)
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
+    return
+  }
+  if (root.querySelector(`style[${SIDEBAR_SKIN_ATTR}]`) !== null) return
+  const style = document.createElement('style')
+  style.setAttribute(SIDEBAR_SKIN_ATTR, '')
+  style.textContent = css
+  root.appendChild(style)
+}
+
+/** 给侧栏组件 shadowRoot 注入站点皮肤（boot 时组件已完成首连渲染；极端时序
+ * （升级晚于 boot）下 shadowRoot 未就绪，rAF 重试兜底）。 */
+function bootSidebarSkin(): void {
+  const sidebar = document.getElementById('docs-sidebar')
+  if (!sidebar) return
+  let tries = 0
+  const injectHost = (): void => {
+    const root = sidebar.shadowRoot
+    if (root !== null) {
+      injectSidebarSkin(root, SIDEBAR_SKIN)
+      // boot 前抽屉已打开的边缘时序：宿主已存在则一并补注
+      const drawerHost = document.querySelector('[data-oas-sidebar-drawer-portal]')
+      if (drawerHost?.shadowRoot) injectSidebarSkin(drawerHost.shadowRoot, SIDEBAR_SKIN_DRAWER)
+      return
+    }
+    if (tries++ < 30) requestAnimationFrame(injectHost)
+  }
+  injectHost()
 }
 
 /**
@@ -229,6 +522,10 @@ function bootMobileDrawer(): void {
 
   const syncMenuOpen = (): void => {
     appbar()?.toggleAttribute('menu-open', sidebar()?.hasAttribute('drawer-open') ?? false)
+    // 抽屉面板经 portal 渲染到 body 级宿主 shadow（组件样式随宿主注入，站点皮肤
+    // 够不着）：开合边沿宿主已就位，补注一份无守卫展开态皮肤（幂等）
+    const drawerHost = document.querySelector('[data-oas-sidebar-drawer-portal]')
+    if (drawerHost?.shadowRoot) injectSidebarSkin(drawerHost.shadowRoot, SIDEBAR_SKIN_DRAWER)
   }
   const closeDrawer = (): void => {
     sidebar()?.removeAttribute('drawer-open')
@@ -319,6 +616,7 @@ function boot(): void {
   bootShellControls()
   bootSidebarNav()
   bootSidebarCollapsedRail()
+  bootSidebarSkin()
   bootMobileDrawer()
   bootCodeCopy()
   bootSearch()

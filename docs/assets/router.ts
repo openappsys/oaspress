@@ -284,13 +284,14 @@ function syncShell(doc: Document): void {
     currentBar.replaceChildren(...Array.from(newBar.childNodes))
   }
 
-  // 页脚：有则替换子节点，无则移除，新出现则插到上下页之后
+  // 页脚：有则替换子节点，无则移除，新出现则插到壳层之后
+  //（页脚在 .docs-shell 之外整宽铺开；上下页已移进中间列，不作插入锚点）
   const newFooter = doc.querySelector('footer.docs-footer')
   const currentFooter = document.querySelector('footer.docs-footer')
   if (newFooter && currentFooter) {
     currentFooter.replaceChildren(...Array.from(newFooter.childNodes))
   } else if (newFooter && !currentFooter) {
-    document.querySelector('nav.docs-pager')?.after(document.adoptNode(newFooter))
+    document.querySelector('.docs-shell')?.after(document.adoptNode(newFooter))
   } else if (!newFooter && currentFooter) {
     currentFooter.remove()
   }

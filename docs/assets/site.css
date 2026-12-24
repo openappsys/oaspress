@@ -38,8 +38,20 @@ html {
   transform: none;
 }
 
+/* 页脚贴底（sticky footer）：body 为 flex 列，.docs-shell flex:1 0 auto 占满
+   剩余高度把页脚推到底；内容超一屏时页脚随文档流落在文档底部（非吸附）。
+   逐项核对过 body 子元素在 flex 列下不制造空隙：
+   - skip link / 顶栏 oas-app-bar 是 position:fixed，绝对定位子元素不是 flex
+     item、不参与布局，不占位；
+   - oas-command（搜索弹层宿主，display:block）/ oas-back-top 是空宿主，
+     浮层在各自 shadow / portal 内，流内高度恒为 0；
+   - .docs-footer flex-shrink:0，短内容时不被压缩。SPA 换页只替换
+     .docs-shell 子节点与 footer 子节点（或原位插入 footer），不破坏 flex 顺序。 */
 body {
   margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
   background: var(--oas-color-bg);
   color: var(--oas-color-text-primary);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC',
@@ -267,8 +279,16 @@ oas-command.docs-search-command:not(:defined) {
 
 /* ── 三栏壳层 ─────────────────────────────────────────── */
 
+/* flex 列下的壳层：flex:1 0 auto 占满视口剩余高度，把页脚推到底（贴底）；
+   内容超一屏时随文档流增长，页脚落在文档底部。width:100% 配合 max-width
+   保持居中盒宽 */
 .docs-shell {
   display: grid;
+  flex: 1 0 auto;
+  /* width:100% 必须 border-box：content-box 下 padding 会撑破视口宽
+     （移动端 padding-inline 16 → 总宽 = 100% + 32px 横向溢出） */
+  box-sizing: border-box;
+  width: 100%;
   grid-template-columns: var(--docs-sidebar-width) minmax(0, 1fr) var(--docs-toc-width);
   gap: 28px;
   max-width: var(--docs-max-width);
@@ -277,11 +297,22 @@ oas-command.docs-search-command:not(:defined) {
   align-items: start;
 }
 
+/* 中间列：正文 + 上下页同列，上下页左右缘与正文列对齐（不再整宽铺开）。
+   grid 子项默认 min-width:auto 会被长内容撑出轨道，min-width:0 允许收缩 */
+.docs-main-col {
+  min-width: 0;
+}
+
 .docs-sidebar-col {
   position: sticky;
   top: calc(var(--docs-topbar-height) + 8px);
-  height: calc(100vh - var(--docs-topbar-height) - 16px);
-  /* 右侧分隔线：栏位与正文之间的视觉分界（透明侧栏替代默认灰底） */
+  /* 高度随内容（短菜单紧凑，不再撑满整屏留白）；max-height 限在视口内
+     （栏位静止时顶缘在 topbar+20px 壳层内距处，须留 28px 余量保证底部
+     折叠钮在首屏完整可见），长菜单由 oas-sidebar 内部 .panel 滚动 */
+  height: auto;
+  max-height: calc(100vh - var(--docs-topbar-height) - 28px);
+  /* 右侧分隔线：栏位与正文之间的视觉分界（透明侧栏替代默认灰底），
+     只随侧栏自身高度，不再贯穿整屏 */
   border-inline-end: 1px solid var(--oas-color-border);
   padding-inline-end: 12px;
 }
@@ -291,11 +322,22 @@ oas-command.docs-search-command:not(:defined) {
      保持组件自带的纵向 flex 语义（菜单列表伸展 + 折叠钮固定在底部）。
      width 只在展开态写 100%：折叠态交给组件 :host([collapsed]) 自己的
      64px 规则——外链样式对 :host 恒优先（无视特异性），若折叠态也写
-     width 会把组件 expand-on-hover 的悬停临时展开（220px）一并压死 */
+     width 会把组件 expand-on-hover 的悬停临时展开（220px）一并压死。
+     高度不硬撑 100%：随内容紧凑，长菜单由桌面断点的 max-height
+     （见下方媒体查询）交给内部 .panel（overflow-y:auto）滚动 */
   --oas-sidebar-bg: transparent;
   display: flex;
   flex-direction: column;
-  height: 100%;
+  height: auto;
+}
+
+/* 桌面断点：长菜单限高在视口内，内部 .panel 滚动（panel 带 part=panel，
+   组件自身 overflow-y:auto + flex 收缩语义，宿主限高即生效）。
+   移动抽屉（data-mobile）面板是 fixed 全高，不受本规则影响，故按断点限定 */
+@media (min-width: 769px) {
+  .docs-sidebar {
+    max-height: calc(100vh - var(--docs-topbar-height) - 28px);
+  }
 }
 
 .docs-sidebar:not([collapsed]) {
@@ -316,6 +358,37 @@ oas-command.docs-search-command:not(:defined) {
   .docs-shell:has(.docs-sidebar[collapsed]) .docs-sidebar-col {
     padding-inline-end: 0;
     border-inline-end: none;
+  }
+}
+
+/* 折叠 rail 悬停 / 聚焦展开浮层（宿主级外壳）：
+   expand-on-hover 临时展开时宿主背景是站点侧的透明铺底，正文标题会从展开
+   面板下透出重叠。悬停 / 键盘聚焦（focus-within）时给宿主实底 + 圆角 + 边框
+   + 投影，成为真正的浮层；颜色全走主题 token（含暗色变体），明暗自动。
+   组件 :host 的展开宽度与层级不变（叠在正文之上），此处只补「浮层外壳」；
+   边框仅浮动态出现（box-sizing: border-box，总宽不变，内容区随边框微缩）。
+   仅桌面：≤768px 折叠宽度语义不适用（覆盖式抽屉）。 */
+@media (min-width: 769px) {
+  .docs-sidebar[collapsed] {
+    transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .docs-sidebar[collapsed]:hover,
+  .docs-sidebar[collapsed]:focus-within {
+    --oas-sidebar-bg: var(--oas-color-bg);
+    background: var(--oas-color-bg);
+    border: 1px solid var(--oas-color-border);
+    border-radius: 12px;
+    box-shadow: var(
+      --oas-shadow-lg,
+      0 8px 24px color-mix(in srgb, var(--oas-color-text-primary) 16%, transparent)
+    );
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-sidebar[collapsed] {
+    transition: none;
   }
 }
 
@@ -566,7 +639,7 @@ html.dark .docs-code pre span {
    行号列横向滚动时保持固定可见：::before 用 position:sticky 钉在滚动视口起侧
    （代码区恒 LTR → 起侧即左）；行号块同时去掉 pre 的横向内距，让「视口约束边
    与内容边」重合——sticky 钉边不留缝隙，行号列（含两侧间隙带）的不透明背景
-   完整盖住从其下方滚过的内容。背景用代码区同款 Shiki 双主题背景变量（内联在
+   完整盖住从其下方滚过的内容。背景用与代码区一致的 Shiki 双主题背景变量（内联在
    pre 上的自定义属性继承到 ::before），明暗主题各自适配。
    占位总宽与普通块一致（16px + 2em + 1.25em）。 */
 .docs-code.line-numbers pre {
@@ -638,13 +711,13 @@ html.dark .docs-code-plain {
 
 /* ── 上下页 ───────────────────────────────────────────── */
 
+/* 上下页随中间列（正文列）铺开：与正文左右缘对齐，不再整宽居中。
+   只有 prev / next 一半时由 1fr 1fr 保持标准左右布局（占位 span 占左格） */
 .docs-pager {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
-  max-width: var(--docs-max-width);
-  margin: 0 auto;
-  padding: 8px 24px 56px;
+  padding: 8px 0 56px;
 }
 
 .docs-pager-item {
@@ -689,6 +762,12 @@ html.dark .docs-code-plain {
 /* ── 页脚 / 回到顶部 ──────────────────────────────────── */
 
 .docs-footer {
+  /* flex 列中 margin: 0 auto 会把 used cross size 变成 fit-content（页脚收窄、
+     与壳层左右缘不齐）——显式 width:100% + border-box 拉满，配合 max-width
+     与 margin auto 保持居中盒宽，与 .docs-shell 同缘对齐；flex-shrink:0 防压缩 */
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 100%;
   max-width: var(--docs-max-width);
   margin: 0 auto;
   padding: 20px 24px 48px;
