@@ -1,17 +1,18 @@
 /**
  * 客户端路由：拦截站内链接 → fetch 目标页 HTML → 只替换内容区并更新 URL
- * （history.pushState），壳层（oas-app-bar / oas-menu 侧栏导航 / 主题开关）保持不动。
+ * （history.pushState），壳层（oas-app-bar / 侧栏导航树 / 主题开关）保持不动。
  *
  * - 前进 / 后退：popstate 按 location.href 重新加载（不 push）
  * - 预取：pointerenter / focusin 委托到站内链接，后台拉取进 LRU 缓存（上限 20 条）
  * - 换页后按原顺序重跑新内容里的 <script>（页内 demo 绑定依赖）
- * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、侧栏导航 items / value /
- *   expanded、title 与 head SEO 元信息（description / canonical / OG / twitter / JSON-LD）
+ * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、侧栏导航树
+ *   （桌面 + 抽屉两棵，见 syncSideNavs）、title 与 head SEO 元信息
+ *   （description / canonical / OG / twitter / JSON-LD）
  * - 换页前派发 oaspress:before-leave（移动抽屉等浮层据此收起）
  * - dev 内容热更新：refreshCurrentPageAsync 对当前路由原地换内容（不滚动、
  *   不移动焦点、不写 history，保留阅读位置），由 client.ts 的 HMR 事件触发；
  *   路由已不存在 / fetch 失败回退整页刷新
- * - 多语言：同步 `<html lang>` 与 `<html dir>`、侧栏导航 items（不同语言的侧栏文案 /
+ * - 多语言：同步 `<html lang>` 与 `<html dir>`、侧栏导航树（不同语言的分组文案 /
  *   链接）、顶栏（标题 / 导航链接 / 语言控件与主题开关）、抽屉标题与方向、页脚与回到
  *   顶部 tooltip；语言控件换页后回填当前语言
  * - 过渡：document.startViewTransition 可用且未开启减少动效偏好时包裹 DOM 替换
@@ -37,8 +38,8 @@ let booted = false
  */
 let renderedPath = typeof location === 'undefined' ? '' : location.pathname + location.search
 
-/** hover / focus 预取去重：同一链接元素只预取一次 */
-const prefetched = new WeakSet<HTMLAnchorElement>()
+/** 同一 URL 的在途 HTML 请求（预取与点击并发时复用同一 Promise，只发一次网络请求） */
+const inflightFetches = new Map<string, Promise<string | null>>()
 
 /** 缓存 key：origin + pathname + search（hash 不参与） */
 function cacheKey(url: URL): string {
@@ -359,6 +360,48 @@ function syncShellState(pathname: string): void {
 }
 
 /**
+ * 侧栏导航树同步（原生披露式导航树，桌面 + 抽屉两棵，靠 data-docs-nav 配对）：
+ * - 用新文档对应 nav 的子节点整体替换当前 nav（分组文案 / 链接 / aria-current
+ *   全部来自新页：切语言后文案与链接更新，404 页 aria-current 全无）；
+ * - aria-label 一并同步（切语言后导航可读名称更新）；
+ * - 展开状态取「旧展开集合 ∪ 新页初始集合」：用户手动展开的分组跨页保留，
+ *   当前页所在分组由新页初始展开态自动带入；
+ * - 面板 inert 与 aria-expanded 同步落盘（新页 SSR HTML 无 inert——渐进增强
+ *   由脚本启用收起隐藏；克隆进当前文档后在此补齐）。
+ */
+function syncSideNavs(doc: Document): void {
+  for (const currentNav of document.querySelectorAll('[data-docs-nav]')) {
+    const key = currentNav.getAttribute('data-docs-nav') ?? ''
+    const incomingNav = doc.querySelector(`[data-docs-nav="${key}"]`)
+    if (!(incomingNav instanceof Element)) continue
+    const openIndexSet = (root: ParentNode): Set<string> => {
+      const indexes = new Set<string>()
+      for (const btn of root.querySelectorAll('.docs-side-group-btn')) {
+        if (btn.getAttribute('aria-expanded') === 'true') {
+          indexes.add(btn.getAttribute('data-group-index') ?? '')
+        }
+      }
+      return indexes
+    }
+    const preservedOpen = openIndexSet(currentNav)
+    const incomingOpen = openIndexSet(incomingNav)
+    const label = incomingNav.getAttribute('aria-label')
+    if (label !== null) currentNav.setAttribute('aria-label', label)
+    currentNav.replaceChildren(
+      ...Array.from(incomingNav.childNodes).map((node) => node.cloneNode(true)),
+    )
+    for (const btn of currentNav.querySelectorAll<HTMLElement>('.docs-side-group-btn')) {
+      const index = btn.getAttribute('data-group-index') ?? ''
+      const open = preservedOpen.has(index) || incomingOpen.has(index)
+      btn.setAttribute('aria-expanded', String(open))
+      const panelId = btn.getAttribute('aria-controls')
+      const panel = panelId !== null ? document.getElementById(panelId) : null
+      if (panel instanceof HTMLElement) panel.toggleAttribute('inert', !open)
+    }
+  }
+}
+
+/**
  * 用解析出的新文档替换内容区 / 上下页 / TOC，并同步元信息与壳层。
  * 不处理滚动 / 焦点 / 历史记录——由调用方按场景决定（SPA 换页滚动聚焦并
  * pushState；dev 内容热更新全部不动，保留阅读位置）。结构不符返回 null
@@ -392,29 +435,9 @@ function replaceDocument(doc: Document, url: URL): HTMLElement | null {
     currentToc.replaceChildren(...Array.from(newToc.childNodes))
   }
 
-  // 侧栏导航菜单（桌面 #docs-nav-menu 与抽屉内的 .docs-nav-menu 一并同步）：
-  // items（不同语言的分组文案 / 链接可能不同）与 value（当前页高亮；404 为空不高亮）
-  // 取新页；expanded 取「旧展开集合 ∪ 新页初始集合」——保留用户手动展开的分组
-  // （client 的 oas-expand-change 回写让属性始终反映最新集合，这里直接读属性合并；
-  // 桌面菜单恒 inline，与抽屉菜单同一套逻辑，无折叠特例）
-  const newMenu = doc.querySelector('#docs-nav-menu')
-  const newItems = newMenu?.getAttribute('items') ?? null
-  const newValue = newMenu?.getAttribute('value') ?? url.pathname
-  const parseExpanded = (raw: string | null | undefined): string[] => {
-    try {
-      const parsed: unknown = JSON.parse(raw ?? '[]')
-      return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
-    } catch {
-      return []
-    }
-  }
-  const incomingExpanded = parseExpanded(newMenu?.getAttribute('expanded'))
-  for (const menu of document.querySelectorAll('.docs-nav-menu')) {
-    if (newItems !== null) menu.setAttribute('items', newItems)
-    menu.setAttribute('value', newValue)
-    const merged = new Set([...parseExpanded(menu.getAttribute('expanded')), ...incomingExpanded])
-    menu.setAttribute('expanded', JSON.stringify([...merged]))
-  }
+  // 侧栏导航树（桌面 + 抽屉两棵）随新页同步：结构 / 文案 / aria-current /
+  // 展开状态（旧展开集合 ∪ 新页初始集合），见 syncSideNavs
+  syncSideNavs(doc)
 
   // 移动抽屉（body 级单例，SPA 换页不替换）：title（组件升级后吸收宿主 title，
   // 重设属性即更新标题缓存）与 placement（RTL 站点从右滑出）随新文档同步
@@ -428,7 +451,7 @@ function replaceDocument(doc: Document, url: URL): HTMLElement | null {
   }
 
   // 桌面折叠按钮（aside 常驻，不随换页替换）：i18n 标签随新文档同步
-  // （aria-label / 字符由 client 按当前折叠状态刷新，见 oaspress:after-swap）
+  // （可见文案由 client 在 oaspress:after-swap 按当前展开状态刷新）
   const newCollapse = doc.querySelector('#docs-sidebar-collapse')
   const currentCollapse = document.querySelector('#docs-sidebar-collapse')
   if (newCollapse && currentCollapse) {
@@ -505,14 +528,29 @@ async function refreshCurrentPage(): Promise<void> {
 }
 
 /** 拉取整页 HTML；失败 / 非 200 返回 null（由调用方决定兜底路径） */
-async function fetchPageHtml(url: URL, signal: AbortSignal): Promise<string | null> {
+async function fetchPageHtml(url: URL, signal?: AbortSignal): Promise<string | null> {
   try {
-    const response = await fetch(url, { headers: { Accept: 'text/html' }, signal })
+    const response = await fetch(url, { headers: { Accept: 'text/html' }, signal: signal ?? null })
     if (!response.ok) return null
     return await response.text()
   } catch {
     return null
   }
+}
+
+/**
+ * 按 URL 共享在途请求：pointerenter 预取尚未返回时紧接着点击，复用同一网络请求，
+ * 不重复 fetch（共享请求不带单次导航的 abort signal，过期结果由 seq 守卫丢弃）。
+ */
+function fetchHtmlShared(url: URL): Promise<string | null> {
+  const key = cacheKey(url)
+  const existing = inflightFetches.get(key)
+  if (existing) return existing
+  const task = fetchPageHtml(url).finally(() => {
+    if (inflightFetches.get(key) === task) inflightFetches.delete(key)
+  })
+  inflightFetches.set(key, task)
+  return task
 }
 
 async function navigate(url: URL, options: { push: boolean }): Promise<void> {
@@ -525,15 +563,14 @@ async function navigate(url: URL, options: { push: boolean }): Promise<void> {
 
   const seq = ++navigationSeq
   currentFetch?.abort()
-  const abort = new AbortController()
-  currentFetch = abort
+  currentFetch = null
 
   const key = cacheKey(url)
   let html = cachedHtml(key)
   if (html === undefined) {
-    const fetched = await fetchPageHtml(url, abort.signal)
+    const fetched = await fetchHtmlShared(url)
     if (fetched === null) {
-      if (abort.signal.aborted) return // 被更新的导航取消：静默让位
+      if (seq !== navigationSeq) return // 期间发起了更新的导航：丢弃本次结果
       location.href = url.href // 网络 / 非 200：整页导航兜底
       return
     }
@@ -563,24 +600,18 @@ async function navigate(url: URL, options: { push: boolean }): Promise<void> {
   renderedPath = url.pathname + url.search
 }
 
-/** pointerenter / focusin 预取：不阻塞导航，失败静默（真正导航时自然重试） */
+/** pointerenter / focusin 预取：不阻塞导航，失败静默（下次悬停可重试，在途请求全局复用） */
 function maybePrefetch(anchor: HTMLAnchorElement): void {
-  if (!booted || prefetched.has(anchor)) return
+  if (!booted) return
   const url = routableUrlFrom(anchor)
   if (!url) return
-  prefetched.add(anchor)
   const key = cacheKey(url)
-  if (cache.has(key)) return
-  void fetch(url, { headers: { Accept: 'text/html' } })
-    .then(async (response) => {
-      if (!response.ok) return
-      const html = await response.text()
-      cache.set(key, html)
-      trimCache()
-    })
-    .catch(() => {
-      // 预取失败静默
-    })
+  if (cache.has(key) || inflightFetches.has(key)) return
+  void fetchHtmlShared(url).then((html) => {
+    if (html === null) return
+    cache.set(key, html)
+    trimCache()
+  })
 }
 
 function onClick(event: MouseEvent): void {
@@ -622,7 +653,7 @@ export function bootRouter(): void {
 }
 
 /**
- * 供壳层交互（sidebar oas-select）调用的编程式导航：
+ * 供壳层交互（顶栏导航分组下拉 / 语言切换）调用的编程式导航：
  * 路由可用走 SPA 换页，不可路由 / 未启动时回退整页跳转。
  */
 export function navigateTo(target: string): void {

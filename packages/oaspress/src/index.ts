@@ -78,8 +78,7 @@ export {
   type BreadcrumbInput,
   buildPager,
   buildSidebarVm,
-  buildMenuVm,
-  type MenuNavItem,
+  renderSidebarNav,
   relPrefix,
   renderFooter,
 } from './layout.js'

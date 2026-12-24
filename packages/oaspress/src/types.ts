@@ -12,7 +12,7 @@ export interface NavItem {
 export interface SidebarLink {
   text: string
   link: string
-  /** 可选：内置图标名（走 @oas-ui/icons 注册表）。折叠态侧栏只显示带 icon / avatar 的项。 */
+  /** 可选：内置图标名（走 @oas-ui/icons 注册表）。构建期内联为子链接前导 SVG，未注册的名字静默省略。 */
   icon?: string
 }
 
@@ -20,7 +20,7 @@ export interface SidebarLink {
 export interface SidebarGroup {
   text: string
   items: SidebarLink[]
-  /** 可选：内置图标名（走 @oas-ui/icons 注册表）。有 children + icon 的分组折叠后显示为图标，悬停 / 点击弹 flyout。 */
+  /** 可选：内置图标名（走 @oas-ui/icons 注册表）。构建期内联为分组按钮前导 SVG，未注册的名字静默省略。 */
   icon?: string
 }
 

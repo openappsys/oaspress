@@ -46,17 +46,11 @@ const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
  * 显式忽略清单：key = 规则 id，value = 原因说明（谁产生、为何站点侧无法修复）。
  * 保持为空是目标；任何新增都必须在这里写明理由并同步 README「无障碍门禁」。
  * 未在清单里的 violation 一律计失败，不静默放过。
+ * 当前状态：空（0 忽略）——侧栏换用原生披露式导航树后，历史 oas-menu 组件
+ * shadow 内 aria-label 与可见文本不一致触发的 label-content-name-mismatch
+ * 误报已随组件移除而根除。
  */
-const IGNORED_RULES = new Map([
-  [
-    'label-content-name-mismatch',
-    '侧栏 oas-menu inline 分组父项（disclosure 菜单）：组件给每个菜单项写 aria-label=' +
-      '自身 label（折叠图标轨的兜底可访问名），而 inline 展开态的子项 DOM 位于父项 li ' +
-      '之内，axe 把后代子项的可见文本一并计入父项「标签内容」，与「父项可访问名 = ' +
-      '分组名本身」的 disclosure 惯例冲突——属规则对该形态的误报；子项 DOM 与 aria-label ' +
-      '都在组件 shadow 内，站点侧按零注入约定不可改写。',
-  ],
-])
+const IGNORED_RULES = new Map()
 
 /** 扫描页面清单（preview 服务器相对路径）。404 用不存在的路由验证。 */
 const SCAN_PAGES = [

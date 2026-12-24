@@ -7,10 +7,11 @@
  *  3. 嵌套容器渲染（alert 套 alert，两层均正确闭合）；
  *  4. 行号列横向滚动固定（light/dark 截图自查）；
  *  5. 搜索高亮 mark（build 产物）；
- *  6. 侧栏导航（oas-menu）：inline 初始展开 / 分组点击展开回写 expanded / 叶子链接
- *     SPA 换页（手动展开组保留）、底部总开关（收起全部分组 ↔ 展开全部分组，
- *     恒 inline 文字树、无图标轨无 flyout）、移动抽屉（汉堡开合 / menu-open 同步 /
- *     链接点击关闭 / Esc 关闭）。
+ *  6. 侧栏导航（原生披露式导航树）：初始展开与 aria-current 唯一、无菜单角色、
+ *     分组 disclosure 点击/键盘开合（aria-expanded ↔ panel inert 同步）、叶子链接
+ *     鼠标/键盘 SPA 换页（手动展开组保留、marker 保留）、底部总开关三段循环
+ *     （收起 ↔ 展开全部分组，列宽恒定）、移动抽屉（汉堡开合 / menu-open 同步 /
+ *     分组开合 / 链接点击关闭 / Esc 关闭）、语言切换后侧栏英文同步、/ar RTL。
  * 截图输出到 scripts/tmp-preview-shots/。
  */
 import { spawn } from 'node:child_process'
@@ -326,147 +327,249 @@ async function main() {
     check('XSS 样查询词无注入元素', xss === 0, `injected=${xss}`)
     await page.keyboard.press('Escape')
 
-    /* ── 6. 侧栏导航（oas-menu）：inline 展开 / SPA / 折叠图标轨 / 移动抽屉 ── */
-    await page.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
+    /* ── 6. 侧栏导航（原生披露式导航树）：disclosure / SPA / 总开关 / 抽屉 / 多语言 ── */
+    await page.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
     await page.waitForTimeout(900)
 
-    // inline 初始态：当前组（指南 __g_0）展开、value 高亮当前页
-    await page.evaluate(() => { window.__navMarker = 1 })
-    const inlineState = await page.evaluate(() => {
-      const menu = document.getElementById('docs-nav-menu')
-      const groups = menu?.shadowRoot?.querySelectorAll('[part="item"][aria-haspopup]') ?? []
+    // 6.1 桌面初始态：<nav> 结构、无菜单角色、当前页唯一高亮、当前组展开其余收起
+    await page.evaluate(() => { window.__m = 1 })
+    const navInit = await page.evaluate(() => {
+      const nav = document.getElementById('docs-nav-desktop')
+      const groups = [...(nav?.querySelectorAll('.docs-side-group-btn') ?? [])]
+      const panelInert = (index) => {
+        const btn = groups[index]
+        const panel = btn ? document.getElementById(btn.getAttribute('aria-controls') ?? '') : null
+        return panel === null ? null : panel.hasAttribute('inert')
+      }
+      const currentLinks = [...(nav?.querySelectorAll('.docs-side-link[aria-current="page"]') ?? [])]
       return {
-        mode: menu?.getAttribute('mode'),
-        value: menu?.getAttribute('value'),
-        expanded: menu?.getAttribute('expanded') ?? '',
-        firstGroupExpanded: groups[0]?.getAttribute('aria-expanded'),
-        count: groups.length,
+        isNav: nav !== null && nav.tagName === 'NAV',
+        menuRoles: nav?.querySelectorAll('[role="menu"],[role^="menuitem"]').length ?? -1,
+        groupCount: groups.length,
+        currentCount: currentLinks.length,
+        currentText: currentLinks[0]?.textContent?.trim() ?? '',
+        g0Expanded: groups[0]?.getAttribute('aria-expanded') ?? '',
+        g1Expanded: groups[1]?.getAttribute('aria-expanded') ?? '',
+        g0Inert: panelInert(0),
+        g1Inert: panelInert(1),
       }
     })
     check(
-      '侧栏 inline：初始当前组展开且 value 高亮当前页',
-      inlineState.mode === 'inline' && inlineState.value === '/' &&
-        inlineState.firstGroupExpanded === 'true' && inlineState.count === 2,
-      JSON.stringify(inlineState),
+      '桌面侧栏：<nav> 语义、无菜单角色、当前页唯一 aria-current（组件演示）、初始只展开当前组',
+      navInit.isNav && navInit.menuRoles === 0 && navInit.groupCount === 2 &&
+        navInit.currentCount === 1 && navInit.currentText === '组件演示' &&
+        navInit.g0Expanded === 'false' && navInit.g0Inert === true &&
+        navInit.g1Expanded === 'true' && navInit.g1Inert === false,
+      JSON.stringify(navInit),
     )
 
-    // 手动展开第二组 → oas-expand-change 回写 expanded 属性
-    await page.evaluate(() => {
-      const menu = document.getElementById('docs-nav-menu')
-      const group = menu?.shadowRoot?.querySelectorAll('[part="item"][aria-haspopup]')[1]
-      group?.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }))
+    // 6.2 分组 disclosure：点开 → aria-expanded=true、panel 无 inert、面板展开；再点收回
+    // （收拢断言量测面板高度：overflow:hidden 裁剪不改变子元素自身 rect，
+    //   面板 grid 0fr 收拢后高度为 0 才是真实视觉收起）
+    const readGroup = () => page.evaluate(() => {
+      const btn = document.getElementById('ds-gbtn-0')
+      const panel = document.getElementById(btn?.getAttribute('aria-controls') ?? '')
+      const link = panel?.querySelector('.docs-side-link')
+      return {
+        expanded: btn?.getAttribute('aria-expanded') ?? '',
+        inert: panel === null ? null : panel.hasAttribute('inert'),
+        panelH: panel?.getBoundingClientRect().height ?? -1,
+        linkH: link?.getBoundingClientRect().height ?? 0,
+        chevron: btn === null ? '' : getComputedStyle(btn.querySelector('.docs-side-chevron') ?? btn).transform,
+      }
     })
-    await page.waitForFunction(
-      () => (document.getElementById('docs-nav-menu')?.getAttribute('expanded') ?? '').includes('__g_1'),
-      { timeout: 5000 },
+    await page.click('#ds-gbtn-0')
+    await page.waitForTimeout(400)
+    const opened = await readGroup()
+    check(
+      '点分组展开：aria-expanded=true、panel 无 inert、面板展开、chevron 转正',
+      opened.expanded === 'true' && opened.inert === false && opened.panelH > 0 && opened.linkH > 0 &&
+        (opened.chevron === 'none' || opened.chevron === 'matrix(1, 0, 0, 1, 0, 0)'),
+      JSON.stringify(opened),
     )
-    check('分组点击展开并回写 expanded 属性', true)
+    await page.click('#ds-gbtn-0')
+    await page.waitForTimeout(400)
+    const closed = await readGroup()
+    check(
+      '再点收起：aria-expanded=false、panel 恢复 inert、面板收拢为 0（链接被裁剪不可见）、chevron 转向 inline-end',
+      closed.expanded === 'false' && closed.inert === true && closed.panelH === 0 &&
+        closed.chevron === 'matrix(0, -1, 1, 0, 0, 0)',
+      JSON.stringify(closed),
+    )
 
-    // 键盘路径：分组点击（不派发 oas-select）之后立即键盘选中叶子，仍可正常 SPA 导航
-    //（回归锁定：锚点点击标记滞留曾会误抑制键盘 Enter 的兜底导航）
-    await page.evaluate(() => {
-      const menu = document.getElementById('docs-nav-menu')
-      menu?.shadowRoot?.querySelector('ul.menu')?.focus()
-    })
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('ArrowDown')
+    // 6.3 键盘可达：focus 分组按钮 Enter 展开；focus 叶子链接 Enter 走原生锚点 SPA
+    await page.focus('#ds-gbtn-0')
     await page.keyboard.press('Enter')
-    await page.waitForTimeout(200)
+    await page.waitForTimeout(400)
+    const kbOpen = await page.evaluate(() => document.getElementById('ds-gbtn-0')?.getAttribute('aria-expanded'))
+    check('键盘 Enter 切换分组展开', kbOpen === 'true', String(kbOpen))
+    await page.focus('#docs-nav-desktop a.docs-side-link[href="/custom-page"]')
     await page.keyboard.press('Enter')
-    await page.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
-    const afterKeyboardNav = await page.evaluate(() => ({
-      pathname: location.pathname,
-      value: document.getElementById('docs-nav-menu')?.getAttribute('value'),
-      markerKept: window.__navMarker === 1,
-    }))
-    check('键盘选中叶子 SPA 导航（分组点击后立即操作不被抑制）', afterKeyboardNav.pathname === '/components/demo' && afterKeyboardNav.value === '/components/demo' && afterKeyboardNav.markerKept, JSON.stringify(afterKeyboardNav))
-
-    // 菜单叶子链接（shadow 内 <a>）点击 → SPA 换页：URL / value 更新、手动展开组保留、无整页刷新
-    await page.evaluate(() => {
-      const menu = document.getElementById('docs-nav-menu')
-      const anchor = menu?.shadowRoot?.querySelector('a.item[href="/custom-page"]')
-      anchor?.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }))
-    })
     await page.waitForFunction(() => location.pathname === '/custom-page', { timeout: 10_000 })
     await page.waitForTimeout(400)
+    const kbNav = await page.evaluate(() => ({ markerKept: window.__m === 1 }))
+    check('键盘 Enter 点叶子链接走 SPA（marker 保留，非整页刷新）', kbNav.markerKept)
+
+    // 6.4 真实鼠标点击叶子链接：SPA 换页、高亮迁移、手动展开组保留、组名可见
+    await page.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+    await page.waitForTimeout(900)
+    await page.evaluate(() => { window.__m = 1 })
+    // 手动展开指南组（模拟用户操作）
+    await page.click('#ds-gbtn-0')
+    await page.waitForTimeout(400)
+    // 预取与点击并发去重回归：人为把目标 HTML 响应延迟 150ms，确保悬停预取还在途时
+    // 就紧接着点下去——预取与导航共享在途请求，只发 1 次 HTML 请求
+    await page.route('**/custom-page', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      await route.continue()
+    })
+    let targetHtmlRequests = 0
+    const onTargetRequest = (request) => {
+      const url = new URL(request.url())
+      if (url.pathname === '/custom-page' &&
+          (request.resourceType() === 'fetch' || request.resourceType() === 'document')) {
+        targetHtmlRequests += 1
+      }
+    }
+    page.on('request', onTargetRequest)
+    try {
+      await page.hover('#docs-nav-desktop a.docs-side-link[href="/custom-page"]')
+      await page.click('#docs-nav-desktop a.docs-side-link[href="/custom-page"]')
+      await page.waitForFunction(() => location.pathname === '/custom-page', { timeout: 10_000 })
+      await page.waitForTimeout(400)
+    } finally {
+      page.off('request', onTargetRequest)
+      await page.unroute('**/custom-page')
+    }
+    check(
+      '悬停预取未返回即点击：在途请求去重，仅发 1 次目标 HTML 请求',
+      targetHtmlRequests === 1,
+      `requests=${targetHtmlRequests}`,
+    )
     const afterSpa = await page.evaluate(() => {
-      const menu = document.getElementById('docs-nav-menu')
+      const nav = document.getElementById('docs-nav-desktop')
+      const currentLinks = [...(nav?.querySelectorAll('.docs-side-link[aria-current="page"]') ?? [])]
+      const guideBtn = document.getElementById('ds-gbtn-0')
+      const groupTexts = [...(nav?.querySelectorAll('.docs-side-group-text') ?? [])]
       return {
-        markerKept: window.__navMarker === 1,
-        value: menu?.getAttribute('value'),
-        expanded: menu?.getAttribute('expanded') ?? '',
+        markerKept: window.__m === 1,
+        currentCount: currentLinks.length,
+        currentHref: currentLinks[0]?.getAttribute('href') ?? '',
+        currentText: currentLinks[0]?.textContent?.trim() ?? '',
+        guideExpanded: guideBtn?.getAttribute('aria-expanded') ?? '',
+        guidePanelInert: (() => {
+          const panel = document.getElementById(guideBtn?.getAttribute('aria-controls') ?? '')
+          return panel === null ? null : panel.hasAttribute('inert')
+        })(),
+        groupTextsVisible: groupTexts.length > 0 && groupTexts.every((el) => el.getBoundingClientRect().height > 0),
       }
     })
     check(
-      '菜单链接 SPA 换页：value 同步、手动展开组保留、无整页刷新',
-      afterSpa.markerKept && afterSpa.value === '/custom-page' && afterSpa.expanded.includes('__g_1'),
+      '叶子链接 SPA：pathname 更新、marker 保留、aria-current 唯一指向 /custom-page、手动展开组保留、组名可见',
+      afterSpa.markerKept && afterSpa.currentCount === 1 && afterSpa.currentHref === '/custom-page' &&
+        afterSpa.currentText === '自定义页面' && afterSpa.guideExpanded === 'true' &&
+        afterSpa.guidePanelInert === false && afterSpa.groupTextsVisible,
       JSON.stringify(afterSpa),
     )
 
-    // 底部总开关：收起全部分组 → 所有父项 aria-expanded=false、无可见子菜单、
-    // 分组文字标签仍可见、列宽仍 220、无横向溢出；按钮文案变「展开分组」
+    // 6.5 底部总开关三段循环：收一组 → 全开 → 全收 → 全开；列宽恒定 236px
+    await page.click('#ds-gbtn-1') // 收起示例组，制造「有组未开」状态
+    await page.waitForTimeout(400)
+    const widthAt = () => page.evaluate(() => Math.round(document.querySelector('.docs-sidebar-col')?.getBoundingClientRect().width ?? 0))
+    const widths = [await widthAt()]
+    const masterBefore = await page.evaluate(() => ({
+      allOpen: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-btn')].every((btn) => btn.getAttribute('aria-expanded') === 'true'),
+      text: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
+    }))
     await page.click('#docs-sidebar-collapse')
-    await page.waitForFunction(
-      () => (document.getElementById('docs-nav-menu')?.getAttribute('expanded') ?? '') === '[]',
-      { timeout: 5000 },
+    await page.waitForTimeout(400)
+    widths.push(await widthAt())
+    const masterExpand = await page.evaluate(() => ({
+      allOpen: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-btn')].every((btn) => btn.getAttribute('aria-expanded') === 'true'),
+      anyInert: [...document.querySelectorAll('#docs-nav-desktop .docs-side-panel')].some((panel) => panel.hasAttribute('inert')),
+      text: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
+    }))
+    await page.click('#docs-sidebar-collapse')
+    await page.waitForTimeout(400)
+    widths.push(await widthAt())
+    const masterCollapse = await page.evaluate(() => ({
+      allOpen: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-btn')].every((btn) => btn.getAttribute('aria-expanded') === 'true'),
+      allInert: [...document.querySelectorAll('#docs-nav-desktop .docs-side-panel')].every((panel) => panel.hasAttribute('inert')),
+      groupTextsVisible: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-text')].every((el) => el.getBoundingClientRect().height > 0),
+      text: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
+    }))
+    await page.click('#docs-sidebar-collapse')
+    await page.waitForTimeout(400)
+    widths.push(await widthAt())
+    const masterRestore = await page.evaluate(() => ({
+      allOpen: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-btn')].every((btn) => btn.getAttribute('aria-expanded') === 'true'),
+      text: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
+    }))
+    check(
+      '总开关：有组未开显示「展开分组」→ 点击全开变「收起分组」→ 再点全收（panel 全 inert、组名可见）变「展开分组」→ 再点恢复全开',
+      masterBefore.allOpen === false && masterBefore.text === '展开分组' &&
+        masterExpand.allOpen === true && masterExpand.anyInert === false && masterExpand.text === '收起分组' &&
+        masterCollapse.allOpen === false && masterCollapse.allInert === true && masterCollapse.groupTextsVisible &&
+        masterCollapse.text === '展开分组' && masterRestore.allOpen === true && masterRestore.text === '收起分组',
+      JSON.stringify({ masterBefore, masterExpand, masterCollapse, masterRestore }),
     )
-    const collapsedAll = await page.evaluate(() => {
-      const menu = document.getElementById('docs-nav-menu')
-      const col = document.querySelector('.docs-sidebar-col')
-      const groups = menu?.shadowRoot?.querySelectorAll('[part="item"][aria-haspopup]') ?? []
-      const labels = [...groups].map((group) => (group.textContent ?? '').trim())
-      const inlineSubOpen = menu?.shadowRoot?.querySelectorAll('.inline-sub.open')?.length ?? 0
-      const visibleSubmenus = [...(menu?.shadowRoot?.querySelectorAll('ul.submenu') ?? [])].filter((sub) => {
-        const r = sub.getBoundingClientRect()
-        const cs = getComputedStyle(sub)
-        return r.width > 20 && r.height > 10 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0
-      }).length
+    check('总开关循环中侧栏列宽恒定（236px ±1）', widths.every((width) => Math.abs(width - 236) <= 1), `widths=${widths.join(',')}`)
+
+    // 6.6 语言切换 zh → en：侧栏分组英文、aria-current 指向 en 路由、总开关文案匹配
+    await page.click('#docs-nav-desktop a.docs-side-link[href="/components/demo"]')
+    await page.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
+    await page.evaluate(() => {
+      const select = document.getElementById('docs-lang-switch')
+      select?.setAttribute('value', 'en')
+      select?.dispatchEvent(new CustomEvent('oas-change', { bubbles: true, composed: true, detail: { value: 'en' } }))
+    })
+    await page.waitForFunction(() => location.pathname === '/en/components/demo', { timeout: 10_000 })
+    await page.waitForTimeout(600)
+    const enSidebar = await page.evaluate(() => {
+      const nav = document.getElementById('docs-nav-desktop')
+      const texts = [...(nav?.querySelectorAll('.docs-side-group-text') ?? [])].map((el) => el.textContent?.trim())
+      const current = nav?.querySelector('.docs-side-link[aria-current="page"]')
+      const groups = [...(nav?.querySelectorAll('.docs-side-group-btn') ?? [])]
+      const allOpen = groups.length > 0 && groups.every((btn) => btn.getAttribute('aria-expanded') === 'true')
       return {
-        mode: menu?.getAttribute('mode'),
-        collapsedAttr: menu?.hasAttribute('collapsed') === true,
-        colWidth: Math.round(col?.getBoundingClientRect().width ?? 0),
-        groupCount: groups.length,
-        allClosed: [...groups].every((group) => group.getAttribute('aria-expanded') === 'false'),
-        labelsVisible: labels.length === groups.length && labels.every((text) => text.length > 0),
-        inlineSubOpen,
-        visibleSubmenus,
+        texts,
+        currentHref: current?.getAttribute('href') ?? '',
+        allOpen,
+        btnText: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
+      }
+    })
+    check(
+      '语言切换后侧栏英文（Guide/Examples）、aria-current 指向 /en/components/demo、总开关文案与展开状态匹配',
+      enSidebar.texts.includes('Guide') && enSidebar.texts.includes('Examples') &&
+        enSidebar.currentHref === '/en/components/demo' &&
+        enSidebar.btnText === (enSidebar.allOpen ? 'Collapse groups' : 'Expand groups'),
+      JSON.stringify(enSidebar),
+    )
+
+    // 6.7 /ar RTL：dir=rtl、无横向溢出、总开关阿语文案、当前页高亮唯一
+    await page.goto(`${base}/ar`, { waitUntil: 'load', timeout: 20_000 })
+    await page.waitForTimeout(900)
+    const arNav = await page.evaluate(() => {
+      const nav = document.getElementById('docs-nav-desktop')
+      return {
+        dir: document.documentElement.getAttribute('dir'),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        buttonText: document.getElementById('docs-sidebar-collapse')?.textContent,
+        currentCount: nav?.querySelectorAll('.docs-side-link[aria-current="page"]').length ?? -1,
+        btnText: document.getElementById('docs-sidebar-collapse')?.textContent?.trim() ?? '',
       }
     })
     check(
-      '总开关收起全部分组：组全收、文字标签仍可见、列宽 220、无 flyout/可见子菜单、按钮变「展开分组」',
-      collapsedAll.mode === 'inline' && !collapsedAll.collapsedAttr && collapsedAll.groupCount === 2 &&
-        collapsedAll.allClosed && collapsedAll.labelsVisible && collapsedAll.inlineSubOpen === 0 &&
-        collapsedAll.visibleSubmenus === 0 && Math.abs(collapsedAll.colWidth - 220) <= 2 && collapsedAll.overflow === 0 &&
-        collapsedAll.buttonText === '展开分组',
-      JSON.stringify(collapsedAll),
+      '/ar：dir=rtl、无横向溢出、侧栏 aria-current 唯一、总开关阿语文案',
+      arNav.dir === 'rtl' && arNav.overflow === 0 && arNav.currentCount === 1 &&
+        (arNav.btnText === 'طي المجموعات' || arNav.btnText === 'توسيع المجموعات'),
+      JSON.stringify(arNav),
     )
 
-    // 再点：展开全部分组 → 所有父项 aria-expanded=true、按钮变「收起分组」
-    await page.click('#docs-sidebar-collapse')
-    await page.waitForFunction(() => {
-      const groups = document.getElementById('docs-nav-menu')?.shadowRoot?.querySelectorAll('[part="item"][aria-haspopup]') ?? []
-      return groups.length > 0 && [...groups].every((group) => group.getAttribute('aria-expanded') === 'true')
-    }, { timeout: 5000 })
-    const expandedAll = await page.evaluate(() => {
-      const menu = document.getElementById('docs-nav-menu')
-      const groups = menu?.shadowRoot?.querySelectorAll('[part="item"][aria-haspopup]') ?? []
-      return {
-        expanded: menu?.getAttribute('expanded') ?? '',
-        allOpen: [...groups].every((group) => group.getAttribute('aria-expanded') === 'true'),
-        buttonText: document.getElementById('docs-sidebar-collapse')?.textContent,
-      }
-    })
-    check(
-      '总开关展开全部分组：expanded 含全部组、aria-expanded 全 true、按钮变「收起分组」',
-      expandedAll.allOpen && expandedAll.expanded.includes('__g_0') && expandedAll.expanded.includes('__g_1') &&
-        expandedAll.buttonText === '收起分组',
-      JSON.stringify(expandedAll),
-    )
-
-    // 移动端（390×844）：汉堡钮开合 oas-drawer、menu-open 同步、链接点击 SPA + 抽屉关闭
+    // 6.8 移动抽屉（390×844）：汉堡开合 / menu-open 同步 / 分组开合 / 链接点击关闭 / Esc
     const drawerPage = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    drawerPage.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`drawer ${message.type()}: ${message.text()}`)
+    })
     drawerPage.on('pageerror', (error) => consoleMessages.push(`pageerror: ${error.message}`))
     await drawerPage.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
     await drawerPage.waitForTimeout(800)
@@ -481,19 +584,30 @@ async function main() {
     }))
     check('移动抽屉打开且顶栏 menu-open 同步', drawerOpenState.menuOpen && drawerOpenState.placement === 'left', JSON.stringify(drawerOpenState))
 
-    // 抽屉内链接点击 → SPA 换页且抽屉自动关闭
-    //（抽屉打开后菜单被 portal 迁到 body 级层宿主，按 id 定位不依赖 DOM 归属）
-    await drawerPage.evaluate(() => {
-      const menu = document.getElementById('docs-nav-drawer-menu')
-      const anchor = menu?.shadowRoot?.querySelector('a[href="/components/demo"]')
-      anchor?.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }))
+    // 抽屉内分组 disclosure（portal 宿主搬运节点不影响 data-docs-nav 定位）
+    await drawerPage.click('#dn-gbtn-1')
+    await drawerPage.waitForTimeout(400)
+    const drawerGroup = await drawerPage.evaluate(() => {
+      const btn = document.getElementById('dn-gbtn-1')
+      const panel = document.getElementById(btn?.getAttribute('aria-controls') ?? '')
+      return {
+        expanded: btn?.getAttribute('aria-expanded') ?? '',
+        inert: panel === null ? null : panel.hasAttribute('inert'),
+      }
     })
+    check('抽屉内分组 disclosure 开合', drawerGroup.expanded === 'true' && drawerGroup.inert === false, JSON.stringify(drawerGroup))
+
+    // 真实鼠标点击抽屉内链接 → SPA 换页且抽屉自动关闭、menu-open 移除
+    await drawerPage.click('[data-docs-nav="drawer"] a.docs-side-link[href="/components/demo"]')
     await drawerPage.waitForFunction(
       () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === false,
       { timeout: 10_000 },
     )
     await drawerPage.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
-    check('抽屉内链接点击 → SPA 换页且抽屉自动关闭', true)
+    const drawerClosed = await drawerPage.evaluate(
+      () => document.querySelector('.docs-topbar')?.hasAttribute('menu-open') === false,
+    )
+    check('抽屉内链接点击 → SPA 换页且抽屉自动关闭、menu-open 复位', drawerClosed)
 
     // Esc 关闭通道
     await drawerPage.click('.docs-topbar [part="menu-button"]')
@@ -510,16 +624,6 @@ async function main() {
       () => document.querySelector('.docs-topbar')?.hasAttribute('menu-open') === false,
     )
     check('Esc 关闭抽屉且 menu-open 复位', escClosed)
-
-    // 暗色下抽屉截图（视觉自查）
-    await drawerPage.evaluate(() => document.documentElement.classList.add('dark'))
-    await drawerPage.click('.docs-topbar [part="menu-button"]')
-    await drawerPage.waitForFunction(
-      () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === true,
-      { timeout: 5000 },
-    )
-    await drawerPage.waitForTimeout(500)
-    await drawerPage.screenshot({ path: path.join(SHOTS, 'mobile-drawer-dark.png') })
     await drawerPage.close()
 
     const realErrors = consoleMessages.filter((entry) => !entry.includes('Failed to load resource'))

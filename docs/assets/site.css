@@ -5,7 +5,7 @@
 
 :root {
   --docs-topbar-height: 56px;
-  --docs-sidebar-width: 220px;
+  --docs-sidebar-width: 236px;
   --docs-toc-width: 220px;
   --docs-max-width: 1280px;
   --docs-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Cascadia Mono', monospace;
@@ -316,44 +316,271 @@ oas-command.docs-search-command:not(:defined) {
   min-width: 0;
 }
 
-/* 侧栏列：sticky 全高列，纵向 flex——导航菜单在上、底部总开关按钮贴底（margin-top:auto）。
-   侧栏导航零视觉定制：oas-menu 默认面板样式自带视觉分界 */
+/* 侧栏列：sticky 全高列，纵向 flex——披露式导航树在上（自身可滚动），
+   底部总开关按钮自然跟随其下（短菜单贴菜单底，长菜单时导航内部滚动、
+   按钮始终可见）。高度 = 视口 - 顶栏 - 24px，底缘略收 4px 呼吸 */
 .docs-sidebar-col {
   position: sticky;
-  /* 桌面全高栏位贴视口底：顶缘与壳层内容盒顶一致（topbar+20px），高度 =
-     视口 - 顶栏 - 20px → 底缘恰在视口底；sticky 顶距与初始位置一致不跳动 */
+  /* 顶缘与壳层内容盒顶一致（topbar+20px）；sticky 顶距与初始位置一致不跳动 */
   top: calc(var(--docs-topbar-height) + 20px);
-  height: calc(100vh - var(--docs-topbar-height) - 20px);
+  height: calc(100vh - var(--docs-topbar-height) - 24px);
+  box-sizing: border-box;
+  padding-bottom: 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 
-/* ── 侧栏导航（oas-menu 原生驱动） ─────────────────────── */
+/* ── 侧栏导航（原生披露式导航树：<nav> + <ul> + disclosure 分组） ── */
 
-/* 菜单宿主占位（自定义元素默认 inline）：占满列宽。box-sizing 让组件默认
-   padding/border 计入 220px 列宽（默认 content-box 会把宿主撑到列宽 + 内距），
-   仅盒模型布局规则，组件默认面板外观零定制 */
-.docs-nav-menu {
-  display: block;
+/* 导航容器：短菜单自然高、总开关按钮紧跟其下；超长菜单内部滚动（细滚动条）
+   而底部按钮保持可见。min-height:0 允许在 flex 列里收缩 */
+.docs-sidenav {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 2px 0;
+  margin: 0;
+}
+
+/* <nav> 内的 <ul> 去除默认列表外观（Safari 下保留列表语义） */
+.docs-side-list,
+.docs-side-sublist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.docs-side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.docs-side-group {
+  position: relative;
+  margin: 0;
+}
+
+/* 分组 disclosure 按钮：全宽幽灵按钮，图标 + 文本 + chevron */
+.docs-side-group-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   box-sizing: border-box;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--oas-color-text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-/* 底部总开关按钮：通栏紧凑幽灵按钮（颜色走主题 token，含暗色变体） */
+.docs-side-group-btn:hover {
+  background: var(--oas-color-bg-hover);
+}
+
+.docs-side-group-btn:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: -2px;
+}
+
+/* 分组前导图标（构建期 lookupIcon 内联 SVG，未知图标不渲染此节点） */
+.docs-side-group-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--oas-color-text-secondary);
+}
+
+.docs-side-group-icon svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.docs-side-group-btn:hover .docs-side-group-icon {
+  color: var(--oas-color-text-primary);
+}
+
+.docs-side-group-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 折叠指示 chevron：收起朝 inline-end（RTL 镜像朝左），展开朝下；
+   旋转样式只在有 JS（html.docs-js）时启用——无 JS 全部分组展开，chevron 统一朝下 */
+.docs-side-chevron {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  color: var(--oas-color-text-secondary);
+}
+
+.docs-js .docs-side-chevron {
+  transform: rotate(-90deg);
+  transition: transform 0.18s ease;
+}
+
+[dir='rtl'] .docs-js .docs-side-chevron {
+  transform: rotate(90deg);
+}
+
+.docs-js .docs-side-group-btn[aria-expanded='true'] .docs-side-chevron {
+  transform: rotate(0deg);
+}
+
+/* 子列表面板：渐进增强——默认（无 JS）普通块布局，所有链接可见可点；
+   有 JS 时用 grid 0fr 折叠动画（收起隐藏由脚本经 inert 启用） */
+.docs-side-panel {
+  margin: 0;
+}
+
+.docs-js .docs-side-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.2s ease-out;
+}
+
+.docs-js .docs-side-group-btn[aria-expanded='true'] + .docs-side-panel {
+  grid-template-rows: 1fr;
+}
+
+/* 子列表：grid 0fr 收拢的直接子项必须 min-height:0 + overflow:hidden
+   （否则 0fr 收不拢）；逻辑属性保证 RTL 自动镜像。注意直接子项不能带
+   margin-block / padding-block（会进轨道尺寸贡献，收拢后残留 4px 空隙）——
+   纵向呼吸空间放在裁剪层内的首末子项上 */
+.docs-side-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-block: 0;
+  margin-inline-start: 16px;
+  margin-inline-end: 0;
+  padding-block: 0;
+  padding-inline-start: 8px;
+  padding-inline-end: 0;
+  border-inline-start: 1px solid var(--oas-color-border);
+}
+
+.docs-side-item:first-child {
+  margin-block-start: 2px;
+}
+
+.docs-side-item:last-child {
+  margin-block-end: 2px;
+}
+
+.docs-js .docs-side-sublist {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.docs-side-item {
+  margin: 0;
+  min-width: 0;
+}
+
+/* 子项链接：相对定位承载选中态指示条（对准子列表导轨线中心） */
+.docs-side-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  box-sizing: border-box;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--oas-color-text-secondary);
+  text-decoration: none;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.docs-side-link:hover,
+.docs-side-link:visited {
+  color: var(--oas-color-text-primary);
+}
+
+.docs-side-link:hover {
+  background: var(--oas-color-bg-hover);
+}
+
+.docs-side-link:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: -2px;
+}
+
+/* 当前页：主色文字（primary-text 为文字档主色变体，浅色更深 / 暗色更浅，
+   保证 10% 主色淡底上的 AA 对比度）+ 字重 + 主色指示条（非颜色线索）；
+   指示条本身用 --oas-color-primary（非文字指示 ≥3:1） */
+.docs-side-link[aria-current='page'] {
+  background: color-mix(in srgb, var(--oas-color-primary) 10%, transparent);
+  color: var(--oas-color-primary-text);
+  font-weight: 600;
+}
+
+.docs-side-link[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -9.5px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--oas-color-primary);
+}
+
+.docs-side-link[aria-current='page']:hover {
+  color: var(--oas-color-primary-text);
+  background: color-mix(in srgb, var(--oas-color-primary) 14%, transparent);
+}
+
+.docs-side-item-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-flex;
+}
+
+.docs-side-item-icon svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+/* 底部总开关：紧凑幽灵文字按钮（颜色走主题 token，含暗色变体） */
 .docs-sidebar-collapse {
+  align-self: flex-start;
   appearance: none;
-  margin-top: 0;
-  border: 1px solid var(--oas-color-border);
-  border-radius: 8px;
+  margin: 4px 0 0;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
   background: transparent;
   color: var(--oas-color-text-secondary);
   font-family: inherit;
-  font-size: 14px;
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1.4;
-  padding: 6px 0;
   cursor: pointer;
-  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .docs-sidebar-collapse:hover {
@@ -364,6 +591,37 @@ oas-command.docs-search-command:not(:defined) {
 .docs-sidebar-collapse:focus-visible {
   outline: 2px solid var(--oas-color-primary);
   outline-offset: 1px;
+}
+
+.docs-sidebar-collapse[hidden] {
+  display: none;
+}
+
+/* 抽屉内的导航树（portal 宿主结构与站点类名解耦，用 data-docs-nav 精确匹配）：
+   触控目标与字号加大到移动端舒适档 */
+[data-docs-nav='drawer'] .docs-side-group-btn {
+  min-height: 36px;
+  font-size: 14px;
+}
+
+[data-docs-nav='drawer'] .docs-side-link {
+  min-height: 36px;
+  font-size: 14px;
+}
+
+/* 减少动效：披露动画与悬停过渡全部关闭
+   （选择器与上方生效规则同特异性——否则 .docs-js 折叠动画规则会胜出） */
+@media (prefers-reduced-motion: reduce) {
+  .docs-side-panel,
+  .docs-js .docs-side-panel,
+  .docs-side-chevron,
+  .docs-js .docs-side-chevron,
+  [dir='rtl'] .docs-js .docs-side-chevron,
+  .docs-side-link,
+  .docs-side-group-btn,
+  .docs-sidebar-collapse {
+    transition: none;
+  }
 }
 
 /* ── 目录（右栏） ─────────────────────────────────────── */
@@ -888,8 +1146,9 @@ oaspress-demo .demo-source oas-code + oas-code {
   }
 
   /* 桌面侧栏列（含底部总开关按钮）整体让位：导航由 body 末尾的 oas-drawer 抽屉承担，
-     抽屉内菜单与桌面同一份 items 数据（router 换页一并同步）。抽屉关闭态面板
-     visibility:hidden（组件自带），可聚焦项不进 Tab 序，无需站点侧兜底规则 */
+     抽屉内是同一渲染函数输出的披露式导航树（data-docs-nav="drawer"，router 换页一并
+     同步）。抽屉关闭态面板 visibility:hidden（组件自带），可聚焦项不进 Tab 序，
+     无需站点侧兜底规则 */
   .docs-sidebar-col {
     display: none;
   }

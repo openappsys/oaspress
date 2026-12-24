@@ -5,6 +5,7 @@
  */
 
 // 按需子路径引入：只注册本站点用到的组件，避免全量入口打进整包
+// （顶栏 oas-dropdown 组件自身依赖 oas-menu 并会在其模块图内注册，站点侧无需显式引入）
 import '@oas-ui/icons/register'
 import '@oas-ui/ui/basic/button'
 import '@oas-ui/ui/feedback/alert'
@@ -16,7 +17,6 @@ import '@oas-ui/ui/navigation/breadcrumb'
 import '@oas-ui/ui/navigation/back-top'
 import '@oas-ui/ui/navigation/command'
 import '@oas-ui/ui/navigation/dropdown'
-import '@oas-ui/ui/navigation/menu'
 import '@oas-ui/ui/form/select'
 import '@oas-ui/ui/data/code'
 import '@oas-ui/ui/data/collapsible'
@@ -151,171 +151,106 @@ function bootShellControls(): void {
   })
 }
 
-/* ── 侧栏导航（oas-menu 原生驱动） ─────────────────────────
+/* ── 侧栏导航（原生披露式导航树） ─────────────────────────
  *
- * 桌面 #docs-nav-menu（inline 内嵌树）与抽屉内 .docs-nav-menu 共用一套接线：
- * - 叶子项渲染真实 <a>（带 href）：鼠标点击由 router 的捕获监听拦截做 SPA；
- *   键盘 Enter 不产生原生锚点点击 → oas-select 兜底导航。捕获期标记区分
- *   两条路径（本监听先于路由注册，capture 序 = 注册序），避免双导航。
- * - oas-expand-change 回写 expanded 属性：属性始终反映最新展开集合，router
- *   换页可直接读写（同值写回无 attribute 变更；不同值触发组件 syncExpandedAttr
- *   幂等同步，无回路）；桌面菜单的展开集合变化同时重刷底部总开关文案。
- * - 底部按钮：分组总开关（全收起 ↔ 全展开，见下方专段），不持久化偏好。
+ * 桌面 #docs-nav-desktop 与抽屉内的 [data-docs-nav="drawer"] 是同一渲染函数的
+ * 两棵 light DOM 导航树：<nav> + <ul> + 分组 disclosure（<button aria-expanded
+ * aria-controls> 紧邻子列表面板）+ 叶子 <a href>。客户端职责：
+ * - 分组开合：button 的 click → 切 aria-expanded，并按状态同步面板 inert
+ *   （收起的面板不可聚焦、不进读屏树；SSR HTML 不写 inert——无 JS 时全部
+ *   链接可见可点，收起隐藏只由脚本启用）；
+ * - 底部总开关（全收起 ↔ 全展开，见下方专段）；
+ * - 叶子 <a> 不接线：鼠标点击由 router 的捕获监听拦截做 SPA，键盘 Enter /
+ *   中键 / 新标签是原生锚点行为，无需任何兜底。
+ * 全部走 document 级事件委托：抽屉 portal 搬运节点与 SPA 换页替换导航子树后
+ * 均无需重绑。
  */
 
-/** 捕获期标记：最近一次 click 是否落在侧栏菜单的锚点上（已由路由接管或原生新窗口）。 */
-let navAnchorClick = false
+/** 披露式分组按钮选择器（桌面与抽屉两棵树共用）。 */
+const GROUP_BTN = '.docs-side-group-btn'
 
-/** 事件路径是否命中侧栏菜单内的锚点（菜单项 <a> 在组件 shadow 内，沿 composedPath 找）。 */
-function anchorInNavMenu(event: Event): boolean {
-  let inside = false
-  let anchor: HTMLAnchorElement | null = null
-  for (const node of event.composedPath()) {
-    if (!(node instanceof Element)) continue
-    if (node.closest('.docs-nav-menu') !== null) inside = true
-    if (anchor === null) {
-      const found = node.closest('a[href]')
-      if (found instanceof HTMLAnchorElement) anchor = found
-    }
+/** 桌面侧栏 <nav>（抽屉树只带 data-docs-nav="drawer"，无 id）。 */
+const DESKTOP_NAV = '#docs-nav-desktop'
+
+/** 按钮 → 其 aria-controls 指向的面板（校验为 HTMLElement，缺失返回 null）。 */
+function panelForButton(btn: Element): HTMLElement | null {
+  const id = btn.getAttribute('aria-controls')
+  if (!id) return null
+  const panel = document.getElementById(id)
+  return panel instanceof HTMLElement ? panel : null
+}
+
+/** 设置分组开合：aria-expanded 与面板 inert 始终成对同步（单一数据源是按钮属性）。 */
+function setGroupOpen(btn: HTMLElement, open: boolean): void {
+  btn.setAttribute('aria-expanded', String(open))
+  panelForButton(btn)?.toggleAttribute('inert', !open)
+}
+
+/** 全文档幂等兜底：让每个面板的 inert 与其按钮 aria-expanded 一致（桌面 + 抽屉）。 */
+function syncSidebarPanels(): void {
+  for (const btn of document.querySelectorAll<HTMLElement>(GROUP_BTN)) {
+    panelForButton(btn)?.toggleAttribute('inert', btn.getAttribute('aria-expanded') !== 'true')
   }
-  return inside && anchor !== null
 }
 
 /**
- * 捕获期点击标记（必须先于 bootRouter 注册——同为 document 捕获监听，
- * 触发序 = 注册序；路由的 preventDefault 不得影响本标记判定）。
- * 修饰键 / 中键点击的锚点走原生新窗口，同样置位以抑制 oas-select 兜底导航。
- * click 任务结束（微任务）即复位：分组点击等不派发 oas-select 的路径不留
- * 滞留标记，紧随其后的键盘 Enter 选中不被误抑制。
+ * 底部总开关文案与可见性同步：桌面无任何分组按钮时隐藏按钮；否则文案取
+ * 「全部展开 → data-label-collapse，否则 data-label-expand」。文案本身可见
+ * （不写 aria-label，避免可访问名与可见文本不一致）；i18n 文案由 layout 注入的
+ * data-label-* 随换页同步。
  */
-function armNavAnchorTracker(): void {
-  document.addEventListener(
-    'click',
-    (event) => {
-      navAnchorClick = !event.defaultPrevented && anchorInNavMenu(event)
-      queueMicrotask(() => {
-        navAnchorClick = false
-      })
-    },
-    true,
-  )
-}
-
-/** 侧栏菜单导航分发：锚点未接管的路径（键盘 Enter / 程序化选中）在此兜底。 */
-function bootNavMenus(): void {
-  document.addEventListener('oas-select', (event) => {
-    const target = event.target
-    if (!(target instanceof Element) || !target.matches('.docs-nav-menu')) return
-    const byAnchor = navAnchorClick
-    navAnchorClick = false
-    if (byAnchor) return
-    const detail = (event as CustomEvent<{ value?: unknown }>).detail
-    const link = typeof detail?.value === 'string' ? detail.value : ''
-    if (link === '') return
-    if (link.startsWith('/')) {
-      navigateTo(link)
-    } else if (/^https?:/i.test(link)) {
-      window.open(link, '_blank', 'noopener,noreferrer')
-    }
-  })
-  // 展开集合回写（桌面菜单与抽屉菜单各自维护自己的属性）；桌面菜单回写后
-  // 重刷底部总开关文案（抽屉菜单不驱动桌面按钮）
-  document.addEventListener('oas-expand-change', (event) => {
-    const target = event.target
-    if (!(target instanceof Element) || !target.matches('.docs-nav-menu')) return
-    const detail = (event as CustomEvent<{ expanded?: unknown }>).detail
-    if (!Array.isArray(detail?.expanded)) return
-    const expanded = (detail.expanded as unknown[]).filter((v): v is string => typeof v === 'string')
-    target.setAttribute('expanded', JSON.stringify(expanded))
-    if (target.id === 'docs-nav-menu') {
-      const button = document.getElementById('docs-sidebar-collapse')
-      if (button !== null) syncCollapseButton(button, target)
-    }
-  })
-}
-
-/* ── 桌面侧栏底部总开关（收起全部分组 ↔ 展开全部分组） ─────────
- *
- * 桌面侧栏恒为 inline 全宽文字树（永不设 collapsed / 不切 mode）：分组原地
- * 展开/收起，叶子 <a href> 由 router 接管 SPA。底部按钮是分组总开关：
- * - 全部分组已展开 → 点击写 expanded='[]'（全部收起），文案「收起分组」；
- * - 有分组未展开 → 点击写 expanded=<全部分组 key>（全部展开），文案「展开分组」。
- * 文案即可见文字（不写 aria-label，避免可访问名与可见文本不一致）；i18n 文案
- * 经 layout 注入的 data-label-* 属性随换页同步。不持久化任何偏好（历史
- * localStorage 键在启动时顺手清除）。
- */
-
-/** 读取 expanded 属性里的 JSON 字符串数组（容错，非法 JSON 返回空数组）。 */
-function readExpandedAttr(raw: string | null | undefined): string[] {
-  try {
-    const parsed: unknown = JSON.parse(raw ?? '[]')
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
-  } catch {
-    return []
+function syncSidebarMasterButton(): void {
+  const button = document.getElementById('docs-sidebar-collapse')
+  if (button === null) return
+  const nav = document.querySelector(DESKTOP_NAV)
+  const groups = nav !== null ? Array.from(nav.querySelectorAll<HTMLElement>(GROUP_BTN)) : []
+  if (groups.length === 0) {
+    button.hidden = true
+    return
   }
-}
-
-/** items JSON 顶层分组父项 key（有非空 children 的 item.value，形如 __g_0）。 */
-function allGroupKeys(menu: Element): string[] {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(menu.getAttribute('items') ?? '[]')
-  } catch {
-    return []
-  }
-  if (!Array.isArray(parsed)) return []
-  const keys: string[] = []
-  for (const entry of parsed) {
-    if (entry === null || typeof entry !== 'object') continue
-    const group = entry as { value?: unknown; children?: unknown }
-    if (typeof group.value !== 'string' || !Array.isArray(group.children) || group.children.length === 0) continue
-    keys.push(group.value)
-  }
-  return keys
-}
-
-/** 分组是否已全部展开（无分组时视为未全开 → 按钮显示「展开分组」）。 */
-function allGroupsExpanded(menu: Element): boolean {
-  const all = allGroupKeys(menu)
-  if (all.length === 0) return false
-  const current = readExpandedAttr(menu.getAttribute('expanded'))
-  return all.every((key) => current.includes(key))
-}
-
-/** 按钮可见文案与状态同步：文案 = data-label-*（layout 注入，随语言切换同步）。 */
-function syncCollapseButton(button: HTMLElement, menu: Element): void {
-  button.textContent = allGroupsExpanded(menu)
+  button.hidden = false
+  const allOpen = groups.every((group) => group.getAttribute('aria-expanded') === 'true')
+  button.textContent = allOpen
     ? button.getAttribute('data-label-collapse') ?? 'Collapse groups'
     : button.getAttribute('data-label-expand') ?? 'Expand groups'
 }
 
-/** 总开关点击：全开 → 收起全部（expanded='[]'）；否则 → 展开全部。 */
-function toggleAllGroups(button: HTMLElement): void {
-  const menu = document.getElementById('docs-nav-menu')
-  if (menu === null) return
-  const all = allGroupKeys(menu)
-  if (all.length === 0) return
-  menu.setAttribute('expanded', JSON.stringify(allGroupsExpanded(menu) ? [] : all))
-  syncCollapseButton(button, menu)
-}
-
-function bootSidebarCollapse(): void {
-  const button = document.getElementById('docs-sidebar-collapse')
-  const menu = document.getElementById('docs-nav-menu')
-  if (button === null || menu === null) return
+function bootSidebarNav(): void {
   // 宽度折叠旧方向的历史键不再使用，启动即清（存储不可用时静默忽略）
   try {
     localStorage.removeItem('oaspress:sidebar-collapsed')
   } catch {
     // 忽略
   }
-  button.setAttribute('aria-controls', 'docs-nav-menu')
-  button.addEventListener('click', () => toggleAllGroups(button))
-  syncCollapseButton(button, menu)
-  // 语言切换 / 换页同步 i18n 文案后（router 拷贝 data-label-*），按当前展开集合重刷文案
+  // 分组开合 + 底部总开关：document 级事件委托（跨 portal / SPA 换页均生效）
+  document.addEventListener('click', (event) => {
+    const target = event.target
+    if (!(target instanceof Element)) return
+    const groupBtn = target.closest<HTMLElement>(GROUP_BTN)
+    if (groupBtn !== null) {
+      if (groupBtn.hasAttribute('disabled')) return
+      setGroupOpen(groupBtn, groupBtn.getAttribute('aria-expanded') !== 'true')
+      // 仅桌面树驱动底部总开关文案（抽屉树没有对应的总开关）
+      if (groupBtn.closest(DESKTOP_NAV) !== null) syncSidebarMasterButton()
+      return
+    }
+    if (target.closest('#docs-sidebar-collapse') === null) return
+    const nav = document.querySelector(DESKTOP_NAV)
+    if (nav === null) return
+    const groups = Array.from(nav.querySelectorAll<HTMLElement>(GROUP_BTN))
+    if (groups.length === 0) return
+    const allOpen = groups.every((group) => group.getAttribute('aria-expanded') === 'true')
+    for (const group of groups) setGroupOpen(group, !allOpen)
+    syncSidebarMasterButton()
+  })
+  // 启动一致性兜底：SSR HTML 面板无 inert（渐进增强），脚本就位后按
+  // aria-expanded 启用收起隐藏；幂等，覆盖桌面与抽屉两棵树
+  syncSidebarPanels()
+  syncSidebarMasterButton()
+  // SPA 换页后（router 已同步导航子树与 data-label-*）：重跑 inert 兜底与按钮文案
   document.addEventListener('oaspress:after-swap', () => {
-    const current = document.getElementById('docs-nav-menu')
-    if (current !== null) syncCollapseButton(button, current)
+    syncSidebarPanels()
+    syncSidebarMasterButton()
   })
 }
 
@@ -416,12 +351,9 @@ function bootCodeCopy(): void {
 }
 
 function boot(): void {
-  // 捕获期锚点标记先于路由注册（capture 序 = 注册序）
-  armNavAnchorTracker()
   bootRouter()
   bootShellControls()
-  bootNavMenus()
-  bootSidebarCollapse()
+  bootSidebarNav()
   bootMobileDrawer()
   bootCodeCopy()
   bootSearch()
