@@ -562,7 +562,7 @@ ${seoHtml}
   </oas-app-bar>
   <div class="docs-shell">
     <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
-      <oas-sidebar id="docs-sidebar" class="docs-sidebar" expand-on-hover items='${jsonAttr(sidebarVm)}' active="${escapeHtml(input.sidebarActive ?? route)}"></oas-sidebar>
+      <oas-sidebar id="docs-sidebar" class="docs-sidebar" items='${jsonAttr(sidebarVm)}' active="${escapeHtml(input.sidebarActive ?? route)}"></oas-sidebar>
     </aside>
     <div class="docs-main-col">
       <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
@@ -572,11 +572,11 @@ ${breadcrumbHtml}${bodyHtml}
         ${pagerItem(input.pager.prev, 'prev')}
         ${pagerItem(input.pager.next, 'next')}
       </nav>
+      ${renderFooter(footer, t.footerLinksLabel)}
     </div>
     <aside class="docs-toc" aria-label="${escapeHtml(t.tocHeading)}">${tocHtml}
     </aside>
   </div>
-  ${renderFooter(footer, t.footerLinksLabel)}
   ${searchCommandHtml}
   <oas-back-top tooltip="${escapeHtml(t.backTop)}"></oas-back-top>
 </body>

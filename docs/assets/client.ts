@@ -169,7 +169,7 @@ function bootSidebarNav(): void {
  * 只保留有图标的项（无图标项整体隐藏）并只为「有图标的树形父项」启用 flyout
  * 子菜单——直接折叠会得到一条只剩底部折叠钮的空 rail。折叠时给顶层分组注入
  * avatarText（分组 label 首字符：拉丁字母取大写，其它文字取首字）恢复导航语义
- * （圆角字母徽章 + flyout；expand-on-hover 悬停另可临时展开全宽），展开态还原
+ * （圆角字母徽章 + 悬停/点击分组钮打开单层 flyout 子菜单），展开态还原
  * 原始 items，保证展开态视觉不变。
  *
  * 徽章只在「桌面折叠」注入：断点内（移动抽屉）面板恒按展开态渲染，不该出现
@@ -419,10 +419,11 @@ const SIDEBAR_SKIN_COLLAPSED = `
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--oas-color-primary) 55%, transparent);
   color: var(--oas-color-primary-text);
 }
-/* 折叠 rail 折叠钮：幽灵圆钮（内缩随 rail 收窄） */
+/* 折叠 rail 折叠钮：紧凑居中图标钮（36px 小钮，键盘焦点环只包住它，
+   不再通栏得像输入框大框） */
 :host(:not([data-mobile])[collapsed]) [part='toggle'] {
-  margin: 6px 8px 8px;
-  width: calc(100% - 16px);
+  margin: 6px auto 8px;
+  width: 36px;
   height: 32px;
   border-top: 0;
   border-radius: 8px;
@@ -448,11 +449,26 @@ const SIDEBAR_SKIN_COLLAPSED = `
   outline: 2px solid var(--oas-color-primary);
   outline-offset: -2px;
 }
+/* flyout 当前页：主色浅调胶囊（与展开态 active 同档；放在 hover 规则之后，
+   避免 flyout hover 背景盖掉激活态） */
+:host(:not([data-mobile])[collapsed]) .flyout .item.active {
+  background: color-mix(in srgb, var(--oas-color-primary) 12%, transparent);
+  color: var(--oas-color-primary-text);
+  font-weight: 500;
+}
+:host(:not([data-mobile])[collapsed]) .flyout .item.active:hover {
+  background: color-mix(in srgb, var(--oas-color-primary) 18%, transparent);
+  color: var(--oas-color-primary-text);
+}
 `
 
-/** 组件 shadowRoot 注入版：桌面展开态 + 折叠 rail + 折叠钮状态。 */
+/** 组件 shadowRoot 注入版：桌面展开态 + 折叠 rail + 折叠钮状态。
+ *  展开态作用域排除 data-mobile：移动端抽屉面板在 portal 宿主 shadow
+ *  （由 SIDEBAR_SKIN_DRAWER 负责）；组件 shadow 里的展开规则若不排除
+ *  data-mobile，其中 [part='toggle'] 的 display:flex 会盖掉组件
+ *  :host([data-mobile]) [part='toggle'] 的 display:none，流内漏出「«」。 */
 const SIDEBAR_SKIN =
-  expandedSkinRules(':host(:not([collapsed]))') +
+  expandedSkinRules(':host(:not([collapsed]):not([data-mobile]))') +
   SIDEBAR_SKIN_TOGGLE_STATES +
   SIDEBAR_SKIN_COLLAPSED
 

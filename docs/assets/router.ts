@@ -284,14 +284,18 @@ function syncShell(doc: Document): void {
     currentBar.replaceChildren(...Array.from(newBar.childNodes))
   }
 
-  // 页脚：有则替换子节点，无则移除，新出现则插到壳层之后
-  //（页脚在 .docs-shell 之外整宽铺开；上下页已移进中间列，不作插入锚点）
+  // 页脚：有则替换子节点，无则移除，新出现则插到正文列（.docs-main-col）内
+  // pager 之后——页脚与正文/分页同宽对齐、随正文列贴底（短页贴视口底）；
+  // 上下页与页脚都在中间列，不作 .docs-shell 外的整宽插入
   const newFooter = doc.querySelector('footer.docs-footer')
   const currentFooter = document.querySelector('footer.docs-footer')
+  const pager = document.querySelector('.docs-main-col .docs-pager')
   if (newFooter && currentFooter) {
+    // 旧位置兜底（历史运行时页脚在 shell 外）：先归位到正文列 pager 之后
+    if (pager && currentFooter.previousElementSibling !== pager) pager.after(currentFooter)
     currentFooter.replaceChildren(...Array.from(newFooter.childNodes))
   } else if (newFooter && !currentFooter) {
-    document.querySelector('.docs-shell')?.after(document.adoptNode(newFooter))
+    pager?.after(document.adoptNode(newFooter))
   } else if (!newFooter && currentFooter) {
     currentFooter.remove()
   }
