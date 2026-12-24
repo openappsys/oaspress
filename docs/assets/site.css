@@ -336,6 +336,36 @@ oas-command.docs-search-command:not(:defined) {
   }
 }
 
+/* expand-on-hover 悬停展开面板：浮在正文/面包屑之上必须实底（默认灰底
+   在站点语境下透出背后的面包屑/标题）。三种状态同规则——[data-flyout-open]
+   是组件 flyout 开态宿主标记：指针移入 body 级 flyout portal 后宿主不再
+   :hover，缺这一支面板会在 flyout 存活期间收回变透明。背景走 --oas-color-bg
+   站点实底（含暗色变体），与默认灰底拉开层级。仅桌面，≤768px 抽屉形态不应用。 */
+@media (min-width: 769px) {
+  .docs-sidebar[collapsed]:hover,
+  .docs-sidebar[collapsed]:focus-within,
+  .docs-sidebar[collapsed][data-flyout-open] {
+    --oas-sidebar-bg: var(--oas-color-bg);
+    background: var(--oas-color-bg);
+    border: 1px solid var(--oas-color-border);
+    border-radius: 12px;
+    box-shadow: 0 10px 30px color-mix(in srgb, var(--oas-color-text-primary) 12%, transparent);
+    transition:
+      width 0.18s var(--oas-ease-out, ease),
+      background-color 0.18s,
+      box-shadow 0.18s;
+  }
+}
+
+/* reduced-motion：关闭悬停展开面板的过渡（含宽度弹性回缩） */
+@media (prefers-reduced-motion: reduce) {
+  .docs-sidebar[collapsed]:hover,
+  .docs-sidebar[collapsed]:focus-within,
+  .docs-sidebar[collapsed][data-flyout-open] {
+    transition: none;
+  }
+}
+
 /* ── 目录（右栏） ─────────────────────────────────────── */
 
 .docs-toc {
