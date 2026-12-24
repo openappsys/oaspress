@@ -882,3 +882,19 @@ oaspress-demo .demo-source oas-code + oas-code {
   }
 }
 
+
+/* 折叠态悬停展开（expand-on-hover）：宿主高度恒为全高、仅组件宽度 64↔220 变化，绝不在 hover 中改高度（防尺寸震荡闪烁）。
+   :hover / :focus-within / [data-flyout-open] 三态统一实底，防 pointer 移入 body 级 flyout 后宿主失 hover 变透明。 */
+@media (min-width: 769px) {
+  .docs-sidebar-col {
+    z-index: 90;
+  }
+  .docs-sidebar[collapsed]:hover,
+  .docs-sidebar[collapsed]:focus-within,
+  .docs-sidebar[collapsed][data-flyout-open] {
+    --oas-sidebar-bg: var(--oas-color-bg);
+    background: var(--oas-color-bg);
+    border-radius: 12px;
+    box-shadow: 0 10px 30px color-mix(in srgb, var(--oas-color-text-primary) 12%, transparent);
+  }
+}

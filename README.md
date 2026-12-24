@@ -146,9 +146,9 @@ export default {
 
 `sidebar` 为分组数组：`{ text, icon?, items: [{ text, link, icon? }] }`——链接写相对路由即自动加该语言前缀（root 不加），外链 http(s) 原样输出。
 
-- 壳层桌面侧栏使用组件 `hide-toggle`：关闭“整条侧栏折叠成图标轨”的宽度折叠钮，
-  避免图标轨看不出分组名（组件折叠态只保留 icon/avatar 且无 tooltip 字段、
-  flyout 不带父组标题）；分组展开/收起（点分组行收展子项、组名始终可见）与
+- 侧栏保留组件自带宽度折叠钮（底部 `« / »`）与 `expand-on-hover`：折叠为图标轨时，
+  悬停/聚焦展开成带「指南 / 示例」标签的实底浮层面板（宿主高度恒全高、不因 hover
+  改高度以防震荡），配合 `icon` 保证折叠态可辨识、可导航；分组自身展开/收起与
   移动端抽屉（顶栏汉堡打开）保持可用。
 - `sidebar[].icon` / `sidebar[].items[].icon`（可选）：内置图标名（`@oas-ui/icons`
   注册表，客户端入口已 `import '@oas-ui/icons/register'`），作为展开态分组/子项

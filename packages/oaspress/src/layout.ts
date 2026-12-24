@@ -568,7 +568,7 @@ ${seoHtml}
   </oas-app-bar>
   <div class="docs-shell">
     <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
-      <oas-sidebar id="docs-sidebar" class="docs-sidebar" items='${jsonAttr(sidebarVm)}' active="${escapeHtml(input.sidebarActive ?? route)}" hide-toggle></oas-sidebar>
+      <oas-sidebar id="docs-sidebar" class="docs-sidebar" items='${jsonAttr(sidebarVm)}' active="${escapeHtml(input.sidebarActive ?? route)}" expand-on-hover></oas-sidebar>
     </aside>
     <div class="docs-main-col">
       <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
@@ -589,3 +589,4 @@ ${breadcrumbHtml}${bodyHtml}
 </html>
 `
 }
+
