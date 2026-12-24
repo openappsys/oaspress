@@ -32,8 +32,7 @@ export default {
     { text: 'GitHub', link: 'https://github.com/openappsys/oas-ui' },
   ],
   sidebar: [
-    // icon：内置图标名（@oas-ui/icons 注册表）；折叠态分组只显示 icon 项，
-    // 有 children + icon 的分组折叠为图标并悬停 / 点击弹 flyout
+    // icon：内置图标名（@oas-ui/icons 注册表），作为分组 / 子项的前导图标
     { text: '指南', icon: 'edit', items: [{ text: '介绍', link: '/' }] },
     {
       text: '示例',
@@ -109,6 +108,8 @@ export default {
         footerLinksLabel: 'روابط التذييل',
         skipToContent: 'الانتقال إلى المحتوى',
         sidebarNavLabel: 'تنقّل الموقع',
+        collapseSidebar: 'طي المجموعات',
+        expandSidebar: 'توسيع المجموعات',
         copy: 'نسخ',
         copyCodeLabel: 'نسخ الشيفرة',
         langSwitchLabel: 'تبديل اللغة',

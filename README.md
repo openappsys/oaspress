@@ -51,7 +51,8 @@
   不依赖运行时序列化），示例块内的**内联脚本**同时抽取为脚本源码（`data-script-source`
   + 语言标记）；运行期提供标题栏 + 查看源码（`oas-code`，自带复制；有脚本时同时展示
   HTML 与脚本两个代码块），脚本保留在预览区照常执行；
-- **壳层**：`oas-app-bar` 顶栏、`oas-sidebar` 侧栏、`oas-anchor` 页内目录、
+- **壳层**：`oas-app-bar` 顶栏、`oas-menu` 侧栏导航（+ `oas-drawer` 移动抽屉，见「左侧边栏」）、
+  `oas-anchor` 页内目录、
   `oas-breadcrumb` 面包屑、`oas-back-top` 回到顶部、
   主题三态切换控件（`oas-select`：跟随系统 / 浅色 / 深色，见下方「主题」）、
   版本徽标（`version` 配置，导航后搜索前，≤768px 自动隐藏）、
@@ -146,13 +147,27 @@ export default {
 
 `sidebar` 为分组数组：`{ text, icon?, items: [{ text, link, icon? }] }`——链接写相对路由即自动加该语言前缀（root 不加），外链 http(s) 原样输出。
 
-- 侧栏保留组件自带宽度折叠钮（底部 `« / »`）与 `expand-on-hover`：折叠为图标轨时，
-  悬停/聚焦展开成带「指南 / 示例」标签的实底浮层面板（宿主高度恒全高、不因 hover
-  改高度以防震荡），配合 `icon` 保证折叠态可辨识、可导航；分组自身展开/收起与
-  移动端抽屉（顶栏汉堡打开）保持可用。
+侧栏由 `oas-menu`（oas-ui 真实组件）原生驱动：站点客户端只做属性 / 事件接线，
+零 shadow 注入、零内部类名样式覆盖。
+
+- **桌面（≥769px）**：`mode="inline"` 内嵌树——点击分组行原地展开 / 收起，
+  当前页子项带选中态（主色 + ✓，`value` 属性驱动）；叶子项渲染为真实 `<a>`
+  （带 `href`），鼠标点击由站点路由接管走 SPA，键盘 Enter 经 `oas-select`
+  兜底导航；外链自动 `target="_blank" rel="noopener noreferrer"`。当前页所在
+  分组初始展开；SPA 换页 / 语言切换后同步 items 与高亮，并保留用户手动展开的
+  分组（`oas-expand-change` 回写 `expanded` 属性，换页取新旧集合并集）。
+- **底部分组总开关**（站点侧原生 button）：按钮文案即可见文字（「收起分组」/「展开分组」，
+  随语言切换同步）；全部分组已展开时点击写 `expanded='[]'` 全部收起，否则点击展开
+  全部分组。侧栏恒为 inline 全宽文字树，不做图标轨、不弹 flyout，无持久化偏好。
+- **移动端（≤768px）**：桌面侧栏列隐藏，同一份导航数据渲染进 `oas-drawer`
+  抽屉（body 级单例）——顶栏汉堡钮开合（RTL 站点抽屉从右滑出），Esc / 遮罩 /
+  ✕ 关闭由组件内置，SPA 换页前自动收起（`oaspress:before-leave`）。
 - `sidebar[].icon` / `sidebar[].items[].icon`（可选）：内置图标名（`@oas-ui/icons`
-  注册表，客户端入口已 `import '@oas-ui/icons/register'`），作为展开态分组/子项
-  前的图标展示。
+  注册表，客户端入口已 `import '@oas-ui/icons/register'`），作为分组 / 子项的
+  前导图标。
+
+界面文案 `collapseSidebar` / `expandSidebar`（zh：收起分组 / 展开分组）是底部
+分组总开关按钮的可见文案，随语言切换同步。
 
 ```ts
 sidebar: [
@@ -167,10 +182,6 @@ sidebar: [
   },
 ]
 ```
-
-侧栏为 `oas-sidebar`（oas-ui 真实组件）默认样式与默认行为：当前页高亮走 `active`
-属性，点选派发 `oas-select`（站点客户端按 value 走 SPA 导航）；≤768px 自动转
-抽屉（顶栏汉堡钮开合），Esc / 遮罩点击自动关闭。
 
 ## 顶栏导航与分组下拉
 
@@ -299,6 +310,7 @@ locales: {
 | `footerLinksLabel` | 页脚链接 | Footer links |
 | `skipToContent` | 跳转到正文 | Skip to content |
 | `sidebarNavLabel` | 站点导航 | Site navigation |
+| `collapseSidebar` / `expandSidebar` | 收起分组 / 展开分组 | Collapse groups / Expand groups |
 | `pagerNavLabel` | 上一页 / 下一页 | Previous / next pages |
 | `copy` / `copyCodeLabel` | 复制 / 复制代码 | Copy / Copy code |
 | `langSwitchLabel` | 切换语言 | Switch language |
@@ -573,8 +585,13 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 - **判定**：任何 violation、横向溢出或 auto 态首帧失败 → exit 1；
   全部通过 → exit 0。输出按页面 × 主题 × 视口列出 id / impact / 描述 / targets，
   并按 impact 汇总。规则忽略必须逐条写进脚本内 `IGNORED_RULES` 并注明原因；
-  当前忽略清单为空（0 ignore，移动端抽屉关闭态可聚焦项已由站点侧
-  `oas-sidebar:not([drawer-open])::part(item/close)` 的 `visibility:hidden` 规则修复）；
+  当前忽略清单仅 1 条：`label-content-name-mismatch`——侧栏 `oas-menu` inline
+  分组父项（disclosure 菜单）的组件给每个菜单项写 `aria-label` = 自身 label，
+  展开态子项 DOM 又位于父项 li 内，axe 把后代文本计入父项「标签内容」与
+  「父项可访问名 = 分组名」的 disclosure 惯例冲突，属规则误报（子项 DOM 与
+  aria-label 在组件 shadow 内，站点侧按零注入约定不可改写）；移动抽屉为
+  `oas-drawer`：关闭态面板 `visibility:hidden` 由组件自带，可聚焦项天然不进
+  Tab 序，无需站点侧兜底规则；
 - **服务器**：脚本用 `node:net` 找空闲端口自起 `oaspress preview`，结束只
   kill 自己启动的进程（绝不按端口杀进程）。
 
@@ -606,8 +623,7 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 ## 已知限制（当前实现）
 
 - `<oaspress-demo>` 的开标签与闭标签需各独占一行（内容行不限；行内正文提及该标签不受影响）；
-- 版本徽标 ≤768px 隐藏（防顶栏拥挤）；顶栏移动端抽屉入口统一为汉堡钮，
-  sidebar 组件自带的移动触发钮由站点样式隐藏；
+- 版本徽标 ≤768px 隐藏（防顶栏拥挤）；移动端抽屉入口统一为顶栏汉堡钮；
 - 顶栏汉堡钮不再携带 `aria-controls`（多语言 + 移动抽屉架构下 `menu-controls`
   指向的宿主在抽屉打开时面板经 portal 搬空，会被 axe 判 aria-controls 无效）；
   开合状态由 `aria-expanded` 表达；

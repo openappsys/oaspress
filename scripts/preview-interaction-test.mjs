@@ -6,7 +6,11 @@
  *  2. /ar 壳层阿拉伯语文案（ui 覆写生效）；
  *  3. 嵌套容器渲染（alert 套 alert，两层均正确闭合）；
  *  4. 行号列横向滚动固定（light/dark 截图自查）；
- *  5. 搜索高亮 mark（build 产物）。
+ *  5. 搜索高亮 mark（build 产物）；
+ *  6. 侧栏导航（oas-menu）：inline 初始展开 / 分组点击展开回写 expanded / 叶子链接
+ *     SPA 换页（手动展开组保留）、底部总开关（收起全部分组 ↔ 展开全部分组，
+ *     恒 inline 文字树、无图标轨无 flyout）、移动抽屉（汉堡开合 / menu-open 同步 /
+ *     链接点击关闭 / Esc 关闭）。
  * 截图输出到 scripts/tmp-preview-shots/。
  */
 import { spawn } from 'node:child_process'
@@ -321,6 +325,202 @@ async function main() {
     })
     check('XSS 样查询词无注入元素', xss === 0, `injected=${xss}`)
     await page.keyboard.press('Escape')
+
+    /* ── 6. 侧栏导航（oas-menu）：inline 展开 / SPA / 折叠图标轨 / 移动抽屉 ── */
+    await page.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
+    await page.waitForTimeout(900)
+
+    // inline 初始态：当前组（指南 __g_0）展开、value 高亮当前页
+    await page.evaluate(() => { window.__navMarker = 1 })
+    const inlineState = await page.evaluate(() => {
+      const menu = document.getElementById('docs-nav-menu')
+      const groups = menu?.shadowRoot?.querySelectorAll('[part="item"][aria-haspopup]') ?? []
+      return {
+        mode: menu?.getAttribute('mode'),
+        value: menu?.getAttribute('value'),
+        expanded: menu?.getAttribute('expanded') ?? '',
+        firstGroupExpanded: groups[0]?.getAttribute('aria-expanded'),
+        count: groups.length,
+      }
+    })
+    check(
+      '侧栏 inline：初始当前组展开且 value 高亮当前页',
+      inlineState.mode === 'inline' && inlineState.value === '/' &&
+        inlineState.firstGroupExpanded === 'true' && inlineState.count === 2,
+      JSON.stringify(inlineState),
+    )
+
+    // 手动展开第二组 → oas-expand-change 回写 expanded 属性
+    await page.evaluate(() => {
+      const menu = document.getElementById('docs-nav-menu')
+      const group = menu?.shadowRoot?.querySelectorAll('[part="item"][aria-haspopup]')[1]
+      group?.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }))
+    })
+    await page.waitForFunction(
+      () => (document.getElementById('docs-nav-menu')?.getAttribute('expanded') ?? '').includes('__g_1'),
+      { timeout: 5000 },
+    )
+    check('分组点击展开并回写 expanded 属性', true)
+
+    // 键盘路径：分组点击（不派发 oas-select）之后立即键盘选中叶子，仍可正常 SPA 导航
+    //（回归锁定：锚点点击标记滞留曾会误抑制键盘 Enter 的兜底导航）
+    await page.evaluate(() => {
+      const menu = document.getElementById('docs-nav-menu')
+      menu?.shadowRoot?.querySelector('ul.menu')?.focus()
+    })
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(200)
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
+    const afterKeyboardNav = await page.evaluate(() => ({
+      pathname: location.pathname,
+      value: document.getElementById('docs-nav-menu')?.getAttribute('value'),
+      markerKept: window.__navMarker === 1,
+    }))
+    check('键盘选中叶子 SPA 导航（分组点击后立即操作不被抑制）', afterKeyboardNav.pathname === '/components/demo' && afterKeyboardNav.value === '/components/demo' && afterKeyboardNav.markerKept, JSON.stringify(afterKeyboardNav))
+
+    // 菜单叶子链接（shadow 内 <a>）点击 → SPA 换页：URL / value 更新、手动展开组保留、无整页刷新
+    await page.evaluate(() => {
+      const menu = document.getElementById('docs-nav-menu')
+      const anchor = menu?.shadowRoot?.querySelector('a.item[href="/custom-page"]')
+      anchor?.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }))
+    })
+    await page.waitForFunction(() => location.pathname === '/custom-page', { timeout: 10_000 })
+    await page.waitForTimeout(400)
+    const afterSpa = await page.evaluate(() => {
+      const menu = document.getElementById('docs-nav-menu')
+      return {
+        markerKept: window.__navMarker === 1,
+        value: menu?.getAttribute('value'),
+        expanded: menu?.getAttribute('expanded') ?? '',
+      }
+    })
+    check(
+      '菜单链接 SPA 换页：value 同步、手动展开组保留、无整页刷新',
+      afterSpa.markerKept && afterSpa.value === '/custom-page' && afterSpa.expanded.includes('__g_1'),
+      JSON.stringify(afterSpa),
+    )
+
+    // 底部总开关：收起全部分组 → 所有父项 aria-expanded=false、无可见子菜单、
+    // 分组文字标签仍可见、列宽仍 220、无横向溢出；按钮文案变「展开分组」
+    await page.click('#docs-sidebar-collapse')
+    await page.waitForFunction(
+      () => (document.getElementById('docs-nav-menu')?.getAttribute('expanded') ?? '') === '[]',
+      { timeout: 5000 },
+    )
+    const collapsedAll = await page.evaluate(() => {
+      const menu = document.getElementById('docs-nav-menu')
+      const col = document.querySelector('.docs-sidebar-col')
+      const groups = menu?.shadowRoot?.querySelectorAll('[part="item"][aria-haspopup]') ?? []
+      const labels = [...groups].map((group) => (group.textContent ?? '').trim())
+      const inlineSubOpen = menu?.shadowRoot?.querySelectorAll('.inline-sub.open')?.length ?? 0
+      const visibleSubmenus = [...(menu?.shadowRoot?.querySelectorAll('ul.submenu') ?? [])].filter((sub) => {
+        const r = sub.getBoundingClientRect()
+        const cs = getComputedStyle(sub)
+        return r.width > 20 && r.height > 10 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0
+      }).length
+      return {
+        mode: menu?.getAttribute('mode'),
+        collapsedAttr: menu?.hasAttribute('collapsed') === true,
+        colWidth: Math.round(col?.getBoundingClientRect().width ?? 0),
+        groupCount: groups.length,
+        allClosed: [...groups].every((group) => group.getAttribute('aria-expanded') === 'false'),
+        labelsVisible: labels.length === groups.length && labels.every((text) => text.length > 0),
+        inlineSubOpen,
+        visibleSubmenus,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        buttonText: document.getElementById('docs-sidebar-collapse')?.textContent,
+      }
+    })
+    check(
+      '总开关收起全部分组：组全收、文字标签仍可见、列宽 220、无 flyout/可见子菜单、按钮变「展开分组」',
+      collapsedAll.mode === 'inline' && !collapsedAll.collapsedAttr && collapsedAll.groupCount === 2 &&
+        collapsedAll.allClosed && collapsedAll.labelsVisible && collapsedAll.inlineSubOpen === 0 &&
+        collapsedAll.visibleSubmenus === 0 && Math.abs(collapsedAll.colWidth - 220) <= 2 && collapsedAll.overflow === 0 &&
+        collapsedAll.buttonText === '展开分组',
+      JSON.stringify(collapsedAll),
+    )
+
+    // 再点：展开全部分组 → 所有父项 aria-expanded=true、按钮变「收起分组」
+    await page.click('#docs-sidebar-collapse')
+    await page.waitForFunction(() => {
+      const groups = document.getElementById('docs-nav-menu')?.shadowRoot?.querySelectorAll('[part="item"][aria-haspopup]') ?? []
+      return groups.length > 0 && [...groups].every((group) => group.getAttribute('aria-expanded') === 'true')
+    }, { timeout: 5000 })
+    const expandedAll = await page.evaluate(() => {
+      const menu = document.getElementById('docs-nav-menu')
+      const groups = menu?.shadowRoot?.querySelectorAll('[part="item"][aria-haspopup]') ?? []
+      return {
+        expanded: menu?.getAttribute('expanded') ?? '',
+        allOpen: [...groups].every((group) => group.getAttribute('aria-expanded') === 'true'),
+        buttonText: document.getElementById('docs-sidebar-collapse')?.textContent,
+      }
+    })
+    check(
+      '总开关展开全部分组：expanded 含全部组、aria-expanded 全 true、按钮变「收起分组」',
+      expandedAll.allOpen && expandedAll.expanded.includes('__g_0') && expandedAll.expanded.includes('__g_1') &&
+        expandedAll.buttonText === '收起分组',
+      JSON.stringify(expandedAll),
+    )
+
+    // 移动端（390×844）：汉堡钮开合 oas-drawer、menu-open 同步、链接点击 SPA + 抽屉关闭
+    const drawerPage = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    drawerPage.on('pageerror', (error) => consoleMessages.push(`pageerror: ${error.message}`))
+    await drawerPage.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
+    await drawerPage.waitForTimeout(800)
+    await drawerPage.click('.docs-topbar [part="menu-button"]')
+    await drawerPage.waitForFunction(
+      () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === true,
+      { timeout: 5000 },
+    )
+    const drawerOpenState = await drawerPage.evaluate(() => ({
+      menuOpen: document.querySelector('.docs-topbar')?.hasAttribute('menu-open') === true,
+      placement: document.getElementById('docs-nav-drawer')?.getAttribute('placement'),
+    }))
+    check('移动抽屉打开且顶栏 menu-open 同步', drawerOpenState.menuOpen && drawerOpenState.placement === 'left', JSON.stringify(drawerOpenState))
+
+    // 抽屉内链接点击 → SPA 换页且抽屉自动关闭
+    //（抽屉打开后菜单被 portal 迁到 body 级层宿主，按 id 定位不依赖 DOM 归属）
+    await drawerPage.evaluate(() => {
+      const menu = document.getElementById('docs-nav-drawer-menu')
+      const anchor = menu?.shadowRoot?.querySelector('a[href="/components/demo"]')
+      anchor?.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }))
+    })
+    await drawerPage.waitForFunction(
+      () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === false,
+      { timeout: 10_000 },
+    )
+    await drawerPage.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
+    check('抽屉内链接点击 → SPA 换页且抽屉自动关闭', true)
+
+    // Esc 关闭通道
+    await drawerPage.click('.docs-topbar [part="menu-button"]')
+    await drawerPage.waitForFunction(
+      () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === true,
+      { timeout: 5000 },
+    )
+    await drawerPage.keyboard.press('Escape')
+    await drawerPage.waitForFunction(
+      () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === false,
+      { timeout: 5000 },
+    )
+    const escClosed = await drawerPage.evaluate(
+      () => document.querySelector('.docs-topbar')?.hasAttribute('menu-open') === false,
+    )
+    check('Esc 关闭抽屉且 menu-open 复位', escClosed)
+
+    // 暗色下抽屉截图（视觉自查）
+    await drawerPage.evaluate(() => document.documentElement.classList.add('dark'))
+    await drawerPage.click('.docs-topbar [part="menu-button"]')
+    await drawerPage.waitForFunction(
+      () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === true,
+      { timeout: 5000 },
+    )
+    await drawerPage.waitForTimeout(500)
+    await drawerPage.screenshot({ path: path.join(SHOTS, 'mobile-drawer-dark.png') })
+    await drawerPage.close()
 
     const realErrors = consoleMessages.filter((entry) => !entry.includes('Failed to load resource'))
     check('console 零告警', realErrors.length === 0, realErrors.slice(0, 3).join(' | '))

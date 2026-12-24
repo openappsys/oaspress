@@ -316,26 +316,54 @@ oas-command.docs-search-command:not(:defined) {
   min-width: 0;
 }
 
+/* 侧栏列：sticky 全高列，纵向 flex——导航菜单在上、底部总开关按钮贴底（margin-top:auto）。
+   侧栏导航零视觉定制：oas-menu 默认面板样式自带视觉分界 */
 .docs-sidebar-col {
   position: sticky;
   /* 桌面全高栏位贴视口底：顶缘与壳层内容盒顶一致（topbar+20px），高度 =
-     视口 - 顶栏 - 20px → 底缘恰在视口底；sticky 顶距与初始位置一致不跳动。
-     侧栏零视觉定制：默认灰底面板自带视觉分界，不再套站点分隔线/内距 */
+     视口 - 顶栏 - 20px → 底缘恰在视口底；sticky 顶距与初始位置一致不跳动 */
   top: calc(var(--docs-topbar-height) + 20px);
   height: calc(100vh - var(--docs-topbar-height) - 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-/* 折叠时网格左列同步收为 64px：侧栏列宽跟宿主折叠宽一致，不留大片空白 */
-@media (min-width: 769px) {
-  .docs-shell:has(.docs-sidebar[collapsed]) {
-    grid-template-columns: var(--oas-sidebar-collapsed-width, 64px) minmax(0, 1fr) var(--docs-toc-width);
-  }
+/* ── 侧栏导航（oas-menu 原生驱动） ─────────────────────── */
+
+/* 菜单宿主占位（自定义元素默认 inline）：占满列宽。box-sizing 让组件默认
+   padding/border 计入 220px 列宽（默认 content-box 会把宿主撑到列宽 + 内距），
+   仅盒模型布局规则，组件默认面板外观零定制 */
+.docs-nav-menu {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
 }
 
-@media (min-width: 769px) and (max-width: 1024px) {
-  .docs-shell:has(.docs-sidebar[collapsed]) {
-    grid-template-columns: var(--oas-sidebar-collapsed-width, 64px) minmax(0, 1fr);
-  }
+/* 底部总开关按钮：通栏紧凑幽灵按钮（颜色走主题 token，含暗色变体） */
+.docs-sidebar-collapse {
+  appearance: none;
+  margin-top: 0;
+  border: 1px solid var(--oas-color-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--oas-color-text-secondary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  padding: 6px 0;
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
+}
+
+.docs-sidebar-collapse:hover {
+  color: var(--oas-color-text-primary);
+  background: var(--oas-color-bg-hover);
+}
+
+.docs-sidebar-collapse:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 1px;
 }
 
 /* ── 目录（右栏） ─────────────────────────────────────── */
@@ -824,23 +852,6 @@ oaspress-demo .demo-source oas-code + oas-code {
   display: none;
 }
 
-/* ── 移动抽屉（≤768px） ───────────────────────────────── */
-
-/* oas-sidebar 组件自带移动触发钮（fixed 悬浮 16px/16px，portal 到 body）会盖住
-   顶栏汉堡钮——本站抽屉入口统一为顶栏汉堡钮（menu-button → client 切
-   drawer-open），隐藏组件内置触发钮（portal 宿主 shadow 内 part=trigger） */
-[data-oas-sidebar-trigger-portal]::part(trigger) {
-  display: none;
-}
-
-/* flyout portal 宿主（body 级，折叠态悬停分组时挂载）会被组件注入的 :host 基础
-   样式带上一层实底背景（--oas-sidebar-bg 兜底色），在视口左缘画出一条与 rail 同宽
-   的色带、盖住顶栏标题前几个字形。面板自身背景在 shadow 内独立成盒，宿主本体
-   只需透明（与上方触发钮 portal 同处置口径）。 */
-.oas-portal-sidebar-flyout {
-  background: transparent;
-}
-
 /* ── 响应式 ───────────────────────────────────────────── */
 
 @media (max-width: 1024px) {
@@ -871,43 +882,15 @@ oaspress-demo .demo-source oas-code + oas-code {
     display: none;
   }
 
-  /* 汉堡钮显示：点击派发 oas-menu-toggle，client 切 oas-sidebar 的 drawer-open */
+  /* 汉堡钮显示：点击派发 oas-menu-toggle，client 切 oas-drawer 的 visible */
   .docs-topbar::part(menu-button) {
     display: inline-flex;
   }
 
-  /* 侧栏宿主不占位（不再 display:none 隐藏）：oas-sidebar 按 mobile-breakpoint
-     自动转 fixed 抽屉 + 遮罩（Esc / 遮罩点击自行收起），宿主仅承载属性与事件 */
+  /* 桌面侧栏列（含底部总开关按钮）整体让位：导航由 body 末尾的 oas-drawer 抽屉承担，
+     抽屉内菜单与桌面同一份 items 数据（router 换页一并同步）。抽屉关闭态面板
+     visibility:hidden（组件自带），可聚焦项不进 Tab 序，无需站点侧兜底规则 */
   .docs-sidebar-col {
-    position: static;
-    height: auto;
-    border: 0;
-    padding: 0;
-  }
-
-  /* 移动抽屉关闭态下禁止 Tab 焦点跑到屏幕外不可见元素：panel 的 visibility:hidden
-     会被 shadow 内 .submenu:not([hidden]) 的 visibility:visible 覆盖，使展开分组
-     的子菜单按钮重新可见且可聚焦。站点侧把可聚焦 part 一并 visibility:hidden
-     （可见元素才进 Tab 序）；drawer-open 时本规则不生效，条目正常可聚焦/点击 */
-  oas-sidebar:not([drawer-open])::part(item),
-  oas-sidebar:not([drawer-open])::part(close) {
-    visibility: hidden;
-  }
-}
-
-
-/* 折叠态悬停展开（expand-on-hover）：宿主高度恒为全高、仅组件宽度 64↔220 变化，绝不在 hover 中改高度（防尺寸震荡闪烁）。
-   :hover / :focus-within / [data-flyout-open] 三态统一实底，防 pointer 移入 body 级 flyout 后宿主失 hover 变透明。 */
-@media (min-width: 769px) {
-  .docs-sidebar-col {
-    z-index: 90;
-  }
-  .docs-sidebar[collapsed]:hover,
-  .docs-sidebar[collapsed]:focus-within,
-  .docs-sidebar[collapsed][data-flyout-open] {
-    --oas-sidebar-bg: var(--oas-color-bg);
-    background: var(--oas-color-bg);
-    border-radius: 12px;
-    box-shadow: 0 10px 30px color-mix(in srgb, var(--oas-color-text-primary) 12%, transparent);
+    display: none;
   }
 }

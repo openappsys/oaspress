@@ -45,8 +45,18 @@ const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 /**
  * 显式忽略清单：key = 规则 id，value = 原因说明（谁产生、为何站点侧无法修复）。
  * 保持为空是目标；任何新增都必须在这里写明理由并同步 README「无障碍门禁」。
+ * 未在清单里的 violation 一律计失败，不静默放过。
  */
-const IGNORED_RULES = new Map([])
+const IGNORED_RULES = new Map([
+  [
+    'label-content-name-mismatch',
+    '侧栏 oas-menu inline 分组父项（disclosure 菜单）：组件给每个菜单项写 aria-label=' +
+      '自身 label（折叠图标轨的兜底可访问名），而 inline 展开态的子项 DOM 位于父项 li ' +
+      '之内，axe 把后代子项的可见文本一并计入父项「标签内容」，与「父项可访问名 = ' +
+      '分组名本身」的 disclosure 惯例冲突——属规则对该形态的误报；子项 DOM 与 aria-label ' +
+      '都在组件 shadow 内，站点侧按零注入约定不可改写。',
+  ],
+])
 
 /** 扫描页面清单（preview 服务器相对路径）。404 用不存在的路由验证。 */
 const SCAN_PAGES = [
@@ -136,25 +146,25 @@ async function measureHorizontalOverflow(page) {
 
 /**
  * 打开移动抽屉（≤768px）：点击 oas-app-bar 汉堡钮（shadow 内 part=menu-button，
- * Playwright CSS 引擎可穿透 open shadow DOM），等待 oas-sidebar 拿到 drawer-open。
+ * Playwright CSS 引擎可穿透 open shadow DOM），等待 oas-drawer 拿到 visible。
  */
 async function openMobileDrawer(page) {
   await page.click('.docs-topbar [part="menu-button"]')
   await page.waitForFunction(
-    () => document.getElementById('docs-sidebar')?.hasAttribute('drawer-open') === true,
+    () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === true,
     { timeout: 5000 },
   )
   await page.waitForTimeout(400)
 }
 
 /**
- * 关闭移动抽屉：按 Esc（组件自行移除 drawer-open；抽屉打开时遮罩盖住顶栏
- * 汉堡钮，再点按钮不可行，Esc 也是键盘用户的标准关闭通道）。
+ * 关闭移动抽屉：按 Esc（oas-drawer 组件自行移除 visible；抽屉打开时遮罩盖住
+ * 顶栏汉堡钮，再点按钮不可行，Esc 也是键盘用户的标准关闭通道）。
  */
 async function closeMobileDrawer(page) {
   await page.keyboard.press('Escape')
   await page.waitForFunction(
-    () => document.getElementById('docs-sidebar')?.hasAttribute('drawer-open') === false,
+    () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === false,
     { timeout: 5000 },
   )
   await page.waitForTimeout(300)

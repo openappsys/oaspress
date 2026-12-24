@@ -1,18 +1,19 @@
 /**
  * 客户端路由：拦截站内链接 → fetch 目标页 HTML → 只替换内容区并更新 URL
- * （history.pushState），壳层（oas-app-bar / oas-sidebar / 主题开关）保持不动。
+ * （history.pushState），壳层（oas-app-bar / oas-menu 侧栏导航 / 主题开关）保持不动。
  *
  * - 前进 / 后退：popstate 按 location.href 重新加载（不 push）
  * - 预取：pointerenter / focusin 委托到站内链接，后台拉取进 LRU 缓存（上限 20 条）
  * - 换页后按原顺序重跑新内容里的 <script>（页内 demo 绑定依赖）
- * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、sidebar active、
- *   title 与 head SEO 元信息（description / canonical / OG / twitter / JSON-LD）
+ * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、侧栏导航 items / value /
+ *   expanded、title 与 head SEO 元信息（description / canonical / OG / twitter / JSON-LD）
+ * - 换页前派发 oaspress:before-leave（移动抽屉等浮层据此收起）
  * - dev 内容热更新：refreshCurrentPageAsync 对当前路由原地换内容（不滚动、
  *   不移动焦点、不写 history，保留阅读位置），由 client.ts 的 HMR 事件触发；
  *   路由已不存在 / fetch 失败回退整页刷新
- * - 多语言：同步 `<html lang>` 与 `<html dir>`、sidebar items（不同语言的侧栏文案 /
- *   链接）、顶栏（标题 / 导航链接 / 语言控件与主题开关）、页脚与回到顶部 tooltip；
- *   语言控件换页后回填当前语言
+ * - 多语言：同步 `<html lang>` 与 `<html dir>`、侧栏导航 items（不同语言的侧栏文案 /
+ *   链接）、顶栏（标题 / 导航链接 / 语言控件与主题开关）、抽屉标题与方向、页脚与回到
+ *   顶部 tooltip；语言控件换页后回填当前语言
  * - 过渡：document.startViewTransition 可用且未开启减少动效偏好时包裹 DOM 替换
  * - 兜底：fetch 失败 / 非 200 / 解析不到内容区 → location.href 整页导航；
  *   禁 JS 环境与极旧浏览器保留整页 MPA 行为
@@ -110,15 +111,27 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
+interface DocsViewTransition {
+  /** 过渡就绪承诺：过渡被跳过（如新的过渡接管）时拒绝 */
+  ready?: Promise<void>
+  /** 过渡完成承诺：过渡被跳过 / 取消时可能拒绝 */
+  finished?: Promise<void>
+}
+
 interface ViewTransitionHost {
-  startViewTransition?: (updateCallback: () => void) => unknown
+  startViewTransition?: (updateCallback: () => void) => DocsViewTransition
 }
 
 /** 有 startViewTransition 且未开启减少动效时走过渡，否则直接替换 */
 function withViewTransition(apply: () => void): void {
   const host = document as Document & ViewTransitionHost
   if (typeof host.startViewTransition === 'function' && !prefersReducedMotion()) {
-    host.startViewTransition(apply)
+    const transition = host.startViewTransition(apply)
+    // 快速连续导航会让进行中的过渡被跳过（ready / finished 拒绝，Chrome 提示
+    // "Transition was skipped. New ViewTransition started"）：静默兜底，不让
+    // 跳过竞态冒成未处理拒绝（pageerror）
+    transition.ready?.catch(() => {})
+    transition.finished?.catch(() => {})
   } else {
     apply()
   }
@@ -379,12 +392,50 @@ function replaceDocument(doc: Document, url: URL): HTMLElement | null {
     currentToc.replaceChildren(...Array.from(newToc.childNodes))
   }
 
-  // 侧栏：items（不同语言的分组文案 / 链接可能不同）+ active（含 locale 前缀）
-  const newSidebar = doc.querySelector('oas-sidebar')
-  const newItems = newSidebar?.getAttribute('items') ?? null
-  for (const sidebar of document.querySelectorAll('oas-sidebar')) {
-    if (newItems !== null) sidebar.setAttribute('items', newItems)
-    sidebar.setAttribute('active', url.pathname)
+  // 侧栏导航菜单（桌面 #docs-nav-menu 与抽屉内的 .docs-nav-menu 一并同步）：
+  // items（不同语言的分组文案 / 链接可能不同）与 value（当前页高亮；404 为空不高亮）
+  // 取新页；expanded 取「旧展开集合 ∪ 新页初始集合」——保留用户手动展开的分组
+  // （client 的 oas-expand-change 回写让属性始终反映最新集合，这里直接读属性合并；
+  // 桌面菜单恒 inline，与抽屉菜单同一套逻辑，无折叠特例）
+  const newMenu = doc.querySelector('#docs-nav-menu')
+  const newItems = newMenu?.getAttribute('items') ?? null
+  const newValue = newMenu?.getAttribute('value') ?? url.pathname
+  const parseExpanded = (raw: string | null | undefined): string[] => {
+    try {
+      const parsed: unknown = JSON.parse(raw ?? '[]')
+      return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  const incomingExpanded = parseExpanded(newMenu?.getAttribute('expanded'))
+  for (const menu of document.querySelectorAll('.docs-nav-menu')) {
+    if (newItems !== null) menu.setAttribute('items', newItems)
+    menu.setAttribute('value', newValue)
+    const merged = new Set([...parseExpanded(menu.getAttribute('expanded')), ...incomingExpanded])
+    menu.setAttribute('expanded', JSON.stringify([...merged]))
+  }
+
+  // 移动抽屉（body 级单例，SPA 换页不替换）：title（组件升级后吸收宿主 title，
+  // 重设属性即更新标题缓存）与 placement（RTL 站点从右滑出）随新文档同步
+  const newDrawer = doc.querySelector('#docs-nav-drawer')
+  const currentDrawer = document.querySelector('#docs-nav-drawer')
+  if (newDrawer && currentDrawer) {
+    for (const name of ['title', 'placement']) {
+      const incoming = newDrawer.getAttribute(name)
+      if (incoming !== null) currentDrawer.setAttribute(name, incoming)
+    }
+  }
+
+  // 桌面折叠按钮（aside 常驻，不随换页替换）：i18n 标签随新文档同步
+  // （aria-label / 字符由 client 按当前折叠状态刷新，见 oaspress:after-swap）
+  const newCollapse = doc.querySelector('#docs-sidebar-collapse')
+  const currentCollapse = document.querySelector('#docs-sidebar-collapse')
+  if (newCollapse && currentCollapse) {
+    for (const name of ['data-label-collapse', 'data-label-expand']) {
+      const incoming = newCollapse.getAttribute(name)
+      if (incoming !== null) currentCollapse.setAttribute(name, incoming)
+    }
   }
 
   syncShell(doc)
@@ -392,6 +443,8 @@ function replaceDocument(doc: Document, url: URL): HTMLElement | null {
 
   document.title = doc.title
   syncHeadMeta(doc)
+  // 壳层同步完成（折叠按钮标签已拷贝等）：client 据此重刷按钮可见状态
+  document.dispatchEvent(new CustomEvent('oaspress:after-swap'))
   return newMain
 }
 
@@ -502,6 +555,8 @@ async function navigate(url: URL, options: { push: boolean }): Promise<void> {
     location.href = url.href
     return
   }
+  // 换页前通知壳层（移动抽屉等浮层据此收起；热更新路径不派发，不打断阅读）
+  document.dispatchEvent(new CustomEvent('oaspress:before-leave'))
   withViewTransition(() => swapContent(doc, url))
   // 只在 seq 仍是最新（结果未被丢弃）且走到这里（未被上面的 return 拦截）时更新；
   // swapContent 的结构不符兜底会整页跳转，本值随页面重载自然失效

@@ -1,8 +1,14 @@
 /**
  * HTML layout：站点壳层由 oas-ui 组件构成
- * （oas-app-bar / oas-sidebar / oas-anchor / oas-select），
- * sidebar / 目录数据以 JSON 属性传入，主题初始化脚本内联防闪烁。
+ * （oas-app-bar / oas-menu / oas-drawer / oas-anchor / oas-select），
+ * 侧栏导航 / 目录数据以 JSON 属性传入，主题初始化脚本内联防闪烁。
  * main 带 tabindex="-1"：客户端路由换页后程序化聚焦，提示读屏器焦点位移。
+ *
+ * 侧栏导航（oas-menu 原生驱动）：桌面为 inline 内嵌树（分组原地展开收起，
+ * 叶子项渲染真实 <a> 走 SPA），底部原生折叠按钮在 inline 全宽树与
+ * vertical+collapsed 图标轨（悬停分组弹出原生 flyout）之间切换；移动端
+ * （≤768px）桌面侧栏列隐藏，同一份导航数据渲染进 body 末尾的 oas-drawer
+ * 抽屉（顶栏汉堡钮开合，SPA 换页前由客户端收起）。
  *
  * 文字方向：`<html lang dir>` 按当前 locale 取值（显式 dir 优先，缺省按 lang
  * 推导）；body 首元素渲染「跳转到正文」skip link。
@@ -47,6 +53,21 @@ export interface SidebarVm {
   children: Array<{ label: string; value: string; icon?: string }>
 }
 
+/**
+ * oas-menu 的 items 视图模型（侧栏导航）：分组父项原地展开子项，叶子项渲染
+ * 真实 <a>（href 即路由；外链带 target / rel）。字段与 @oas-ui/ui 的 MenuItem
+ * 对齐（只取本框架用到的子集）。
+ */
+export interface MenuNavItem {
+  label: string
+  value: string
+  icon?: string
+  href?: string
+  target?: string
+  rel?: string
+  children?: MenuNavItem[]
+}
+
 /** 锚点组件的 items 视图模型（h2 顶层 + h3 子级）。 */
 export interface AnchorVm {
   href: string
@@ -69,9 +90,9 @@ export interface LayoutInput extends RenderedPage {
   /** 覆盖正文内容（如 404 页）：直接替换 bodyHtml 渲染。 */
   bodyOverride?: string
   /**
-   * 侧栏当前激活项（写入 oas-sidebar active 属性）。缺省取 route；
+   * 侧栏当前激活项（写入 oas-menu value 属性）。缺省取 route；
    * 404 页等「当前页并不存在」的场景传空字符串——侧栏不应高亮任何条目
-   * （无 active 类 / aria-current）。
+   * （无选中态 / aria-checked）。
    */
   sidebarActive?: string
   /**
@@ -136,6 +157,29 @@ export function buildSidebarVm(sidebar: SidebarGroup[]): SidebarVm[] {
       value: item.link,
       ...(item.icon !== undefined ? { icon: item.icon } : {}),
     })),
+  }))
+}
+
+/**
+ * 侧栏配置 → oas-menu items（侧栏导航视图模型）：分组父项 value 用 `__g_<index>`
+ * （不参与路由），叶子项 value 与 href 同为页面路由（渲染真实 <a>，点击由站点
+ * 路由接管做 SPA）；外链 http(s) 自动 `target="_blank" rel="noopener noreferrer"`。
+ */
+export function buildMenuVm(sidebar: SidebarGroup[]): MenuNavItem[] {
+  return sidebar.map((group, index) => ({
+    label: group.text,
+    value: `__g_${index}`,
+    ...(group.icon !== undefined ? { icon: group.icon } : {}),
+    children: group.items.map((item) => {
+      const external = /^https?:/i.test(item.link)
+      return {
+        label: item.text,
+        value: item.link,
+        href: item.link,
+        ...(item.icon !== undefined ? { icon: item.icon } : {}),
+        ...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {}),
+      }
+    }),
   }))
 }
 
@@ -481,7 +525,20 @@ export function renderLayout(input: LayoutInput): string {
       : [],
   })
 
-  const sidebarVm = buildSidebarVm(sidebar)
+  const menuVm = buildMenuVm(sidebar)
+  // 当前页所在分组初始展开（SPA 换页前首帧即可见当前页导航上下文）；
+  // 404（sidebarActive 为空）或当前页不在 sidebar → 不展开任何分组
+  const sidebarActive = input.sidebarActive ?? route
+  const activeGroupIndex =
+    sidebarActive === ''
+      ? -1
+      : sidebar.findIndex((group) => group.items.some((item) => item.link === sidebarActive))
+  const initialExpanded = activeGroupIndex >= 0 ? [`__g_${activeGroupIndex}`] : []
+  // 底部总开关初始文案按初始展开集合预渲染（全部分组已展开 → 「收起分组」，
+  // 否则「展开分组」），避免首帧闪烁；aria-expanded 不适用（无受控展开目标语义）
+  const allGroupKeys = menuVm.filter((item) => Array.isArray(item.children) && item.children.length > 0).map((item) => item.value)
+  const initialAllExpanded = allGroupKeys.length > 0 && allGroupKeys.every((key) => initialExpanded.includes(key))
+  const initialButtonLabel = initialAllExpanded ? t.collapseSidebar : t.expandSidebar
   const anchorVm = buildAnchorVm(input.headings)
   const tocHtml =
     anchorVm.length > 0
@@ -568,7 +625,8 @@ ${seoHtml}
   </oas-app-bar>
   <div class="docs-shell">
     <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
-      <oas-sidebar id="docs-sidebar" class="docs-sidebar" items='${jsonAttr(sidebarVm)}' active="${escapeHtml(input.sidebarActive ?? route)}" expand-on-hover></oas-sidebar>
+      <oas-menu id="docs-nav-menu" class="docs-nav-menu" mode="inline" value="${escapeHtml(sidebarActive)}" expanded='${jsonAttr(initialExpanded)}' max-height="calc(100vh - 140px)" aria-label="${escapeHtml(t.sidebarNavLabel)}" items='${jsonAttr(menuVm)}'></oas-menu>
+      <button type="button" id="docs-sidebar-collapse" class="docs-sidebar-collapse" aria-controls="docs-nav-menu" data-label-collapse="${escapeHtml(t.collapseSidebar)}" data-label-expand="${escapeHtml(t.expandSidebar)}">${escapeHtml(initialButtonLabel)}</button>
     </aside>
     <div class="docs-main-col">
       <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
@@ -583,6 +641,9 @@ ${breadcrumbHtml}${bodyHtml}
     <aside class="docs-toc" aria-label="${escapeHtml(t.tocHeading)}">${tocHtml}
     </aside>
   </div>
+  <oas-drawer id="docs-nav-drawer" class="docs-nav-drawer" placement="${locale.dir === 'rtl' ? 'right' : 'left'}" title="${escapeHtml(t.sidebarNavLabel)}" no-footer>
+    <oas-menu id="docs-nav-drawer-menu" class="docs-nav-menu" mode="inline" value="${escapeHtml(sidebarActive)}" expanded='${jsonAttr(initialExpanded)}' aria-label="${escapeHtml(t.sidebarNavLabel)}" items='${jsonAttr(menuVm)}'></oas-menu>
+  </oas-drawer>
   ${searchCommandHtml}
   <oas-back-top tooltip="${escapeHtml(t.backTop)}"></oas-back-top>
 </body>

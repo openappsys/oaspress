@@ -8,6 +8,7 @@
 import '@oas-ui/icons/register'
 import '@oas-ui/ui/basic/button'
 import '@oas-ui/ui/feedback/alert'
+import '@oas-ui/ui/feedback/drawer'
 import '@oas-ui/ui/navigation/tabs'
 import '@oas-ui/ui/navigation/app-bar'
 import '@oas-ui/ui/navigation/anchor'
@@ -15,7 +16,7 @@ import '@oas-ui/ui/navigation/breadcrumb'
 import '@oas-ui/ui/navigation/back-top'
 import '@oas-ui/ui/navigation/command'
 import '@oas-ui/ui/navigation/dropdown'
-import '@oas-ui/ui/layout/sidebar'
+import '@oas-ui/ui/navigation/menu'
 import '@oas-ui/ui/form/select'
 import '@oas-ui/ui/data/code'
 import '@oas-ui/ui/data/collapsible'
@@ -150,67 +151,206 @@ function bootShellControls(): void {
   })
 }
 
-function bootSidebarNav(): void {
-  for (const sidebar of document.querySelectorAll('oas-sidebar')) {
-    sidebar.addEventListener('oas-select', (event) => {
-      const detail = (event as CustomEvent<{ value?: unknown }>).detail
-      const target = typeof detail?.value === 'string' ? detail.value : ''
-      // 分组父项的 value 以 __group_ 开头，仅路由值（以 / 开头）参与导航
-      if (!target.startsWith('/') || target === location.pathname) return
-      // SPA 换页：只替换内容区；路由不可用时由 navigateTo 回退整页跳转
-      navigateTo(target)
-    })
+/* ── 侧栏导航（oas-menu 原生驱动） ─────────────────────────
+ *
+ * 桌面 #docs-nav-menu（inline 内嵌树）与抽屉内 .docs-nav-menu 共用一套接线：
+ * - 叶子项渲染真实 <a>（带 href）：鼠标点击由 router 的捕获监听拦截做 SPA；
+ *   键盘 Enter 不产生原生锚点点击 → oas-select 兜底导航。捕获期标记区分
+ *   两条路径（本监听先于路由注册，capture 序 = 注册序），避免双导航。
+ * - oas-expand-change 回写 expanded 属性：属性始终反映最新展开集合，router
+ *   换页可直接读写（同值写回无 attribute 变更；不同值触发组件 syncExpandedAttr
+ *   幂等同步，无回路）；桌面菜单的展开集合变化同时重刷底部总开关文案。
+ * - 底部按钮：分组总开关（全收起 ↔ 全展开，见下方专段），不持久化偏好。
+ */
+
+/** 捕获期标记：最近一次 click 是否落在侧栏菜单的锚点上（已由路由接管或原生新窗口）。 */
+let navAnchorClick = false
+
+/** 事件路径是否命中侧栏菜单内的锚点（菜单项 <a> 在组件 shadow 内，沿 composedPath 找）。 */
+function anchorInNavMenu(event: Event): boolean {
+  let inside = false
+  let anchor: HTMLAnchorElement | null = null
+  for (const node of event.composedPath()) {
+    if (!(node instanceof Element)) continue
+    if (node.closest('.docs-nav-menu') !== null) inside = true
+    if (anchor === null) {
+      const found = node.closest('a[href]')
+      if (found instanceof HTMLAnchorElement) anchor = found
+    }
+  }
+  return inside && anchor !== null
+}
+
+/**
+ * 捕获期点击标记（必须先于 bootRouter 注册——同为 document 捕获监听，
+ * 触发序 = 注册序；路由的 preventDefault 不得影响本标记判定）。
+ * 修饰键 / 中键点击的锚点走原生新窗口，同样置位以抑制 oas-select 兜底导航。
+ * click 任务结束（微任务）即复位：分组点击等不派发 oas-select 的路径不留
+ * 滞留标记，紧随其后的键盘 Enter 选中不被误抑制。
+ */
+function armNavAnchorTracker(): void {
+  document.addEventListener(
+    'click',
+    (event) => {
+      navAnchorClick = !event.defaultPrevented && anchorInNavMenu(event)
+      queueMicrotask(() => {
+        navAnchorClick = false
+      })
+    },
+    true,
+  )
+}
+
+/** 侧栏菜单导航分发：锚点未接管的路径（键盘 Enter / 程序化选中）在此兜底。 */
+function bootNavMenus(): void {
+  document.addEventListener('oas-select', (event) => {
+    const target = event.target
+    if (!(target instanceof Element) || !target.matches('.docs-nav-menu')) return
+    const byAnchor = navAnchorClick
+    navAnchorClick = false
+    if (byAnchor) return
+    const detail = (event as CustomEvent<{ value?: unknown }>).detail
+    const link = typeof detail?.value === 'string' ? detail.value : ''
+    if (link === '') return
+    if (link.startsWith('/')) {
+      navigateTo(link)
+    } else if (/^https?:/i.test(link)) {
+      window.open(link, '_blank', 'noopener,noreferrer')
+    }
+  })
+  // 展开集合回写（桌面菜单与抽屉菜单各自维护自己的属性）；桌面菜单回写后
+  // 重刷底部总开关文案（抽屉菜单不驱动桌面按钮）
+  document.addEventListener('oas-expand-change', (event) => {
+    const target = event.target
+    if (!(target instanceof Element) || !target.matches('.docs-nav-menu')) return
+    const detail = (event as CustomEvent<{ expanded?: unknown }>).detail
+    if (!Array.isArray(detail?.expanded)) return
+    const expanded = (detail.expanded as unknown[]).filter((v): v is string => typeof v === 'string')
+    target.setAttribute('expanded', JSON.stringify(expanded))
+    if (target.id === 'docs-nav-menu') {
+      const button = document.getElementById('docs-sidebar-collapse')
+      if (button !== null) syncCollapseButton(button, target)
+    }
+  })
+}
+
+/* ── 桌面侧栏底部总开关（收起全部分组 ↔ 展开全部分组） ─────────
+ *
+ * 桌面侧栏恒为 inline 全宽文字树（永不设 collapsed / 不切 mode）：分组原地
+ * 展开/收起，叶子 <a href> 由 router 接管 SPA。底部按钮是分组总开关：
+ * - 全部分组已展开 → 点击写 expanded='[]'（全部收起），文案「收起分组」；
+ * - 有分组未展开 → 点击写 expanded=<全部分组 key>（全部展开），文案「展开分组」。
+ * 文案即可见文字（不写 aria-label，避免可访问名与可见文本不一致）；i18n 文案
+ * 经 layout 注入的 data-label-* 属性随换页同步。不持久化任何偏好（历史
+ * localStorage 键在启动时顺手清除）。
+ */
+
+/** 读取 expanded 属性里的 JSON 字符串数组（容错，非法 JSON 返回空数组）。 */
+function readExpandedAttr(raw: string | null | undefined): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw ?? '[]')
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
   }
 }
 
-/* ── 侧栏：零视觉定制 ─────────────────────────────────────
+/** items JSON 顶层分组父项 key（有非空 children 的 item.value，形如 __g_0）。 */
+function allGroupKeys(menu: Element): string[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(menu.getAttribute('items') ?? '[]')
+  } catch {
+    return []
+  }
+  if (!Array.isArray(parsed)) return []
+  const keys: string[] = []
+  for (const entry of parsed) {
+    if (entry === null || typeof entry !== 'object') continue
+    const group = entry as { value?: unknown; children?: unknown }
+    if (typeof group.value !== 'string' || !Array.isArray(group.children) || group.children.length === 0) continue
+    keys.push(group.value)
+  }
+  return keys
+}
+
+/** 分组是否已全部展开（无分组时视为未全开 → 按钮显示「展开分组」）。 */
+function allGroupsExpanded(menu: Element): boolean {
+  const all = allGroupKeys(menu)
+  if (all.length === 0) return false
+  const current = readExpandedAttr(menu.getAttribute('expanded'))
+  return all.every((key) => current.includes(key))
+}
+
+/** 按钮可见文案与状态同步：文案 = data-label-*（layout 注入，随语言切换同步）。 */
+function syncCollapseButton(button: HTMLElement, menu: Element): void {
+  button.textContent = allGroupsExpanded(menu)
+    ? button.getAttribute('data-label-collapse') ?? 'Collapse groups'
+    : button.getAttribute('data-label-expand') ?? 'Expand groups'
+}
+
+/** 总开关点击：全开 → 收起全部（expanded='[]'）；否则 → 展开全部。 */
+function toggleAllGroups(button: HTMLElement): void {
+  const menu = document.getElementById('docs-nav-menu')
+  if (menu === null) return
+  const all = allGroupKeys(menu)
+  if (all.length === 0) return
+  menu.setAttribute('expanded', JSON.stringify(allGroupsExpanded(menu) ? [] : all))
+  syncCollapseButton(button, menu)
+}
+
+function bootSidebarCollapse(): void {
+  const button = document.getElementById('docs-sidebar-collapse')
+  const menu = document.getElementById('docs-nav-menu')
+  if (button === null || menu === null) return
+  // 宽度折叠旧方向的历史键不再使用，启动即清（存储不可用时静默忽略）
+  try {
+    localStorage.removeItem('oaspress:sidebar-collapsed')
+  } catch {
+    // 忽略
+  }
+  button.setAttribute('aria-controls', 'docs-nav-menu')
+  button.addEventListener('click', () => toggleAllGroups(button))
+  syncCollapseButton(button, menu)
+  // 语言切换 / 换页同步 i18n 文案后（router 拷贝 data-label-*），按当前展开集合重刷文案
+  document.addEventListener('oaspress:after-swap', () => {
+    const current = document.getElementById('docs-nav-menu')
+    if (current !== null) syncCollapseButton(button, current)
+  })
+}
+
+/* ── 移动端抽屉（≤768px） ─────────────────────────────────
  *
- * oas-sidebar 完全使用 oas-ui 默认样式与默认行为（像 templates 那样直接用
- * 组件），不注入任何站点皮肤。本站只保留功能接线：
- * - bootSidebarNav：oas-select → SPA 导航（router 同步 items / active）；
- * - bootMobileDrawer：顶栏汉堡钮 ↔ 移动抽屉开合（见下方）。
- * 折叠 rail 无徽章注入（items JSON 原样传组件），折叠态即组件默认 64px
- * rail 形态。
- */
-
-
-/**
- * 移动端抽屉（≤768px）：顶栏汉堡钮（oas-menu-toggle）切换 oas-sidebar 的
- * `drawer-open` 属性（组件 ≤768px 自动转 fixed 抽屉 + 遮罩，Esc / 遮罩点击由
- * 组件自行移除该属性）。宿主职责：
- * - 汉堡钮点击 → toggleAttribute('drawer-open')
- * - `menu-open` 回写同步汉堡钮 aria-expanded：抽屉打开与组件自动关闭都经
- *   MutationObserver 观察同一属性，单一数据源不双写
- * - 侧栏选中导航 / SPA 换页前主动收起抽屉（换页后新内容不该被浮层盖住）
- * 侧栏宿主元素跨 SPA 换页常驻（路由只改 items / active 属性），观察一次即可。
+ * 桌面侧栏列整体隐藏（site.css），导航由 body 末尾的 oas-drawer 单例承担：
+ * - 顶栏汉堡钮（oas-menu-toggle）开合 visible 属性；
+ * - 抽屉 visible 属性变化（组件内 Esc / 遮罩 / ✕ 关闭自动移除）→ 回写顶栏
+ *   menu-open（单一数据源：开与关都经 MutationObserver 观察同一属性）；
+ * - SPA 换页前（router 派发 oaspress:before-leave）收起抽屉。
+ * 抽屉是 body 级单例（SPA 换页不替换），观察一次即可。
  */
 function bootMobileDrawer(): void {
-  const sidebar = () => document.getElementById('docs-sidebar')
+  const drawer = () => document.getElementById('docs-nav-drawer')
   const appbar = () => document.querySelector('.docs-topbar')
 
   const syncMenuOpen = (): void => {
-    appbar()?.toggleAttribute('menu-open', sidebar()?.hasAttribute('drawer-open') ?? false)
+    appbar()?.toggleAttribute('menu-open', drawer()?.hasAttribute('visible') ?? false)
   }
   const closeDrawer = (): void => {
-    sidebar()?.removeAttribute('drawer-open')
-    syncMenuOpen()
+    drawer()?.removeAttribute('visible')
   }
 
   document.addEventListener('oas-menu-toggle', () => {
-    const sb = sidebar()
-    if (!sb) return
-    sb.toggleAttribute('drawer-open')
-    syncMenuOpen()
+    const d = drawer()
+    if (d === null) return
+    if (d.hasAttribute('visible')) d.removeAttribute('visible')
+    else d.setAttribute('visible', '')
   })
-  // 组件在 Esc / 遮罩点击 / 断点回桌面时自移除 drawer-open → 回写 menu-open
-  const mo = new MutationObserver(syncMenuOpen)
-  const sb = sidebar()
-  if (sb) mo.observe(sb, { attributes: true, attributeFilter: ['drawer-open'] })
-  // 侧栏条目点选导航后收起抽屉（选中值即当前路由的分支不动抽屉，仅导航分支收起）
-  sidebar()?.addEventListener('oas-select', () => {
-    if (sidebar()?.hasAttribute('drawer-open')) closeDrawer()
-  })
-  // SPA 换页（含程序化导航兜底）前收起抽屉
+  // 组件在 Esc / 遮罩点击 / ✕ 自移除 visible → 回写顶栏 menu-open
+  const d = drawer()
+  if (d !== null) {
+    new MutationObserver(syncMenuOpen).observe(d, { attributes: true, attributeFilter: ['visible'] })
+  }
+  // SPA 换页前收起抽屉（换页后新内容不被浮层盖住）
   document.addEventListener('oaspress:before-leave', closeDrawer)
 }
 
@@ -276,9 +416,12 @@ function bootCodeCopy(): void {
 }
 
 function boot(): void {
+  // 捕获期锚点标记先于路由注册（capture 序 = 注册序）
+  armNavAnchorTracker()
   bootRouter()
   bootShellControls()
-  bootSidebarNav()
+  bootNavMenus()
+  bootSidebarCollapse()
   bootMobileDrawer()
   bootCodeCopy()
   bootSearch()
