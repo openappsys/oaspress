@@ -336,50 +336,6 @@ oas-command.docs-search-command:not(:defined) {
   }
 }
 
-/* expand-on-hover 悬停展开面板：浮在正文/面包屑之上必须实底（默认灰底
-   在站点语境下透出背后的面包屑/标题）。三种状态同规则——[data-flyout-open]
-   是组件 flyout 开态宿主标记：指针移入 body 级 flyout portal 后宿主不再
-   :hover，缺这一支面板会在 flyout 存活期间收回变透明。背景走 --oas-color-bg
-   站点实底（含暗色变体），与默认灰底拉开层级。仅桌面，≤768px 抽屉形态不应用。 */
-@media (min-width: 769px) {
-  .docs-sidebar[collapsed]:hover,
-  .docs-sidebar[collapsed]:focus-within,
-  .docs-sidebar[collapsed][data-flyout-open] {
-    --oas-sidebar-bg: var(--oas-color-bg);
-    background: var(--oas-color-bg);
-    border: 1px solid var(--oas-color-border);
-    border-radius: 12px;
-    box-shadow: 0 10px 30px color-mix(in srgb, var(--oas-color-text-primary) 12%, transparent);
-    /* 浮层卡片形态：高度随内容（不再 100% 全高竖条 + 右侧整条竖缝），
-       顶部对齐侧栏列顶（76px），局部盖住右/下正文与阴影 */
-    align-self: start;
-    height: auto;
-    max-height: calc(100vh - var(--docs-topbar-height) - 20px);
-    transition:
-      width 0.18s var(--oas-ease-out, ease),
-      background-color 0.18s,
-      box-shadow 0.18s;
-  }
-}
-
-/* reduced-motion：关闭悬停展开面板的过渡（含宽度弹性回缩） */
-@media (prefers-reduced-motion: reduce) {
-  .docs-sidebar[collapsed]:hover,
-  .docs-sidebar[collapsed]:focus-within,
-  .docs-sidebar[collapsed][data-flyout-open] {
-    transition: none;
-  }
-}
-
-/* 层级修正：侧栏宿主在 expand-on-hover 展开态自带 z-index，但其 sticky 列容器
-   （.docs-sidebar-col）在 Blink 下创建堆叠上下文，会把宿主的 z-index 困在列层内，
-   导致展开卡片永远压不住正文里 position:relative 的内容（面包屑项）。给列容器
-   恒定 z-index（不随悬停切换，避免切换时的部分重绘失效）。取 90：高于正文（auto）、
-   低于顶栏（100）与 body 级 flyout portal（1040 级）/搜索弹层。 */
-.docs-sidebar-col {
-  z-index: 90;
-}
-
 /* ── 目录（右栏） ─────────────────────────────────────── */
 
 .docs-toc {
@@ -873,6 +829,14 @@ oaspress-demo .demo-source oas-code + oas-code {
    drawer-open），隐藏组件内置触发钮（portal 宿主 shadow 内 part=trigger） */
 [data-oas-sidebar-trigger-portal]::part(trigger) {
   display: none;
+}
+
+/* flyout portal 宿主（body 级，折叠态悬停分组时挂载）会被组件注入的 :host 基础
+   样式带上一层实底背景（--oas-sidebar-bg 兜底色），在视口左缘画出一条与 rail 同宽
+   的色带、盖住顶栏标题前几个字形。面板自身背景在 shadow 内独立成盒，宿主本体
+   只需透明（与上方触发钮 portal 同处置口径）。 */
+.oas-portal-sidebar-flyout {
+  background: transparent;
 }
 
 /* ── 响应式 ───────────────────────────────────────────── */
