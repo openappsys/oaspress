@@ -20,6 +20,9 @@ importers:
       '@oas-ui/i18n':
         specifier: 2.7.2
         version: 2.7.2
+      '@oas-ui/icons':
+        specifier: 2.7.2
+        version: 2.7.2
       '@oas-ui/theme':
         specifier: 2.7.2
         version: 2.7.2

@@ -390,6 +390,8 @@ export async function buildSite(options: {
       pager: { prev: null, next: null },
       localeRoutes,
       searchIgnore: true,
+      // 404 页不存在于侧栏：传空激活值，「介绍」等任何条目都不高亮（无 aria-current）
+      sidebarActive: '',
       // 404 整页不收录：head 输出 robots noindex（正常页无此 meta，SPA 同步 head
       // 时新页缺失即移除，不会残留）
       noindex: true,

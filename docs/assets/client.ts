@@ -5,6 +5,7 @@
  */
 
 // 按需子路径引入：只注册本站点用到的组件，避免全量入口打进整包
+import '@oas-ui/icons/register'
 import '@oas-ui/ui/basic/button'
 import '@oas-ui/ui/feedback/alert'
 import '@oas-ui/ui/navigation/tabs'
@@ -162,6 +163,56 @@ function bootSidebarNav(): void {
   }
 }
 
+/* ── 桌面折叠 rail 图标 ─────────────────────────────────────
+ *
+ * 本站侧栏顶层是纯文本分组（buildSidebarVm 不产出 icon），而组件折叠态只保留
+ * 有图标的项（无图标项整体隐藏）并只为「有图标的树形父项」启用 flyout 子菜单
+ * ——直接折叠会得到一条只剩底部折叠钮的空 rail。折叠时给顶层分组轮换一组内置
+ * 图标恢复导航语义（图标按钮 + flyout；expand-on-hover 悬停另可临时展开全宽），
+ * 展开时还原原始 items，保证展开态视觉不变。
+ *
+ * 注解 / 还原都是幂等纯函数（按位轮换、结果稳定）：MutationObserver 统一收口
+ * collapsed 变化（折叠钮 / Ctrl+B 快捷键）与 items 重写（SPA 换页 / 语言切换
+ * 由路由整体替换 items 属性）两个入口，二次触发自然收敛，无重入风险。
+ */
+const RAIL_GROUP_ICONS = ['form', 'tree', 'gear', 'star', 'info', 'search'] as const
+
+type SidebarItemRecord = Record<string, unknown>
+
+function railIconSync(itemsJson: string, collapsed: boolean): string {
+  let items: unknown
+  try {
+    items = JSON.parse(itemsJson)
+  } catch {
+    return itemsJson
+  }
+  if (!Array.isArray(items)) return itemsJson
+  return JSON.stringify(
+    items.map((item, index) => {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) return item
+      const record = item as SidebarItemRecord
+      if (record.type === 'divider') return item
+      const next = { ...record }
+      if (collapsed) next.icon = RAIL_GROUP_ICONS[index % RAIL_GROUP_ICONS.length]
+      else delete next.icon
+      return next
+    }),
+  )
+}
+
+function bootSidebarCollapsedRail(): void {
+  const sidebar = document.getElementById('docs-sidebar')
+  if (!sidebar) return
+  const sync = (): void => {
+    const items = sidebar.getAttribute('items') ?? '[]'
+    const next = railIconSync(items, sidebar.hasAttribute('collapsed'))
+    if (next !== items) sidebar.setAttribute('items', next)
+  }
+  const mo = new MutationObserver(sync)
+  mo.observe(sidebar, { attributes: true, attributeFilter: ['collapsed', 'items'] })
+  sync()
+}
+
 /**
  * 移动端抽屉（≤768px）：顶栏汉堡钮（oas-menu-toggle）切换 oas-sidebar 的
  * `drawer-open` 属性（组件 ≤768px 自动转 fixed 抽屉 + 遮罩，Esc / 遮罩点击由
@@ -267,6 +318,7 @@ function boot(): void {
   bootRouter()
   bootShellControls()
   bootSidebarNav()
+  bootSidebarCollapsedRail()
   bootMobileDrawer()
   bootCodeCopy()
   bootSearch()
@@ -323,10 +375,36 @@ function menuAnchorsIn(root: ParentNode): HTMLAnchorElement[] {
   return out
 }
 
+/**
+ * 键盘 / 程序化打开下拉时，焦点落在 oas-menu 的面板 ul（part=menu）上，UA 默认
+ * outline 按 focus-visible 启发式画成直角黑框（rgb(16,16,16)），与圆角面板不协调。
+ * 面板在 portal 宿主 shadow 内，外链样式够不着，这里内联接管焦点环：
+ * focus/blur 时按 :focus-visible 启发式门控写主色圆角环（键盘开 → 有环；
+ * 鼠标点开 → 面板虽被组件移入焦点但非 focus-visible → 无环，视觉保持原样）。
+ * 颜色走主题 token，经 portal 宿主变量转发随明暗切换；只作用于导航分组下拉
+ * 内的菜单，不碰搜索弹层与侧栏菜单。
+ */
+function armMenuFocusRing(root: ParentNode): void {
+  for (const menu of root.querySelectorAll('oas-menu')) {
+    const part = menu.shadowRoot?.querySelector<HTMLElement>('[part="menu"]')
+    if (!part || part.dataset.docsFocusRing === '1') continue
+    part.dataset.docsFocusRing = '1'
+    const syncRing = (): void => {
+      // focus-visible 启发式在焦点落地时已按最近输入模态定好，事件内同步判定即可
+      const visible = part.matches(':focus-visible')
+      part.style.outline = visible ? '2px solid var(--oas-color-primary)' : ''
+      part.style.outlineOffset = visible ? '2px' : ''
+      part.style.borderRadius = visible ? 'var(--oas-radius-md, 8px)' : ''
+    }
+    part.addEventListener('focus', syncRing)
+    part.addEventListener('blur', syncRing)
+    syncRing()
+  }
+}
+
 /** 把面板内与当前路由一致的菜单链接标注 aria-current="page"（展开后尽力同步）。 */
 function syncDropdownPanelCurrent(dropdown: Element): void {
   const links = navDropdownItems(dropdown)
-  if (links.length === 0) return
   const current = location.pathname + location.search
   const roots: Array<ParentNode> = []
   if (dropdown.shadowRoot !== null) roots.push(dropdown.shadowRoot)
@@ -336,12 +414,16 @@ function syncDropdownPanelCurrent(dropdown: Element): void {
     if (owner !== dropdown || host.shadowRoot === null) continue
     roots.push(host.shadowRoot)
   }
-  for (const anchor of roots.flatMap(menuAnchorsIn)) {
-    const target = anchor.pathname + anchor.search
-    const isExternal = /^https?:/i.test(anchor.getAttribute('href') ?? '')
-    if (!isExternal && target === current) anchor.setAttribute('aria-current', 'page')
-    else anchor.removeAttribute('aria-current')
+  for (const root of roots) {
+    armMenuFocusRing(root)
+    for (const anchor of menuAnchorsIn(root)) {
+      const target = anchor.pathname + anchor.search
+      const isExternal = /^https?:/i.test(anchor.getAttribute('href') ?? '')
+      if (!isExternal && target === current) anchor.setAttribute('aria-current', 'page')
+      else anchor.removeAttribute('aria-current')
+    }
   }
+  if (links.length === 0) return
 }
 
 /** 顶栏导航 aria-current 同步：触发器按组内是否含当前页标注，面板内链接尽力同步。 */

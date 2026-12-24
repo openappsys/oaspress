@@ -203,6 +203,8 @@ export async function startDevServer(options: {
       localeRoutes: await currentLocaleRoutes(),
       // 与 build 的 404 同构：robots noindex
       noindex: true,
+      // 404 页不存在于侧栏：不传激活值，任何侧栏条目都不高亮
+      sidebarActive: '',
       // dev 404 同样给可用的搜索入口（索引随 dev 中间件可用）
       searchReady: config.search !== false,
       searchDev: config.search !== false,

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@oas-ui/i18n": "2.7.2",
+    "@oas-ui/icons": "2.7.2",
     "@oas-ui/theme": "2.7.2",
     "@oas-ui/ui": "2.7.2"
   },

@@ -68,6 +68,12 @@ export interface LayoutInput extends RenderedPage {
   /** 覆盖正文内容（如 404 页）：直接替换 bodyHtml 渲染。 */
   bodyOverride?: string
   /**
+   * 侧栏当前激活项（写入 oas-sidebar active 属性）。缺省取 route；
+   * 404 页等「当前页并不存在」的场景传空字符串——侧栏不应高亮任何条目
+   * （无 active 类 / aria-current）。
+   */
+  sidebarActive?: string
+  /**
    * 每页 markdown 镜像 alternate 的显式 href（真实源文件推导，如 `/components/index.md`）。
    * 缺省由 seo 层按 route 推导；404 页等无源文件信息的场景无需传入。
    */
@@ -556,7 +562,7 @@ ${seoHtml}
   </oas-app-bar>
   <div class="docs-shell">
     <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
-      <oas-sidebar id="docs-sidebar" class="docs-sidebar" items='${jsonAttr(sidebarVm)}' active="${escapeHtml(route)}"></oas-sidebar>
+      <oas-sidebar id="docs-sidebar" class="docs-sidebar" expand-on-hover items='${jsonAttr(sidebarVm)}' active="${escapeHtml(input.sidebarActive ?? route)}"></oas-sidebar>
     </aside>
     <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
 ${breadcrumbHtml}${bodyHtml}

@@ -66,6 +66,20 @@ oas-anchor {
   display: block;
 }
 
+/* RTL：目录栏镜像到视口左侧后，轨道与墨水条仍在栏的物理左缘（靠页边一侧），
+   与右对齐的条目文本脱节、像飘在栏外。逻辑镜像：移到栏内侧（行首侧），
+   与 LTR 下「贴正文一侧」的观感一致。组件 JS 内联写 style.left='0'，
+   RTL 绝对定位过约束规则 right 优先于 left，::part 声明 right 即可生效；
+   ::before 轨道经 ::part(nav) 链式（shadow parts 允许）同步镜像。 */
+[dir='rtl'] oas-anchor::part(ink) {
+  right: 0;
+}
+
+[dir='rtl'] oas-anchor::part(nav)::before {
+  right: 0;
+  left: auto;
+}
+
 /* 跨页导航平滑过渡（view transitions），尊重减少动效偏好 */
 @view-transition {
   navigation: auto;
@@ -274,12 +288,35 @@ oas-command.docs-search-command:not(:defined) {
 
 .docs-sidebar {
   /* 覆盖组件默认灰底，铺满 264px 栏位；
-     保持组件自带的纵向 flex 语义（菜单列表伸展 + 折叠钮固定在底部） */
+     保持组件自带的纵向 flex 语义（菜单列表伸展 + 折叠钮固定在底部）。
+     width 只在展开态写 100%：折叠态交给组件 :host([collapsed]) 自己的
+     64px 规则——外链样式对 :host 恒优先（无视特异性），若折叠态也写
+     width 会把组件 expand-on-hover 的悬停临时展开（220px）一并压死 */
   --oas-sidebar-bg: transparent;
-  width: 100%;
   display: flex;
   flex-direction: column;
   height: 100%;
+}
+
+.docs-sidebar:not([collapsed]) {
+  width: 100%;
+}
+
+/* ── 侧栏折叠（桌面紧凑 rail） ─────────────────────────── */
+
+/* 网格左列随折叠态收缩（:has 跟随组件状态，SPA 换页不重置折叠），
+   正文随之左移，不再留下 264px 空白区；栏位内距与分隔线是按 264px
+   展开的占位，折叠态去掉后 rail 精确等于折叠宽度。仅桌面：
+   ≤768px 侧栏是覆盖式抽屉（data-mobile），折叠宽度语义不适用。 */
+@media (min-width: 769px) {
+  .docs-shell:has(.docs-sidebar[collapsed]) {
+    grid-template-columns: var(--oas-sidebar-collapsed-width, 64px) minmax(0, 1fr) var(--docs-toc-width);
+  }
+
+  .docs-shell:has(.docs-sidebar[collapsed]) .docs-sidebar-col {
+    padding-inline-end: 0;
+    border-inline-end: none;
+  }
 }
 
 /* ── 目录（右栏） ─────────────────────────────────────── */
@@ -778,6 +815,11 @@ oaspress-demo .demo-source oas-code + oas-code {
 @media (max-width: 1024px) {
   .docs-shell {
     grid-template-columns: var(--docs-sidebar-width) minmax(0, 1fr);
+  }
+
+  /* 折叠态同步收缩左列（与桌面 :has 规则同构，769–1024 断点无右栏） */
+  .docs-shell:has(.docs-sidebar[collapsed]) {
+    grid-template-columns: var(--oas-sidebar-collapsed-width, 64px) minmax(0, 1fr);
   }
 
   .docs-toc {
