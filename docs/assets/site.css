@@ -325,6 +325,19 @@ oas-command.docs-search-command:not(:defined) {
   height: calc(100vh - var(--docs-topbar-height) - 20px);
 }
 
+/* 折叠时网格左列同步收为 64px：侧栏列宽跟宿主折叠宽一致，不留大片空白 */
+@media (min-width: 769px) {
+  .docs-shell:has(.docs-sidebar[collapsed]) {
+    grid-template-columns: var(--oas-sidebar-collapsed-width, 64px) minmax(0, 1fr) var(--docs-toc-width);
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1024px) {
+  .docs-shell:has(.docs-sidebar[collapsed]) {
+    grid-template-columns: var(--oas-sidebar-collapsed-width, 64px) minmax(0, 1fr);
+  }
+}
+
 /* ── 目录（右栏） ─────────────────────────────────────── */
 
 .docs-toc {
