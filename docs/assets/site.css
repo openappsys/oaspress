@@ -295,11 +295,13 @@ oas-command.docs-search-command:not(:defined) {
   gap: 28px;
   max-width: var(--docs-max-width);
   margin: 0 auto;
-  padding: calc(var(--docs-topbar-height) + 20px) 24px 24px;
-  /* 侧栏列定高 800（calc 见 .docs-sidebar-col）撑起单行到壳内容盒高，正文列
-     align-self:stretch 随之拉满，列内 margin-top:auto 的页脚贴视口底；
-     长页行高随内容，页脚随流。注意不用 1fr 行：移动端侧栏宿主行与正文列
-     是隐式两行，1fr 会把宿主行也拉伸制造大空隙 */
+  /* 桌面贴底：底部内距 0，侧栏列与正文列直接贴视口底边（侧栏高度/正文列
+     stretch 见下）；顶部与两侧内距不变 */
+  padding: calc(var(--docs-topbar-height) + 20px) 24px 0;
+  /* 侧栏列定高（calc 见 .docs-sidebar-col，= 壳内容盒高）撑起单行到壳内容盒
+     高，正文列 align-self:stretch 随之拉满，列内 margin-top:auto 的页脚贴
+     视口底；长页行高随内容，页脚随流。注意不用 1fr 行：移动端侧栏宿主行与
+     正文列是隐式两行，1fr 会把宿主行也拉伸制造大空隙 */
   align-items: start;
 }
 
@@ -316,11 +318,12 @@ oas-command.docs-search-command:not(:defined) {
 
 .docs-sidebar-col {
   position: sticky;
-  top: calc(var(--docs-topbar-height) + 8px);
-  /* 桌面全高栏位：撑满可用高度（视口高 - 顶栏 - 底部自然间距），折叠钮
-     由组件 flex 列钉在侧栏底部；长菜单由 oas-sidebar 内部 .panel
-     （overflow-y:auto + flex 收缩）滚动，不撑破栏位 */
-  height: calc(100vh - var(--docs-topbar-height) - 44px);
+  /* 桌面全高栏位贴视口底：顶缘与壳层内容盒顶一致（topbar+20px），高度 =
+     视口 - 顶栏 - 20px → 底缘恰在视口底；sticky 顶距与初始位置一致不跳动。
+     折叠钮由组件 flex 列钉在侧栏底部（钮下 8px 呼吸）；长菜单由组件内部
+     .panel（overflow-y:auto + flex 收缩）滚动，不撑破栏位 */
+  top: calc(var(--docs-topbar-height) + 20px);
+  height: calc(100vh - var(--docs-topbar-height) - 20px);
   /* 右侧分隔线：栏位与正文之间的视觉分界（透明侧栏替代默认灰底），
      贯穿全高栏位 */
   border-inline-end: 1px solid var(--oas-color-border);
@@ -742,7 +745,8 @@ html.dark .docs-code-plain {
      不再整壳居中）；flex-shrink:0 短内容时不被压缩 */
   flex-shrink: 0;
   margin-top: auto;
-  padding: 16px 0 8px;
+  /* 底部 12px 文字呼吸；列底边即视口底边（短页），footer 底边贴视口底 */
+  padding: 16px 0 12px;
   border-top: 1px solid var(--oas-color-border);
   display: flex;
   justify-content: space-between;
@@ -882,6 +886,13 @@ oaspress-demo .demo-source oas-code + oas-code {
   .docs-shell {
     grid-template-columns: minmax(0, 1fr);
     padding-inline: 16px;
+    /* 移动端不贴视口底：内容列底保留内距，页脚文字不贴边 */
+    padding-bottom: 16px;
+  }
+
+  /* 页脚底部呼吸充足（≥16px），随内容列落在文档底部 */
+  .docs-footer {
+    padding-bottom: 16px;
   }
 
   /* 顶栏导航链接收纳：导航由侧栏抽屉承担（汉堡钮 oas-menu-toggle 开合） */
