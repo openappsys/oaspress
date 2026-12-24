@@ -51,8 +51,9 @@
   不依赖运行时序列化），示例块内的**内联脚本**同时抽取为脚本源码（`data-script-source`
   + 语言标记）；运行期提供标题栏 + 查看源码（`oas-code`，自带复制；有脚本时同时展示
   HTML 与脚本两个代码块），脚本保留在预览区照常执行；
-- **壳层**：`oas-app-bar` 顶栏、原生披露式导航树侧栏（light DOM `<nav>` + `<button aria-expanded>` + `<a aria-current="page">`，
-  + `oas-drawer` 移动抽屉，见「左侧边栏」）、
+- **壳层**：`oas-app-bar` 顶栏、`oas-sidenav` 侧栏导航树（oas-ui 的 Light-DOM
+  增强型 Web Component，构建期 SSR 直出 + 浏览器端按需注册原位接管，见「左侧边栏」）、
+  `oas-drawer` 移动抽屉、
   `oas-anchor` 页内目录、
   `oas-breadcrumb` 面包屑、`oas-back-top` 回到顶部、
   主题三态切换控件（`oas-select`：跟随系统 / 浅色 / 深色，见下方「主题」）、
@@ -72,7 +73,12 @@
 要求 Node >= 26、pnpm >= 12。
 
 框架包 peer 依赖：`@oas-ui/ui`、`@oas-ui/theme`、`@oas-ui/icons`（>= 2.7.0，
-侧栏图标构建期解析用）与可选的 `typescript`。
+侧栏 SSR 渲染与图标解析用）与可选的 `typescript`。
+
+> 依赖说明：当前示例站通过 pnpm `link:` 链接本地工作区相邻目录 `oas-ui` 的
+> `@oas-ui/ui`（`2.7.2`），以 dogfood 尚未发版的
+> `<oas-sidenav>` 组件；待包含该组件的正式版本发布后改回正式版本号。
+> `@oas-ui/icons` 与 `@oas-ui/theme` 仍走 npm 正式版本。
 
 ```bash
 pnpm install
@@ -151,32 +157,37 @@ export default {
 
 `sidebar` 为分组数组：`{ text, icon?, items: [{ text, link, icon? }] }`——链接写相对路由即自动加该语言前缀（root 不加），外链 http(s) 原样输出。
 
-侧栏为**原生披露式导航树**（light DOM，站点语义约定：目录导航不用菜单组件的
-`role="menu"` 形态）：
+侧栏使用 oas-ui 的 **`<oas-sidenav>`** Web Component（Light-DOM 增强型自定义元素，
+`@oas-ui/ui/navigation/sidenav` 按需注册；目录导航不用菜单组件的 `role="menu"` 形态）：
 
-- **语义结构**：`<nav aria-label>` + `<ul>` 列表 + 分组 disclosure（`<button
-  aria-expanded aria-controls>` 紧邻其后子列表面板）+ 叶子真实 `<a href>`。
-  链接留在原生 Tab 顺序内；当前页 `<a>` 带 `aria-current="page"`，且不只靠
-  颜色区分（另有字重加重 + 主色指示条非颜色线索）；分组图标为构建期
-  `@oas-ui/icons` 的 `lookupIcon` 解析的内联 SVG（未知图标名静默省略）。
-- **渐进增强**：无 JS 时侧栏全部链接可见可点（SSR HTML 面板不写 `inert`、
-  折叠样式只在 `html.docs-js` 下生效——`docs-js` 类由 head 内联脚本在首帧前
-  添加，无闪烁）；有 JS 时收起的面板由脚本置 `inert`（不可聚焦、不进读屏树）。
-- **桌面（≥769px）**：点击分组行原地展开 / 收起（0fr 折叠动画，尊重
-  `prefers-reduced-motion`）；当前页所在分组初始展开；叶子链接鼠标点击由
-  站点路由接管走 SPA，键盘 Enter / 中键 / 新标签是原生锚点行为；外链自动
-  `target="_blank" rel="noopener noreferrer"`。SPA 换页 / 语言切换后同步
-  两棵导航树（桌面 + 抽屉）的文案 / 链接 / 高亮，并保留用户手动展开的分组
-  （旧展开集合 ∪ 新页初始集合）。
-- **不设分组总开关**：分组只由各自标题按钮独立开合，不做「全收起/全展开」
-  总开关——全收起会把当前页所在组一并收起、隐藏当前页高亮，且与分组按钮重复。
-- **移动端（≤768px）**：桌面侧栏列隐藏，同一渲染函数输出的导航树进
-  `oas-drawer` 抽屉（body 级单例）——顶栏汉堡钮开合（RTL 站点抽屉从右滑出），
-  Esc / 遮罩 / ✕ 关闭由组件内置，SPA 换页前自动收起（`oaspress:before-leave`）；
-  抽屉内触控目标与字号加大（`min-height: 36px` / `font-size: 14px`）。
+- **SSR 直出 + 原位接管**：构建期经 `@oas-ui/ui/navigation/sidenav/render` 的
+  `renderSidenavHtml` 直出 `<oas-sidenav>` 内部 DOM（`<nav aria-label>` + `<ul>`
+  + 分组 `<button aria-expanded aria-controls>` 紧邻其后子列表面板 + 叶子真实
+  `<a href>`），`<head>` 中由 `renderSidenavStyleTag()` 输出唯一一份组件样式
+  （`style[data-oas-sidenav-style]`）。**无 JS 时全部链接可见可点**（SSR 不写
+  `inert`、面板不折叠）；浏览器加载组件后**原位接管**已有 DOM（保留节点身份、
+  不重建子树），升级类 `.is-enhanced` 启用折叠动画与 chevron 旋转，收起面板以
+  `inert` 收敛焦点（不可聚焦、不进读屏树）。
+- **交互与语义**：链接留在原生 Tab 顺序内；当前页 `<a>` 带 `aria-current="page"`
+  （至多一个），且不只靠颜色区分（字重加重 + 主色导轨指示条）；分组由各自标题
+  按钮**独立开合**（无全收起总开关）；叶子链接鼠标点击由站点路由接管走 SPA，
+  键盘 Enter / 中键 / 新标签是原生锚点行为；外链自动
+  `target="_blank" rel="noopener noreferrer"`。分组 / 子项图标为组件查图标运行时
+  渲染的内联 SVG（未知图标名不渲染图标位）。
+- **桌面（≥769px）**：当前页所在分组初始展开（`expanded` 属性只含首个命中的
+  分组键 `__g_<下标>`）；SPA 换页 / 语言切换时客户端只同步 `<oas-sidenav>` 的
+  公开属性（`items` / `label` / `value` / `expanded`，组件原地增量更新；`items`
+  签名未变不重建 DOM），展开集合取「旧展开 ∪ 新页初始展开」（用户手动展开的分组
+  跨页保留）。
+- **移动端（≤768px）**：桌面侧栏列隐藏，同一渲染函数输出的 `<oas-sidenav>` 进
+  `oas-drawer` 抽屉（body 级单例，`data-docs-nav="drawer"`）——顶栏汉堡钮开合
+  （RTL 站点抽屉从右滑出），Esc / 遮罩 / ✕ 关闭由组件内置，SPA 换页前自动收起
+  （`oaspress:before-leave`）；抽屉内触控目标与字号经组件公开定制变量
+  `--oas-sidenav-link-min-height: 36px` / `--oas-sidenav-link-font-size: 14px`
+  加大到移动端舒适档。站点样式不写组件内部类名，只给宿主设公开 CSS 变量。
 - `sidebar[].icon` / `sidebar[].items[].icon`（可选）：`@oas-ui/icons` 内置
-  图标名，作为分组 / 子项的前导图标（构建期查注册表内联为 SVG，客户端零
-  图标运行时开销；未注册 / 未知名字静默省略，不留空壳）。
+  图标名，作为分组 / 子项的前导图标（构建期与运行期均查注册表渲染内联 SVG；
+  未知名字静默省略）。
 
 ```ts
 sidebar: [
@@ -274,7 +285,8 @@ locales: {
 
 **语言切换**：顶栏 trailing 区出现语言切换控件（`oas-select`，单语言自动隐藏）。
 切换时：当前路由在目标语言存在对应翻译页 → 前缀互换走 SPA 换页（不整页刷新）；
-不存在 → 跳目标语言首页。换页后同步 `<html lang>`、侧栏 items 与高亮、顶栏
+不存在 → 跳目标语言首页。换页后同步 `<html lang>`、侧栏 `<oas-sidenav>` 公开属性
+（items / label / value / expanded，含高亮）、顶栏
 （标题 / 导航链接 / 语言控件当前值 / 主题控件当前值与选项文案 / 版本徽标）、
 页脚与回到顶部 tooltip。
 
@@ -554,7 +566,8 @@ typescript 判 ts，默认 js；多个脚本按出现顺序合并展示；`src=`
 `custom-page.html` → `/custom-page`，正文原样进入
 `.docs-content`，可写原生元素与 `<script>`（SPA 换页后重新执行）；
 `assets/client.ts` 是框架注入的客户端入口
-（注册 oas-ui 组件、载入 `@oas-ui/theme` token 与站点样式、主题切换与侧栏导航行为）。
+（注册 oas-ui 组件、载入 `@oas-ui/theme` token 与站点样式、主题切换与壳层交互；
+侧栏导航由 `@oas-ui/ui/navigation/sidenav` 按需注册的 `<oas-sidenav>` 组件自治）。
 客户端入口必须用**子路径按需导入**（如 `import '@oas-ui/ui/basic/button'`），
 禁止全量入口 `import '@oas-ui/ui'`——build 有门禁会拒绝构建。
 
@@ -593,10 +606,10 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 - **判定**：任何 violation、横向溢出或 auto 态首帧失败 → exit 1；
   全部通过 → exit 0。输出按页面 × 主题 × 视口列出 id / impact / 描述 / targets，
   并按 impact 汇总。规则忽略必须逐条写进脚本内 `IGNORED_RULES` 并注明原因；
-  **当前忽略清单为空（0 忽略）**——侧栏采用原生披露式导航树（链接语义、无
-  `role="menu"` / `aria-haspopup="menu"` 形态）后，历史菜单组件 shadow 内
-  `aria-label` 与可见文本不一致触发的 `label-content-name-mismatch` 误报已
-  根除；移动抽屉为
+  **当前忽略清单为空（0 忽略）**——侧栏采用 `oas-sidenav` 组件（Light DOM
+  链接语义、无 `role="menu"` / `aria-haspopup="menu"` 形态），历史菜单组件
+  shadow 内 `aria-label` 与可见文本不一致触发的 `label-content-name-mismatch`
+  误报已根除；移动抽屉为
   `oas-drawer`：关闭态面板 `visibility:hidden` 由组件自带，可聚焦项天然不进
   Tab 序，无需站点侧兜底规则；
 - **服务器**：脚本用 `node:net` 找空闲端口自起 `oaspress preview`，结束只

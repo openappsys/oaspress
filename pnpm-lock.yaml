@@ -95,10 +95,6 @@ packages:
     resolution: {integrity: sha512-NALUJzWkApCyqjHktVBxyWHUpKB7r/e4zA5nZzS22b3VdX8JHb7Kjwyuca4bnGZGP4RibOIPN+7+tw1hdn0r3w==}
     engines: {node: ^22.18.0 || ^24.0.0 || >=26.0.0}
 
-  '@oas-ui/ui@2.7.2':
-    resolution: {integrity: sha512-WJL+3C0n8zHBXqDi4vgFMXCtDrouI++6VF/5PY7sRi+IiSyPAiHaiI+s3YLhbfiVWY0oWI6QFiocCnLMSOPMuw==}
-    engines: {node: ^22.18.0 || ^24.0.0 || >=26.0.0}
-
   '@oxc-project/types@0.163.0':
     resolution: {integrity: sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==}
 
@@ -764,12 +760,6 @@ snapshots:
   '@oas-ui/icons@2.7.2': {}
 
   '@oas-ui/theme@2.7.2': {}
-
-  '@oas-ui/ui@2.7.2':
-    dependencies:
-      '@oas-ui/core': 2.7.2
-      '@oas-ui/i18n': 2.7.2
-      '@oas-ui/icons': 2.7.2
 
   '@oxc-project/types@0.163.0': {}
 

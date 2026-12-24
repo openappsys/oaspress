@@ -5,8 +5,9 @@
  * - 前进 / 后退：popstate 按 location.href 重新加载（不 push）
  * - 预取：pointerenter / focusin 委托到站内链接，后台拉取进 LRU 缓存（上限 20 条）
  * - 换页后按原顺序重跑新内容里的 <script>（页内 demo 绑定依赖）
- * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、侧栏导航树
- *   （桌面 + 抽屉两棵，见 syncSideNavs）、title 与 head SEO 元信息
+ * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、侧栏 `<oas-sidenav>`
+ *   宿主的公开属性（items / label / value / expanded，桌面 + 抽屉两棵，见
+ *   syncSideNavs）、title 与 head SEO 元信息
  *   （description / canonical / OG / twitter / JSON-LD）
  * - 换页前派发 oaspress:before-leave（移动抽屉等浮层据此收起）
  * - dev 内容热更新：refreshCurrentPageAsync 对当前路由原地换内容（不滚动、
@@ -359,45 +360,36 @@ function syncShellState(pathname: string): void {
   }
 }
 
+/** 读取 `<oas-sidenav>` 宿主的展开集合属性（JSON 字符串数组；非法容错回落空数组）。 */
+function readExpandedAttr(el: Element): string[] {
+  try {
+    const parsed: unknown = JSON.parse(el.getAttribute('expanded') ?? '[]')
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 /**
- * 侧栏导航树同步（原生披露式导航树，桌面 + 抽屉两棵，靠 data-docs-nav 配对）：
- * - 用新文档对应 nav 的子节点整体替换当前 nav（分组文案 / 链接 / aria-current
- *   全部来自新页：切语言后文案与链接更新，404 页 aria-current 全无）；
- * - aria-label 一并同步（切语言后导航可读名称更新）；
- * - 展开状态取「旧展开集合 ∪ 新页初始集合」：用户手动展开的分组跨页保留，
- *   当前页所在分组由新页初始展开态自动带入；
- * - 面板 inert 与 aria-expanded 同步落盘（新页 SSR HTML 无 inert——渐进增强
- *   由脚本启用收起隐藏；克隆进当前文档后在此补齐）。
+ * 同步 `<oas-sidenav>` 公开属性（items / label / value / expanded），展开集合取
+ * 旧展开 ∪ 新页初始展开（桌面 + 抽屉两棵宿主，靠 data-docs-nav 配对）：
+ * - 不替换子节点：组件按公开属性原地增量更新（items 签名未变不重建 DOM，节点
+ *   身份保持；value 只移动 aria-current；expanded 只同步开合）；
+ * - items / label 来自新页（切语言后文案与链接更新、可读名称跟随 locale）；
+ * - 用户手动展开的分组跨页保留，当前页所在分组由新页初始展开态自动带入。
  */
 function syncSideNavs(doc: Document): void {
-  for (const currentNav of document.querySelectorAll('[data-docs-nav]')) {
+  for (const currentNav of document.querySelectorAll('oas-sidenav[data-docs-nav]')) {
     const key = currentNav.getAttribute('data-docs-nav') ?? ''
-    const incomingNav = doc.querySelector(`[data-docs-nav="${key}"]`)
-    if (!(incomingNav instanceof Element)) continue
-    const openIndexSet = (root: ParentNode): Set<string> => {
-      const indexes = new Set<string>()
-      for (const btn of root.querySelectorAll('.docs-side-group-btn')) {
-        if (btn.getAttribute('aria-expanded') === 'true') {
-          indexes.add(btn.getAttribute('data-group-index') ?? '')
-        }
-      }
-      return indexes
-    }
-    const preservedOpen = openIndexSet(currentNav)
-    const incomingOpen = openIndexSet(incomingNav)
-    const label = incomingNav.getAttribute('aria-label')
-    if (label !== null) currentNav.setAttribute('aria-label', label)
-    currentNav.replaceChildren(
-      ...Array.from(incomingNav.childNodes).map((node) => node.cloneNode(true)),
-    )
-    for (const btn of currentNav.querySelectorAll<HTMLElement>('.docs-side-group-btn')) {
-      const index = btn.getAttribute('data-group-index') ?? ''
-      const open = preservedOpen.has(index) || incomingOpen.has(index)
-      btn.setAttribute('aria-expanded', String(open))
-      const panelId = btn.getAttribute('aria-controls')
-      const panel = panelId !== null ? document.getElementById(panelId) : null
-      if (panel instanceof HTMLElement) panel.toggleAttribute('inert', !open)
-    }
+    const incoming = doc.querySelector(`oas-sidenav[data-docs-nav="${key}"]`)
+    if (incoming === null) continue
+    const merged = [...new Set([...readExpandedAttr(currentNav), ...readExpandedAttr(incoming)])]
+    const items = incoming.getAttribute('items')
+    if (items !== null) currentNav.setAttribute('items', items)
+    const label = incoming.getAttribute('label')
+    if (label !== null) currentNav.setAttribute('label', label)
+    currentNav.setAttribute('value', incoming.getAttribute('value') ?? '')
+    currentNav.setAttribute('expanded', JSON.stringify(merged))
   }
 }
 
@@ -435,8 +427,8 @@ function replaceDocument(doc: Document, url: URL): HTMLElement | null {
     currentToc.replaceChildren(...Array.from(newToc.childNodes))
   }
 
-  // 侧栏导航树（桌面 + 抽屉两棵）随新页同步：结构 / 文案 / aria-current /
-  // 展开状态（旧展开集合 ∪ 新页初始集合），见 syncSideNavs
+  // 侧栏 `<oas-sidenav>`（桌面 + 抽屉两棵）随新页同步公开属性：items / label /
+  // value / expanded（旧展开集合 ∪ 新页初始集合），组件原地增量更新，见 syncSideNavs
   syncSideNavs(doc)
 
   // 移动抽屉（body 级单例，SPA 换页不替换）：title（组件升级后吸收宿主 title，

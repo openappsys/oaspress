@@ -1,19 +1,18 @@
 /**
  * HTML layout：站点壳层由 oas-ui 组件构成
- * （oas-app-bar / oas-drawer / oas-anchor / oas-select），
- * 侧栏为原生披露式导航树（<nav> + <ul> + <button aria-expanded> + <a>），
+ * （oas-app-bar / oas-sidenav / oas-drawer / oas-anchor / oas-select），
  * 主题初始化脚本内联防闪烁。
  * main 带 tabindex="-1"：客户端路由换页后程序化聚焦，提示读屏器焦点位移。
  *
- * 侧栏导航（原生披露式导航树，light DOM）：分组为 disclosure 模式——
- * <button aria-expanded aria-controls> 紧邻其后子列表，当前页 <a> 带
- * aria-current="page"（另有字重 + 主色指示条非颜色线索）。链接留在 Tab 顺序内，
- * 叶子项为真实 <a href>（鼠标点击由站点路由拦截做 SPA；中键 / 新标签原生行为
- * 不受影响）。分组 / 子项图标在构建期经 @oas-ui/icons 的 lookupIcon 解析为
- * 内联 SVG（未知图标静默省略）。无 JS 时侧栏全部链接保持可见可点（渐进增强：
- * 收起隐藏只由脚本启用，head 内联脚本给根元素加 docs-js 类后样式才收拢面板）；
- * 移动端（≤768px）桌面侧栏列隐藏，同一份渲染函数输出进 body 末尾的 oas-drawer
- * 抽屉（顶栏汉堡钮开合，SPA 换页前由客户端收起）。
+ * 侧栏导航（组件驱动）：渲染 `<oas-sidenav>` 宿主，内部 DOM 与样式由
+ * `@oas-ui/ui/navigation/sidenav/render` 的 `renderSidenavHtml` +
+ * `renderSidenavStyleTag` 在构建期直出（服务端渲染纪律：无 JS 时所有链接可见
+ * 可点、分组面板全展开；head 中每页恰好一份 `style[data-oas-sidenav-style]`）。
+ * 浏览器加载 `@oas-ui/ui/navigation/sidenav` 组件后**原位接管**已有子树（保留
+ * 节点身份、不重建 DOM），按 `expanded` 属性同步分组开合、按 `value` 同步当前页
+ * `aria-current="page"`（至多一个）。移动端（≤768px）桌面侧栏列隐藏，同一渲染
+ * 函数输出进 body 末尾的 oas-drawer 抽屉（顶栏汉堡钮开合，SPA 换页前由客户端
+ * 收起）。
  *
  * 文字方向：`<html lang dir>` 按当前 locale 取值（显式 dir 优先，缺省按 lang
  * 推导）；body 首元素渲染「跳转到正文」skip link。
@@ -25,16 +24,18 @@
  * 主题三态：顶栏渲染主题模式控件（oas-select：跟随系统 / 浅色 / 深色），
  * 持久化 localStorage `oaspress:theme`（值 auto | light | dark，历史 'dark' /
  * 'light' 存储值自然兼容）；THEME_BOOT 内联脚本按「存储值 + 系统偏好」在首帧
- * 前应用 dark 类防闪烁（并给根元素加 docs-js 类，供侧栏披露样式按脚本启用），
- * auto 态的系统偏好变化由客户端监听响应。
+ * 前应用 dark 类防闪烁，auto 态的系统偏好变化由客户端监听响应。
  *
  * 站内搜索：顶栏渲染搜索入口（原生 button），body 末尾渲染 oas-command 搜索弹层
  * （单例，SPA 换页不替换）；正文区声明 data-pagefind-body、404 页声明
  * data-pagefind-ignore，构建期由 Pagefind 按声明建索引（见 search-index.ts）。
  */
 
-import '@oas-ui/icons/register'
-import { lookupIcon } from '@oas-ui/icons/runtime'
+import {
+  renderSidenavHtml,
+  renderSidenavStyleTag,
+  type SidenavItem,
+} from '@oas-ui/ui/navigation/sidenav/render'
 
 import { absolutePageUrl, normalizeSiteUrl, renderSeoHead } from './seo.js'
 import { escapeHtml } from './markdown.js'
@@ -54,7 +55,7 @@ import {
 } from './i18n.js'
 import type { DocsConfig, Heading, NavItem, PagerLink, RenderedPage, SidebarGroup, UiStrings } from './types.js'
 
-/** 侧栏数据视图模型（分组 + 子项），供消费方复用；站点侧栏渲染走 renderSidebarNav。 */
+/** 侧栏数据视图模型（分组 + 子项），供消费方复用；站点侧栏渲染走 renderSidebarNav（`<oas-sidenav>`）。 */
 export interface SidebarVm {
   label: string
   value: string
@@ -124,12 +125,11 @@ export interface LayoutInput extends RenderedPage {
   noindex?: boolean
 }
 
-/** 主题初始化：早于首帧应用 dark 类，避免闪烁；同时给根元素加 docs-js 类
- * （侧栏披露式收起样式只在有 JS 时启用——无 JS 全部链接可见可点，渐进增强）。
+/** 主题初始化：早于首帧应用 dark 类，避免闪烁。
  * 存储值 auto | light | dark（历史 'dark' / 'light' 存储值与三态值一致）；
  * 无存储视为 auto（跟随系统）。 */
 const THEME_BOOT =
-  "try{document.documentElement.classList.add('docs-js');var k='oaspress:theme';var s=localStorage.getItem(k);var m=(s==='dark'||s==='light'||s==='auto')?s:'auto';if(m==='dark'||(m==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark')}}catch(e){}"
+  "try{var k='oaspress:theme';var s=localStorage.getItem(k);var m=(s==='dark'||s==='light'||s==='auto')?s:'auto';if(m==='dark'||(m==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark')}}catch(e){}"
 
 /** 单引号属性里安全放 JSON：转义 & 与 '。 */
 function jsonAttr(value: unknown): string {
@@ -156,35 +156,42 @@ export function buildSidebarVm(sidebar: SidebarGroup[]): SidebarVm[] {
   }))
 }
 
-/** 披露式分组的 chevron（原创内联 SVG；展开方向由样式按 aria-expanded 旋转，RTL 镜像）。 */
-const CHEVRON_SVG =
-  '<svg class="docs-side-chevron" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">' +
-  '<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-
-/** 配置图标名 → 内联 SVG span（构建期查 @oas-ui/icons 注册表；未知名字返回空串，不留空壳）。 */
-function iconSpan(icon: string | undefined, className: string): string {
-  if (!icon) return ''
-  const inner = lookupIcon(icon)
-  if (!inner) return ''
-  return (
-    `<span class="${className}" aria-hidden="true">` +
-    `<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">${inner}</svg></span>`
-  )
+/**
+ * 侧栏配置 → oas-sidenav 条目数据（分组 = 带 children 的条目，叶子 = 链接条目）：
+ * - 分组 value = `__g_<下标>`（稳定分组键，与 expanded 属性同源）；
+ * - 叶子 value / href = 配置 link，外链 http(s) 补 `target="_blank" rel="noopener noreferrer"`；
+ * - icon 仅非空字符串才带（组件查图标运行时渲染，未知名字不渲染图标位）。
+ */
+export function buildSidenavItems(sidebar: SidebarGroup[]): SidenavItem[] {
+  return sidebar.map((group, i) => ({
+    label: group.text,
+    value: `__g_${i}`,
+    ...(group.icon ? { icon: group.icon } : {}),
+    children: group.items.map((item) => ({
+      label: item.text,
+      value: item.link,
+      href: item.link,
+      ...(item.icon ? { icon: item.icon } : {}),
+      ...(/^https?:/i.test(item.link) ? { target: '_blank', rel: 'noopener noreferrer' } : {}),
+    })),
+  }))
 }
 
 /**
- * 侧栏配置 → 原生披露式导航树（light DOM）：
- * - 分组 = <button aria-expanded aria-controls> 紧邻其子列表面板（disclosure 语义，
- *   链接留在 Tab 顺序内，不用菜单角色）；初始只展开包含 activeRoute 的分组
- *   （activeRoute 为空——404 页等场景——不展开任何分组也不标注 aria-current）。
- * - 子项 = 真实 <a href>：站内路由由站点客户端接管 SPA；外链 http(s) 自动
- *   `target="_blank" rel="noopener noreferrer"`；当前页带 aria-current="page"
- *   （视觉另有字重 + 主色指示条非颜色线索）。
- * - 渐进增强：SSR HTML 不写 panel 的 inert（无 JS 全部链接可见可点）；
- *   aria-expanded 由脚本读取后用 inert 启用收起隐藏。
- * - `ns` 用于生成全文档唯一 id（桌面 'ds' 并挂 id="docs-nav-desktop"，
- *   抽屉 'dn' 不挂 id 只带 data-docs-nav="drawer"；router 靠 data-docs-nav 配对）。
- * - 图标只把配置名交给 lookupIcon 查表（不拼接用户输入进 HTML），未知名字静默省略。
+ * 侧栏配置 → `<oas-sidenav>` 宿主标签（组件驱动，SSR 直出完整 DOM 与链接）：
+ * - 宿主携带公开属性 `items` / `value` / `expanded` / `label`，浏览器端组件按需
+ *   （`@oas-ui/ui/navigation/sidenav`）升级后原位接管（不重建 DOM、节点身份不变），
+ *   分组独立开合、当前页 `aria-current="page"`（至多一个）与可读名称全部由组件
+ *   增量同步；
+ * - 子节点 = `renderSidenavHtml` 直出的 `<nav class="oas-sidenav-nav">` 子树：
+ *   无 JS 时全部链接可见可点（SSR 不写 inert、面板全展开），样式由 head 中的
+ *   `renderSidenavStyleTag()` 提供；
+ * - `expanded` 初始只含当前页所在分组（首个命中组，至多一个）；activeRoute 为空
+ *   （404 页等场景）→ 空数组（不展开任何分组、不标注 aria-current）；
+ * - `ns` 决定宿主 id 与内部 id 前缀（`idPrefix` 与 SSR 子树 `data-id-prefix` 同源，
+ *   组件升级后重建也保持一致）：桌面 'ds' → id="docs-nav-desktop"
+ *   data-docs-nav="desktop"；抽屉 'dn' → id="docs-nav-drawer-nav"
+ *   data-docs-nav="drawer"（router 靠 data-docs-nav 配对同步公开属性）。
  */
 export function renderSidebarNav(
   sidebar: SidebarGroup[],
@@ -192,39 +199,25 @@ export function renderSidebarNav(
   navLabel: string,
   ns: string,
 ): string {
-  const navKind = ns === 'ds' ? 'desktop' : 'drawer'
-  const navId = ns === 'ds' ? ' id="docs-nav-desktop"' : ''
-  const groupsHtml = sidebar
-    .map((group, i) => {
-      const isOpen = activeRoute !== '' && group.items.some((item) => item.link === activeRoute)
-      const itemsHtml = group.items
-        .map((item) => {
-          const external = /^https?:/i.test(item.link)
-          const current =
-            activeRoute !== '' && item.link === activeRoute ? ' aria-current="page"' : ''
-          const externalAttrs = external ? ' target="_blank" rel="noopener noreferrer"' : ''
-          return (
-            `<li class="docs-side-item">` +
-            `<a class="docs-side-link" href="${escapeHtml(item.link)}"${externalAttrs}${current}>` +
-            `${iconSpan(item.icon, 'docs-side-item-icon')}` +
-            `<span class="docs-side-link-text">${escapeHtml(item.text)}</span></a></li>`
-          )
-        })
-        .join('')
-      return (
-        `<li class="docs-side-group" data-group-index="${i}">` +
-        `<button type="button" class="docs-side-group-btn" id="${ns}-gbtn-${i}"` +
-        ` aria-expanded="${isOpen}" aria-controls="${ns}-gpanel-${i}" data-group-index="${i}">` +
-        `${iconSpan(group.icon, 'docs-side-group-icon')}` +
-        `<span class="docs-side-group-text">${escapeHtml(group.text)}</span>${CHEVRON_SVG}</button>` +
-        `<div class="docs-side-panel" id="${ns}-gpanel-${i}">` +
-        `<ul class="docs-side-sublist">${itemsHtml}</ul></div></li>`
-      )
-    })
-    .join('')
+  const isDesktop = ns === 'ds'
+  const navKind = isDesktop ? 'desktop' : 'drawer'
+  const hostId = isDesktop ? 'docs-nav-desktop' : 'docs-nav-drawer-nav'
+  const items = buildSidenavItems(sidebar)
+  const activeGroup = sidebar.findIndex(
+    (group) => activeRoute !== '' && group.items.some((item) => item.link === activeRoute),
+  )
+  const initialExpanded = activeGroup >= 0 ? [`__g_${activeGroup}`] : []
+  const inner = renderSidenavHtml({
+    items,
+    value: activeRoute,
+    expanded: initialExpanded,
+    label: navLabel,
+    idPrefix: hostId,
+  })
   return (
-    `<nav class="docs-sidenav"${navId} data-docs-nav="${navKind}" aria-label="${escapeHtml(navLabel)}">` +
-    `<ul class="docs-side-list">${groupsHtml}</ul></nav>`
+    `<oas-sidenav id="${hostId}" data-docs-nav="${navKind}" class="docs-sidenav"` +
+    ` label="${escapeHtml(navLabel)}" value="${escapeHtml(activeRoute)}"` +
+    ` expanded='${jsonAttr(initialExpanded)}' items='${jsonAttr(items)}'>${inner}</oas-sidenav>`
   )
 }
 
@@ -644,6 +637,7 @@ export function renderLayout(input: LayoutInput): string {
   ${input.description ? `<meta name="description" content="${escapeHtml(input.description)}">` : ''}
 ${seoHtml}
   ${stylesHtml}
+  ${renderSidenavStyleTag()}
   <script>${THEME_BOOT}</script>
   <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
   ${scriptsHtml}

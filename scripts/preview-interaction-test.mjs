@@ -7,11 +7,14 @@
  *  3. 嵌套容器渲染（alert 套 alert，两层均正确闭合）；
  *  4. 行号列横向滚动固定（light/dark 截图自查）；
  *  5. 搜索高亮 mark（build 产物）；
- *  6. 侧栏导航（原生披露式导航树）：初始展开与 aria-current 唯一、无菜单角色、
- *     分组 disclosure 点击/键盘开合（aria-expanded ↔ panel inert 同步）、叶子链接
- *     鼠标/键盘 SPA 换页（手动展开组保留、marker 保留）、分组独立开合与列宽恒定
- *     （无全收起总开关）、移动抽屉（汉堡开合 / menu-open 同步 /
- *     分组开合 / 链接点击关闭 / Esc 关闭）、语言切换后侧栏英文同步、/ar RTL。
+ *  6. 侧栏 `<oas-sidenav>`（组件驱动，SSR 直出 + 原位接管）：<oas-sidenav> 宿主
+ *     升级（.is-enhanced / 无 shadow / 每页恰一份样式）、初始展开与 aria-current 唯一、
+ *     无菜单角色、分组合按钮点击/键盘开合（aria-expanded ↔ panel inert 同步）、
+ *     叶子链接鼠标/键盘 SPA 换页（节点原地保留、手动展开组保留、marker 保留）、
+ *     SPA 侧栏节点身份保持、分组独立开合与列宽恒定（无全收起总开关）、
+ *     无 JS SSR 完整可用（样式/可见/字号/整页跳转）、原始 HTTP HTML 即组件 SSR 输出、
+ *     移动抽屉（汉堡开合 / menu-open 同步 / 分组开合 / 链接点击关闭 / Esc 关闭）、
+ *     语言切换后侧栏英文同步（含可读名称）、/ar RTL。
  * 截图输出到 scripts/tmp-preview-shots/。
  */
 import { spawn } from 'node:child_process'
@@ -327,69 +330,82 @@ async function main() {
     check('XSS 样查询词无注入元素', xss === 0, `injected=${xss}`)
     await page.keyboard.press('Escape')
 
-    /* ── 6. 侧栏导航（原生披露式导航树）：disclosure / SPA / 独立开合 / 抽屉 / 多语言 ── */
+    /* ── 6. 侧栏 `<oas-sidenav>`：组件驱动 / SSR 直出 / 原位接管 / 抽屉 / 多语言 ── */
     await page.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
     await page.waitForTimeout(900)
 
-    // 6.1 桌面初始态：<nav> 结构、无菜单角色、当前页唯一高亮、当前组展开其余收起
+    // 6.1 桌面初始态：宿主即 <oas-sidenav>、已升级、无 shadow、每页恰一份样式；
+    //     无菜单角色、当前页唯一高亮、初始只展开当前组
     await page.evaluate(() => { window.__m = 1 })
     const navInit = await page.evaluate(() => {
       const nav = document.getElementById('docs-nav-desktop')
-      const groups = [...(nav?.querySelectorAll('.docs-side-group-btn') ?? [])]
+      const groups = [...(nav?.querySelectorAll('button.oas-sidenav-group-btn') ?? [])]
       const panelInert = (index) => {
         const btn = groups[index]
         const panel = btn ? document.getElementById(btn.getAttribute('aria-controls') ?? '') : null
         return panel === null ? null : panel.hasAttribute('inert')
       }
-      const currentLinks = [...(nav?.querySelectorAll('.docs-side-link[aria-current="page"]') ?? [])]
+      const currentLinks = [...(nav?.querySelectorAll('a.oas-sidenav-link[aria-current="page"]') ?? [])]
+      const col = document.querySelector('aside.docs-sidebar-col')
       return {
-        isNav: nav !== null && nav.tagName === 'NAV',
+        tag: nav?.tagName.toLowerCase() ?? '',
+        enhanced: nav?.classList.contains('is-enhanced') ?? false,
+        noShadow: nav !== null && nav.shadowRoot === null,
         menuRoles: nav?.querySelectorAll('[role="menu"],[role^="menuitem"]').length ?? -1,
         groupCount: groups.length,
         currentCount: currentLinks.length,
-        currentText: currentLinks[0]?.textContent?.trim() ?? '',
+        currentText: currentLinks[0]?.querySelector('.oas-sidenav-link-label')?.textContent?.trim() ?? '',
         g0Expanded: groups[0]?.getAttribute('aria-expanded') ?? '',
         g1Expanded: groups[1]?.getAttribute('aria-expanded') ?? '',
         g0Inert: panelInert(0),
         g1Inert: panelInert(1),
+        styleTags: document.querySelectorAll('style[data-oas-sidenav-style]').length,
+        asideChildren: col === null ? -1 : col.childElementCount,
       }
     })
     check(
-      '桌面侧栏：<nav> 语义、无菜单角色、当前页唯一 aria-current（组件演示）、初始只展开当前组',
-      navInit.isNav && navInit.menuRoles === 0 && navInit.groupCount === 2 &&
+      '桌面侧栏：宿主为 oas-sidenav 且已升级（.is-enhanced / 无 shadow）、无菜单角色、当前页唯一 aria-current（组件演示）、初始只展开当前组',
+      navInit.tag === 'oas-sidenav' && navInit.enhanced && navInit.noShadow &&
+        navInit.menuRoles === 0 && navInit.groupCount === 2 &&
         navInit.currentCount === 1 && navInit.currentText === '组件演示' &&
         navInit.g0Expanded === 'false' && navInit.g0Inert === true &&
         navInit.g1Expanded === 'true' && navInit.g1Inert === false,
       JSON.stringify(navInit),
     )
+    check(
+      '侧栏无总开关：aside 只有 1 个 <oas-sidenav> 宿主、全文档组件样式恰 1 份',
+      navInit.asideChildren === 1 && navInit.styleTags === 1,
+      `asideChildren=${navInit.asideChildren} styleTags=${navInit.styleTags}`,
+    )
 
-    // 6.2 分组 disclosure：点开 → aria-expanded=true、panel 无 inert、面板展开；再点收回
+    // 6.2 分组开合：点开 → aria-expanded=true、panel 无 inert、面板展开；再点收回
     // （收拢断言量测面板高度：overflow:hidden 裁剪不改变子元素自身 rect，
-    //   面板 grid 0fr 收拢后高度为 0 才是真实视觉收起）
-    const readGroup = () => page.evaluate(() => {
-      const btn = document.getElementById('ds-gbtn-0')
-      const panel = document.getElementById(btn?.getAttribute('aria-controls') ?? '')
-      const link = panel?.querySelector('.docs-side-link')
+    //   面板 grid 0fr 收拢后高度为 0 才是真实视觉收起；面板 id 由按钮 aria-controls 查）
+    const readGroup = (key) => page.evaluate((groupKey) => {
+      const nav = document.getElementById('docs-nav-desktop')
+      const btn = nav?.querySelector(`button.oas-sidenav-group-btn[data-group-key="${groupKey}"]`)
+      const panel = btn ? document.getElementById(btn.getAttribute('aria-controls') ?? '') : null
+      const link = panel?.querySelector('a.oas-sidenav-link')
       return {
         expanded: btn?.getAttribute('aria-expanded') ?? '',
         inert: panel === null ? null : panel.hasAttribute('inert'),
         panelH: panel?.getBoundingClientRect().height ?? -1,
         linkH: link?.getBoundingClientRect().height ?? 0,
-        chevron: btn === null ? '' : getComputedStyle(btn.querySelector('.docs-side-chevron') ?? btn).transform,
+        chevron: btn === null ? '' : getComputedStyle(btn.querySelector('.oas-sidenav-chevron') ?? btn).transform,
       }
-    })
-    await page.click('#ds-gbtn-0')
+    }, key)
+    await page.click('#docs-nav-desktop button.oas-sidenav-group-btn[data-group-key="__g_0"]')
     await page.waitForTimeout(400)
-    const opened = await readGroup()
+    const opened = await readGroup('__g_0')
     check(
       '点分组展开：aria-expanded=true、panel 无 inert、面板展开、chevron 转正',
       opened.expanded === 'true' && opened.inert === false && opened.panelH > 0 && opened.linkH > 0 &&
         (opened.chevron === 'none' || opened.chevron === 'matrix(1, 0, 0, 1, 0, 0)'),
       JSON.stringify(opened),
     )
-    await page.click('#ds-gbtn-0')
+    await page.click('#docs-nav-desktop button.oas-sidenav-group-btn[data-group-key="__g_0"]')
     await page.waitForTimeout(400)
-    const closed = await readGroup()
+    const closed = await readGroup('__g_0')
     check(
       '再点收起：aria-expanded=false、panel 恢复 inert、面板收拢为 0（链接被裁剪不可见）、chevron 转向 inline-end',
       closed.expanded === 'false' && closed.inert === true && closed.panelH === 0 &&
@@ -398,25 +414,32 @@ async function main() {
     )
 
     // 6.3 键盘可达：focus 分组按钮 Enter 展开；focus 叶子链接 Enter 走原生锚点 SPA
-    await page.focus('#ds-gbtn-0')
+    await page.focus('#docs-nav-desktop button.oas-sidenav-group-btn[data-group-key="__g_0"]')
     await page.keyboard.press('Enter')
     await page.waitForTimeout(400)
-    const kbOpen = await page.evaluate(() => document.getElementById('ds-gbtn-0')?.getAttribute('aria-expanded'))
+    const kbOpen = await page.evaluate(
+      () => document.querySelector('#docs-nav-desktop button.oas-sidenav-group-btn[data-group-key="__g_0"]')?.getAttribute('aria-expanded'),
+    )
     check('键盘 Enter 切换分组展开', kbOpen === 'true', String(kbOpen))
-    await page.focus('#docs-nav-desktop a.docs-side-link[href="/custom-page"]')
+    await page.focus('#docs-nav-desktop a.oas-sidenav-link[href="/custom-page"]')
     await page.keyboard.press('Enter')
     await page.waitForFunction(() => location.pathname === '/custom-page', { timeout: 10_000 })
     await page.waitForTimeout(400)
     const kbNav = await page.evaluate(() => ({ markerKept: window.__m === 1 }))
     check('键盘 Enter 点叶子链接走 SPA（marker 保留，非整页刷新）', kbNav.markerKept)
 
-    // 6.4 真实鼠标点击叶子链接：SPA 换页、高亮迁移、手动展开组保留、组名可见
+    // 6.4 真实鼠标点击叶子链接：SPA 换页、侧栏节点原地保留、高亮迁移、手动展开组保留、组名可见
     await page.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
     await page.waitForTimeout(900)
     await page.evaluate(() => { window.__m = 1 })
     // 手动展开指南组（模拟用户操作）
-    await page.click('#ds-gbtn-0')
+    await page.click('#docs-nav-desktop button.oas-sidenav-group-btn[data-group-key="__g_0"]')
     await page.waitForTimeout(400)
+    // 记录侧栏链接节点引用：SPA 换页后同 locale 的 items 未变，组件不重建 DOM，
+    // 新文档里对应 <a> 应与该引用 ===（节点身份原地保留）
+    await page.evaluate(() => {
+      window.__sideLinkRef = document.querySelector('#docs-nav-desktop a.oas-sidenav-link[href="/custom-page"]')
+    })
     // 预取与点击并发去重回归：人为把目标 HTML 响应延迟 150ms，确保悬停预取还在途时
     // 就紧接着点下去——预取与导航共享在途请求，只发 1 次 HTML 请求
     await page.route('**/custom-page', async (route) => {
@@ -433,8 +456,8 @@ async function main() {
     }
     page.on('request', onTargetRequest)
     try {
-      await page.hover('#docs-nav-desktop a.docs-side-link[href="/custom-page"]')
-      await page.click('#docs-nav-desktop a.docs-side-link[href="/custom-page"]')
+      await page.hover('#docs-nav-desktop a.oas-sidenav-link[href="/custom-page"]')
+      await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/custom-page"]')
       await page.waitForFunction(() => location.pathname === '/custom-page', { timeout: 10_000 })
       await page.waitForTimeout(400)
     } finally {
@@ -448,25 +471,28 @@ async function main() {
     )
     const afterSpa = await page.evaluate(() => {
       const nav = document.getElementById('docs-nav-desktop')
-      const currentLinks = [...(nav?.querySelectorAll('.docs-side-link[aria-current="page"]') ?? [])]
-      const guideBtn = document.getElementById('ds-gbtn-0')
-      const groupTexts = [...(nav?.querySelectorAll('.docs-side-group-text') ?? [])]
+      const currentLinks = [...(nav?.querySelectorAll('a.oas-sidenav-link[aria-current="page"]') ?? [])]
+      const guideBtn = nav?.querySelector('button.oas-sidenav-group-btn[data-group-key="__g_0"]')
+      const groupTexts = [...(nav?.querySelectorAll('.oas-sidenav-group-label') ?? [])]
+      const sideLinkNow = nav?.querySelector('a.oas-sidenav-link[href="/custom-page"]')
       return {
         markerKept: window.__m === 1,
         currentCount: currentLinks.length,
         currentHref: currentLinks[0]?.getAttribute('href') ?? '',
-        currentText: currentLinks[0]?.textContent?.trim() ?? '',
+        currentText: currentLinks[0]?.querySelector('.oas-sidenav-link-label')?.textContent?.trim() ?? '',
         guideExpanded: guideBtn?.getAttribute('aria-expanded') ?? '',
         guidePanelInert: (() => {
-          const panel = document.getElementById(guideBtn?.getAttribute('aria-controls') ?? '')
+          const panel = guideBtn ? document.getElementById(guideBtn.getAttribute('aria-controls') ?? '') : null
           return panel === null ? null : panel.hasAttribute('inert')
         })(),
         groupTextsVisible: groupTexts.length > 0 && groupTexts.every((el) => el.getBoundingClientRect().height > 0),
+        sameLinkNode: sideLinkNow !== null && sideLinkNow === window.__sideLinkRef,
       }
     })
     check(
-      '叶子链接 SPA：pathname 更新、marker 保留、aria-current 唯一指向 /custom-page、手动展开组保留、组名可见',
-      afterSpa.markerKept && afterSpa.currentCount === 1 && afterSpa.currentHref === '/custom-page' &&
+      '叶子链接 SPA：pathname 更新、marker 保留、侧栏链接节点原地保留（同一 DOM 引用）、aria-current 唯一指向 /custom-page、手动展开组保留、组名可见',
+      afterSpa.markerKept && afterSpa.sameLinkNode && afterSpa.currentCount === 1 &&
+        afterSpa.currentHref === '/custom-page' &&
         afterSpa.currentText === '自定义页面' && afterSpa.guideExpanded === 'true' &&
         afterSpa.guidePanelInert === false && afterSpa.groupTextsVisible,
       JSON.stringify(afterSpa),
@@ -475,56 +501,71 @@ async function main() {
     // 6.5 无全收起总开关；分组独立开合互不干扰（收一组不动另一组与当前页高亮），列宽恒定
     const widthAt = () => page.evaluate(() => Math.round(document.querySelector('.docs-sidebar-col')?.getBoundingClientRect().width ?? 0))
     const widths = [await widthAt()]
+    const groupBtnSel = (key) => `#docs-nav-desktop button.oas-sidenav-group-btn[data-group-key="${key}"]`
+    const groupState = (key) => page.evaluate((groupKey) => {
+      const nav = document.getElementById('docs-nav-desktop')
+      const btn = nav?.querySelector(`button.oas-sidenav-group-btn[data-group-key="${groupKey}"]`)
+      const panel = btn ? document.getElementById(btn.getAttribute('aria-controls') ?? '') : null
+      return {
+        expanded: btn?.getAttribute('aria-expanded') ?? '',
+        panelH: Math.round(panel?.getBoundingClientRect().height ?? -1),
+        inert: panel === null ? null : panel.hasAttribute('inert'),
+      }
+    }, key)
     // 先归一到两组均展开（若未开则点开）
-    const ensureOpen = async (id) => {
-      const exp = await page.evaluate((bid) => document.getElementById(bid)?.getAttribute('aria-expanded'), id)
-      if (exp !== 'true') { await page.click(`#${id}`); await page.waitForTimeout(350) }
+    const ensureOpen = async (key) => {
+      const state = await groupState(key)
+      if (state.expanded !== 'true') { await page.click(groupBtnSel(key)); await page.waitForTimeout(350) }
     }
-    await ensureOpen('ds-gbtn-0')
-    await ensureOpen('ds-gbtn-1')
+    await ensureOpen('__g_0')
+    await ensureOpen('__g_1')
     // 收起组 0（含当前页的组），断言组 1 保持展开且高亮由 aria-current 元素自身属性保留（当前页链接随组收起在 inert 内，组 1 不受影响）
-    await page.click('#ds-gbtn-0')
+    await page.click(groupBtnSel('__g_0'))
     await page.waitForTimeout(350)
     widths.push(await widthAt())
-    const onlyG1Open = await page.evaluate(() => ({
-      g0: document.getElementById('ds-gbtn-0')?.getAttribute('aria-expanded'),
-      g1: document.getElementById('ds-gbtn-1')?.getAttribute('aria-expanded'),
-      p0H: Math.round(document.getElementById('ds-gpanel-0')?.getBoundingClientRect().height ?? -1),
-      p1H: Math.round(document.getElementById('ds-gpanel-1')?.getBoundingClientRect().height ?? -1),
-      p0Inert: document.getElementById('ds-gpanel-0')?.hasAttribute('inert') === true,
-      p1Inert: document.getElementById('ds-gpanel-1')?.hasAttribute('inert') === true,
-    }))
+    const onlyG1Open = {
+      g0: (await groupState('__g_0')),
+      g1: (await groupState('__g_1')),
+    }
     // 再收起组 1 → 两组独立全由用户各自控制
-    await page.click('#ds-gbtn-1')
+    await page.click(groupBtnSel('__g_1'))
     await page.waitForTimeout(350)
     widths.push(await widthAt())
-    const bothClosed = await page.evaluate(() => ({
-      g0: document.getElementById('ds-gbtn-0')?.getAttribute('aria-expanded'),
-      g1: document.getElementById('ds-gbtn-1')?.getAttribute('aria-expanded'),
-      labelsVisible: [...document.querySelectorAll('#docs-nav-desktop .docs-side-group-text')].every((el) => el.getBoundingClientRect().height > 0),
-      masterButtonExists: document.getElementById('docs-sidebar-collapse') !== null,
-      asideOnlyNav: (() => {
-        const col = document.querySelector('.docs-sidebar-col')
-        return col !== null && col.childElementCount === 1 && col.firstElementChild?.matches('nav.docs-sidenav') === true
-      })(),
-    }))
+    const bothClosed = await page.evaluate(() => {
+      const nav = document.getElementById('docs-nav-desktop')
+      const state = (key) => {
+        const btn = nav?.querySelector(`button.oas-sidenav-group-btn[data-group-key="${key}"]`)
+        return btn?.getAttribute('aria-expanded') ?? ''
+      }
+      const col = document.querySelector('.docs-sidebar-col')
+      return {
+        g0: state('__g_0'),
+        g1: state('__g_1'),
+        labelsVisible: [...(nav?.querySelectorAll('.oas-sidenav-group-label') ?? [])].every((el) => el.getBoundingClientRect().height > 0),
+        masterButtonExists: document.getElementById('docs-sidebar-collapse') !== null,
+        asideOnlyNav: col !== null && col.childElementCount === 1 &&
+          col.firstElementChild?.matches('oas-sidenav.docs-sidenav') === true,
+      }
+    })
     // 恢复组 1 展开（后续用例走 /components/demo 链接需组 1 内链接可见）
-    await ensureOpen('ds-gbtn-1')
+    await ensureOpen('__g_1')
     check(
-      '无全收起总开关按钮，侧栏列内只有导航树',
+      '无全收起总开关按钮，侧栏列内只有 <oas-sidenav> 宿主',
       bothClosed.masterButtonExists === false && bothClosed.asideOnlyNav === true,
+      JSON.stringify(bothClosed),
     )
     check(
       '分组独立开合：收起组 0 不影响组 1 展开，组状态与面板高度/inert 成对同步，组名恒显',
-      onlyG1Open.g0 === 'false' && onlyG1Open.g1 === 'true' && onlyG1Open.p0H === 0 &&
-        onlyG1Open.p1H > 0 && onlyG1Open.p0Inert === true && onlyG1Open.p1Inert === false &&
+      onlyG1Open.g0.expanded === 'false' && onlyG1Open.g1.expanded === 'true' &&
+        onlyG1Open.g0.panelH === 0 && onlyG1Open.g1.panelH > 0 &&
+        onlyG1Open.g0.inert === true && onlyG1Open.g1.inert === false &&
         bothClosed.g0 === 'false' && bothClosed.g1 === 'false' && bothClosed.labelsVisible,
       JSON.stringify({ onlyG1Open, bothClosed }),
     )
     check('分组独立开合中侧栏列宽恒定（236px ±1）', widths.every((width) => Math.abs(width - 236) <= 1), `widths=${widths.join(',')}`)
 
-    // 6.6 语言切换 zh → en：侧栏分组英文、aria-current 指向 en 路由、分组按钮英文可读
-    await page.click('#docs-nav-desktop a.docs-side-link[href="/components/demo"]')
+    // 6.6 语言切换 zh → en：侧栏分组英文、aria-current 指向 en 路由、可读名称英文
+    await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/components/demo"]')
     await page.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
     await page.evaluate(() => {
       const select = document.getElementById('docs-lang-switch')
@@ -535,25 +576,29 @@ async function main() {
     await page.waitForTimeout(600)
     const enSidebar = await page.evaluate(() => {
       const nav = document.getElementById('docs-nav-desktop')
-      const texts = [...(nav?.querySelectorAll('.docs-side-group-text') ?? [])].map((el) => el.textContent?.trim())
-      const current = nav?.querySelector('.docs-side-link[aria-current="page"]')
-      const groups = [...(nav?.querySelectorAll('.docs-side-group-btn') ?? [])]
+      const texts = [...(nav?.querySelectorAll('.oas-sidenav-group-label') ?? [])].map((el) => el.textContent?.trim())
+      const current = nav?.querySelector('a.oas-sidenav-link[aria-current="page"]')
+      const groups = [...(nav?.querySelectorAll('button.oas-sidenav-group-btn') ?? [])]
+      const ariaLabel = nav?.querySelector('nav.oas-sidenav-nav')?.getAttribute('aria-label') ?? ''
       return {
         texts,
         currentHref: current?.getAttribute('href') ?? '',
         groupCount: groups.length,
         allHaveExpanded: groups.every((btn) => btn.getAttribute('aria-expanded') !== null),
+        hostLabel: nav?.getAttribute('label') ?? '',
+        ariaLabel,
       }
     })
     check(
-      '语言切换后侧栏英文（Guide/Examples）、aria-current 指向 /en/components/demo、分组按钮状态属性齐全',
+      '语言切换后侧栏英文（Guide/Examples）、aria-current 指向 /en/components/demo、可读名称为英文「Site navigation」、分组按钮状态属性齐全',
       enSidebar.texts.includes('Guide') && enSidebar.texts.includes('Examples') &&
         enSidebar.currentHref === '/en/components/demo' &&
-        enSidebar.groupCount === 2 && enSidebar.allHaveExpanded,
+        enSidebar.groupCount === 2 && enSidebar.allHaveExpanded &&
+        enSidebar.hostLabel === 'Site navigation' && enSidebar.ariaLabel === 'Site navigation',
       JSON.stringify(enSidebar),
     )
 
-    // 6.7 /ar RTL：dir=rtl、无横向溢出、分组按钮阿语文案、当前页高亮唯一
+    // 6.7 /ar RTL：dir=rtl、无横向溢出、分组名阿语文案、当前页高亮唯一
     await page.goto(`${base}/ar`, { waitUntil: 'load', timeout: 20_000 })
     await page.waitForTimeout(900)
     const arNav = await page.evaluate(() => {
@@ -561,12 +606,12 @@ async function main() {
       return {
         dir: document.documentElement.getAttribute('dir'),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        currentCount: nav?.querySelectorAll('.docs-side-link[aria-current="page"]').length ?? -1,
-        groupLabel: nav?.querySelector('.docs-side-group-text')?.textContent?.trim() ?? '',
+        currentCount: nav?.querySelectorAll('a.oas-sidenav-link[aria-current="page"]').length ?? -1,
+        groupLabel: nav?.querySelector('.oas-sidenav-group-label')?.textContent?.trim() ?? '',
       }
     })
     check(
-      '/ar：dir=rtl、无横向溢出、侧栏 aria-current 唯一、分组按钮阿语文案',
+      '/ar：dir=rtl、无横向溢出、侧栏 aria-current 唯一、分组名为阿语文案',
       arNav.dir === 'rtl' && arNav.overflow === 0 && arNav.currentCount === 1 &&
         arNav.groupLabel === 'الدليل',
       JSON.stringify(arNav),
@@ -585,27 +630,38 @@ async function main() {
       () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === true,
       { timeout: 5000 },
     )
-    const drawerOpenState = await drawerPage.evaluate(() => ({
-      menuOpen: document.querySelector('.docs-topbar')?.hasAttribute('menu-open') === true,
-      placement: document.getElementById('docs-nav-drawer')?.getAttribute('placement'),
-    }))
-    check('移动抽屉打开且顶栏 menu-open 同步', drawerOpenState.menuOpen && drawerOpenState.placement === 'left', JSON.stringify(drawerOpenState))
+    const drawerOpenState = await drawerPage.evaluate(() => {
+      const drawerNav = document.querySelector('oas-sidenav[data-docs-nav="drawer"]')
+      return {
+        menuOpen: document.querySelector('.docs-topbar')?.hasAttribute('menu-open') === true,
+        placement: document.getElementById('docs-nav-drawer')?.getAttribute('placement'),
+        drawerNavEnhanced: drawerNav?.classList.contains('is-enhanced') ?? false,
+        drawerNavGroups: drawerNav?.querySelectorAll('button.oas-sidenav-group-btn').length ?? -1,
+      }
+    })
+    check(
+      '移动抽屉打开且顶栏 menu-open 同步，抽屉内 <oas-sidenav> 已升级',
+      drawerOpenState.menuOpen && drawerOpenState.placement === 'left' &&
+        drawerOpenState.drawerNavEnhanced && drawerOpenState.drawerNavGroups === 2,
+      JSON.stringify(drawerOpenState),
+    )
 
-    // 抽屉内分组 disclosure（portal 宿主搬运节点不影响 data-docs-nav 定位）
-    await drawerPage.click('#dn-gbtn-1')
+    // 抽屉内分组开合（document 范围选择器定位 body 级抽屉里的 oas-sidenav 宿主）
+    await drawerPage.click('oas-sidenav[data-docs-nav="drawer"] button.oas-sidenav-group-btn[data-group-key="__g_1"]')
     await drawerPage.waitForTimeout(400)
     const drawerGroup = await drawerPage.evaluate(() => {
-      const btn = document.getElementById('dn-gbtn-1')
-      const panel = document.getElementById(btn?.getAttribute('aria-controls') ?? '')
+      const host = document.querySelector('oas-sidenav[data-docs-nav="drawer"]')
+      const btn = host?.querySelector('button.oas-sidenav-group-btn[data-group-key="__g_1"]')
+      const panel = btn ? document.getElementById(btn.getAttribute('aria-controls') ?? '') : null
       return {
         expanded: btn?.getAttribute('aria-expanded') ?? '',
         inert: panel === null ? null : panel.hasAttribute('inert'),
       }
     })
-    check('抽屉内分组 disclosure 开合', drawerGroup.expanded === 'true' && drawerGroup.inert === false, JSON.stringify(drawerGroup))
+    check('抽屉内分组开合', drawerGroup.expanded === 'true' && drawerGroup.inert === false, JSON.stringify(drawerGroup))
 
     // 真实鼠标点击抽屉内链接 → SPA 换页且抽屉自动关闭、menu-open 移除
-    await drawerPage.click('[data-docs-nav="drawer"] a.docs-side-link[href="/components/demo"]')
+    await drawerPage.click('oas-sidenav[data-docs-nav="drawer"] a.oas-sidenav-link[href="/components/demo"]')
     await drawerPage.waitForFunction(
       () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === false,
       { timeout: 10_000 },
@@ -632,6 +688,54 @@ async function main() {
     )
     check('Esc 关闭抽屉且 menu-open 复位', escClosed)
     await drawerPage.close()
+
+    // 6.9 原始 HTTP HTML 即组件 SSR 输出（不是旧的手写树）
+    const rawHtml = await (await fetch(`${base}/components/demo`)).text()
+    check(
+      '原始 HTTP HTML 即 oas-sidenav SSR 输出（含 nav/data-items-sig/data-id-prefix，无 docs-side-* 旧类名）',
+      rawHtml.includes('<oas-sidenav') &&
+        rawHtml.includes('<nav class="oas-sidenav-nav"') &&
+        rawHtml.includes('data-items-sig=') &&
+        rawHtml.includes('data-id-prefix="docs-nav-desktop"') &&
+        !rawHtml.includes('docs-side-link') &&
+        !rawHtml.includes('docs-side-group-btn'),
+      `len=${rawHtml.length}`,
+    )
+
+    // 6.10 无 JS SSR 完整可用：样式恰 1 份、链接全部可见、字号 14px、无 inert / 无升级类；
+    //      真实点击链接走浏览器整页 MPA（独立 context，不污染主 page 的 console 统计）
+    const noJsContext = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } })
+    const noJsErrors = []
+    try {
+      const noJsPage = await noJsContext.newPage()
+      noJsPage.on('pageerror', (error) => noJsErrors.push(`pageerror: ${error.message}`))
+      await noJsPage.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+      const noJs = await noJsPage.evaluate(() => {
+        const nav = document.getElementById('docs-nav-desktop')
+        const links = [...(nav?.querySelectorAll('a.oas-sidenav-link') ?? [])]
+        return {
+          styleTags: document.querySelectorAll('style[data-oas-sidenav-style]').length,
+          linkCount: links.length,
+          allVisible: links.length > 0 && links.every((el) => el.getBoundingClientRect().height > 0),
+          fontSize: links[0] === undefined ? '' : getComputedStyle(links[0]).fontSize,
+          inertCount: nav?.querySelectorAll('[inert]').length ?? -1,
+          enhanced: nav?.classList.contains('is-enhanced') ?? true,
+        }
+      })
+      check(
+        '无 JS SSR：样式恰 1 份、侧栏链接全部可见、字号 14px、无 inert、未升级（无 .is-enhanced）',
+        noJs.styleTags === 1 && noJs.linkCount > 0 && noJs.allVisible &&
+          noJs.fontSize === '14px' && noJs.inertCount === 0 && noJs.enhanced === false,
+        JSON.stringify(noJs),
+      )
+      await noJsPage.click('#docs-nav-desktop a.oas-sidenav-link[href="/custom-page"]')
+      await noJsPage.waitForURL('**/custom-page', { timeout: 15_000 })
+      const noJsPath = await noJsPage.evaluate(() => location.pathname)
+      check('无 JS 点击侧栏链接走整页 MPA 到 /custom-page', noJsPath === '/custom-page', noJsPath)
+      check('无 JS 页无 pageerror', noJsErrors.length === 0, noJsErrors.slice(0, 3).join(' | '))
+    } finally {
+      await noJsContext.close().catch(() => {})
+    }
 
     const realErrors = consoleMessages.filter((entry) => !entry.includes('Failed to load resource'))
     check('console 零告警', realErrors.length === 0, realErrors.slice(0, 3).join(' | '))

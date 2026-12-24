@@ -17,6 +17,7 @@ import '@oas-ui/ui/navigation/breadcrumb'
 import '@oas-ui/ui/navigation/back-top'
 import '@oas-ui/ui/navigation/command'
 import '@oas-ui/ui/navigation/dropdown'
+import '@oas-ui/ui/navigation/sidenav'
 import '@oas-ui/ui/form/select'
 import '@oas-ui/ui/data/code'
 import '@oas-ui/ui/data/collapsible'
@@ -151,66 +152,15 @@ function bootShellControls(): void {
   })
 }
 
-/* ── 侧栏导航（原生披露式导航树） ─────────────────────────
+/* ── 侧栏导航（oas-sidenav 组件自治） ─────────────────────
  *
- * 桌面 #docs-nav-desktop 与抽屉内的 [data-docs-nav="drawer"] 是同一渲染函数的
- * 两棵 light DOM 导航树：<nav> + <ul> + 分组 disclosure（<button aria-expanded
- * aria-controls> 紧邻子列表面板）+ 叶子 <a href>。客户端职责：
- * - 分组独立开合：button 的 click → 切 aria-expanded，并按状态同步面板 inert
- *   （收起的面板不可聚焦、不进读屏树；SSR HTML 不写 inert——无 JS 时全部
- *   链接可见可点，收起隐藏只由脚本启用）。当前页所在组始终由用户自己掌控，
- *   不提供「全收起」总开关（避免一键把当前页高亮也藏掉）；
- * - 叶子 <a> 不接线：鼠标点击由 router 的捕获监听拦截做 SPA，键盘 Enter /
- *   中键 / 新标签是原生锚点行为，无需任何兜底。
- * 全部走 document 级事件委托：抽屉 portal 搬运节点与 SPA 换页替换导航子树后
- * 均无需重绑。
+ * 桌面 `<oas-sidenav id="docs-nav-desktop">` 与抽屉内的
+ * `<oas-sidenav data-docs-nav="drawer">` 由 `@oas-ui/ui/navigation/sidenav`
+ * 组件接管：分组开合（aria-expanded ↔ 面板 inert）、当前页高亮（value 属性
+ * 增量同步 aria-current）、可读名称全部由组件自身处理，客户端不再插手；
+ * 叶子 <a> 的鼠标点击仍由 router 的捕获监听拦截做 SPA，键盘 Enter / 中键 /
+ * 新标签是原生锚点行为。
  */
-
-/** 披露式分组按钮选择器（桌面与抽屉两棵树共用）。 */
-const GROUP_BTN = '.docs-side-group-btn'
-
-/** 按钮 → 其 aria-controls 指向的面板（校验为 HTMLElement，缺失返回 null）。 */
-function panelForButton(btn: Element): HTMLElement | null {
-  const id = btn.getAttribute('aria-controls')
-  if (!id) return null
-  const panel = document.getElementById(id)
-  return panel instanceof HTMLElement ? panel : null
-}
-
-/** 设置分组开合：aria-expanded 与面板 inert 始终成对同步（单一数据源是按钮属性）。 */
-function setGroupOpen(btn: HTMLElement, open: boolean): void {
-  btn.setAttribute('aria-expanded', String(open))
-  panelForButton(btn)?.toggleAttribute('inert', !open)
-}
-
-/** 全文档幂等兜底：让每个面板的 inert 与其按钮 aria-expanded 一致（桌面 + 抽屉）。 */
-function syncSidebarPanels(): void {
-  for (const btn of document.querySelectorAll<HTMLElement>(GROUP_BTN)) {
-    panelForButton(btn)?.toggleAttribute('inert', btn.getAttribute('aria-expanded') !== 'true')
-  }
-}
-
-function bootSidebarNav(): void {
-  // 历史宽度折叠键不再使用，启动即清（存储不可用时静默忽略）
-  try {
-    localStorage.removeItem('oaspress:sidebar-collapsed')
-  } catch {
-    // 忽略
-  }
-  // 分组独立开合：document 级事件委托（跨 portal / SPA 换页均生效）
-  document.addEventListener('click', (event) => {
-    const target = event.target
-    if (!(target instanceof Element)) return
-    const groupBtn = target.closest<HTMLElement>(GROUP_BTN)
-    if (groupBtn === null || groupBtn.hasAttribute('disabled')) return
-    setGroupOpen(groupBtn, groupBtn.getAttribute('aria-expanded') !== 'true')
-  })
-  // 启动一致性兜底：SSR HTML 面板无 inert（渐进增强），脚本就位后按
-  // aria-expanded 启用收起隐藏；幂等，覆盖桌面与抽屉两棵树
-  syncSidebarPanels()
-  // SPA 换页后（router 已同步导航子树）：重跑 inert 幂等兜底
-  document.addEventListener('oaspress:after-swap', syncSidebarPanels)
-}
 
 /* ── 移动端抽屉（≤768px） ─────────────────────────────────
  *
@@ -311,7 +261,6 @@ function bootCodeCopy(): void {
 function boot(): void {
   bootRouter()
   bootShellControls()
-  bootSidebarNav()
   bootMobileDrawer()
   bootCodeCopy()
   bootSearch()

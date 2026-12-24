@@ -78,6 +78,7 @@ export {
   type BreadcrumbInput,
   buildPager,
   buildSidebarVm,
+  buildSidenavItems,
   renderSidebarNav,
   relPrefix,
   renderFooter,
