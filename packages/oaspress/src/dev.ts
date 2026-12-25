@@ -94,10 +94,13 @@ export async function startDevServer(options: {
   config: DocsConfig
   configDir: string
   port?: number
+  host?: string
 }): Promise<ViteDevServer> {
   const { config, configDir } = options
   const { contentDir } = resolvePaths(config, configDir)
   const port = options.port ?? 4180
+  // 监听地址：CLI 已把 --host 与 config.host 合并传入；缺省不写入 server.host（沿用默认仅本机）
+  const host = options.host ?? config.host
   const { locales, localeDirKeys } = resolveLocales(config)
 
   // 预加载高亮器（首扫内容目录全部围栏语言；新增语言需重启 dev）
@@ -502,7 +505,8 @@ export async function startDevServer(options: {
   const server = await createServer({
     root: contentDir,
     appType: 'custom',
-    server: { port, strictPort: true },
+    // 未提供 host 时不写入 host 键（保持原有配置对象形状与默认行为）
+    server: { port, strictPort: true, ...(host ? { host } : {}) },
     plugins: [
       {
         name: 'oaspress:site-middlewares',
@@ -584,5 +588,12 @@ export async function startDevServer(options: {
 
   await server.listen()
   server.config.logger.info(`oaspress dev → http://localhost:${port}/`, { timestamp: true })
+  // 显式指定监听地址时补充可访问地址提示（上面那行原样保留，便于既有解析与习惯）
+  if (host === '0.0.0.0' || host === '::') {
+    // 通配地址：用 Vite 原生的 Local + Network 地址列表（直接列出本机局域网 IP 访问地址）
+    server.printUrls()
+  } else if (host && host !== 'localhost') {
+    server.config.logger.info(`oaspress dev 监听地址 → http://${host}:${port}/`, { timestamp: true })
+  }
   return server
 }

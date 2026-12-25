@@ -6,7 +6,7 @@
 
 ## M0 能力范围
 
-- **CLI**：`oaspress dev | build | preview`（默认端口 4180 / 4181，`--config` / `--port` 可调）；
+- **CLI**：`oaspress dev | build | preview`（默认端口 4180 / 4181，`--config` / `--port` / `--host` 可调）；
 - **配置**：`title` / `description` / `lang` / `nav` / `sidebar`（侧栏分组、当前页高亮、
   上一页 / 下一页按 sidebar 顺序推导）/ `shellLayout`（页面骨架：通栏顶栏 / 通高侧栏，
   见下方「页面骨架」）/ `footer`（页脚文案与链接）/ `locales`
@@ -154,6 +154,7 @@ export default {
 | `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `dir` / `title` / `description` / `nav` / `sidebar` / `footer` / `ui`（界面文案覆写），缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
 | `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
 | `outDir` | `string` | 输出目录（相对配置文件目录），默认 `dist`。 |
+| `host` | `string` | dev / preview 服务器监听地址，默认 `'localhost'`（Vite 默认，仅本机访问）；局域网 / 手机 / 其他机器访问设为 `'0.0.0.0'`（或 `'::'`）；也可指定具体 IP。CLI `--host` 优先级高于配置；仅 dev / preview 生效，改后需重启。详见「局域网访问（`host` / `--host`）」。 |
 | `siteUrl` | `string` | 站点规范根 URL（如 `https://docs.example.com`），末尾斜杠自动归一化。存在时产出 canonical / `og:url` / `sitemap.xml` / robots.txt Sitemap 行与 llms 绝对链接；缺省时跳过依赖绝对 URL 的输出。 |
 | `llms` | `boolean \| { title?, description? }` | llms 产出开关，默认开启；`false` 关闭全部 llms 输出；对象可覆盖 `llms.txt` / `llms-full.txt` 头部的标题与描述。 |
 | `author` | `string` | 作者（可选，写入页面 JSON-LD 的 `author` 字段）。 |
@@ -304,6 +305,45 @@ export default {
   },
 } satisfies DocsConfig
 ```
+
+## 局域网访问（`host` / `--host`）
+
+dev 与 preview 默认只监听本机 `localhost`（Vite 默认，安全默认）：其他机器或手机
+用**本机局域网 IP**（如 `http://<本机局域网IP>:4180/`）访问会连不上——因为该地址
+不在监听范围内，并非防火墙或路由问题（若本机 `localhost` 解析到 IPv6 回环 `::1`，
+连 `127.0.0.1` 也可能访问不通，见下表）。
+
+两种开启方式（CLI 优先级高于配置）：
+
+```bash
+# 方式一：配置文件
+# docs/oaspress.config.ts
+export default {
+  // ...
+  host: '0.0.0.0', // 监听全部网卡，局域网可访问；默认仅本机可删去此行
+}
+
+# 方式二：CLI（临时覆盖配置）
+oaspress dev --port 4180 --host 0.0.0.0
+oaspress dev --port 4180 --host          # 裸 --host 等价于 0.0.0.0
+oaspress preview --port 4181 --host 0.0.0.0
+```
+
+- `'0.0.0.0'`（或 `'::'`）为通配监听：dev 会额外打印 Vite 的 Local + Network 地址
+  列表（含 `Network: http://<本机局域网IP>:4180/`），preview 会打印本机局域网 IPv4
+  地址提示；也可指定具体 IP（如 `'127.0.0.1'`）只绑该网卡。
+- **配置在启动时读取，修改后需重启 dev / preview 生效**（热更新只管内容与站点样式）。
+- 其他机器访问不通时，除确认已开放 `host` 外，还需检查**系统防火墙**是否放行对应
+  端口（如 4180 / 4181）的入站连接。
+- 默认行为不变：不写 `host`、不传 `--host` 时仍是仅本机监听。
+
+监听地址与可访问地址对照：
+
+| 监听地址（`host`） | `http://localhost:<p>/` | `http://127.0.0.1:<p>/` | `http://<本机局域网IP>:<p>/` |
+| --- | --- | --- | --- |
+| 缺省（`'localhost'`） | 可访问 | 视本机 `localhost` 解析而定（解析到 `::1` 时不通） | 不通 |
+| `'127.0.0.1'` | 视本机 `localhost` 解析而定 | 可访问 | 不通 |
+| `'0.0.0.0'` / `'::'` | 可访问 | 可访问 | 可访问 |
 
 ## 顶栏导航与分组下拉
 

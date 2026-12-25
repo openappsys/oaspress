@@ -2,6 +2,7 @@
 
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
+import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 
 const MIME: Record<string, string> = {
@@ -22,16 +23,29 @@ const MIME: Record<string, string> = {
   '.xml': 'application/xml; charset=utf-8',
 }
 
+/** 本机非回环 IPv4 地址列表（用于通配监听时提示局域网访问地址）。 */
+function lanIpv4Addresses(): string[] {
+  const addresses: string[] = []
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if (entry.family === 'IPv4' && !entry.internal) addresses.push(entry.address)
+    }
+  }
+  return addresses
+}
+
 /** 启动静态 preview 服务器（长驻进程，启动即返回）。 */
 export async function startPreviewServer(options: {
   distDir: string
   port?: number
+  host?: string
 }): Promise<Server> {
   const root = path.resolve(options.distDir)
   if (!existsSync(path.join(root, 'index.html'))) {
     throw new Error(`输出目录不存在或未构建：${root}（先运行 oaspress build）`)
   }
   const port = options.port ?? 4181
+  const host = options.host
 
   const server = createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
@@ -65,8 +79,17 @@ export async function startPreviewServer(options: {
   })
 
   await new Promise<void>((resolvePromise) => {
-    server.listen(port, () => resolvePromise())
+    // 未指定 host 时保持原行为（不传 host 参数）；指定时绑定到该地址
+    if (host === undefined) server.listen(port, () => resolvePromise())
+    else server.listen(port, host, () => resolvePromise())
   })
   console.log(`oaspress preview → http://localhost:${port}/`)
+  if (host === '0.0.0.0' || host === '::') {
+    for (const address of lanIpv4Addresses()) {
+      console.log(`oaspress preview 局域网地址 → http://${address}:${port}/`)
+    }
+  } else if (host && host !== 'localhost') {
+    console.log(`oaspress preview 监听地址 → http://${host}:${port}/`)
+  }
   return server
 }

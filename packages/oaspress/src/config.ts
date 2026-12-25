@@ -129,6 +129,11 @@ export async function loadConfig(
     locales: user.locales,
     contentDir: user.contentDir ?? '.',
     outDir: user.outDir ?? 'dist',
+    // dev / preview 监听地址：非空字符串（trim 后）才生效，其余视为未配置（沿用默认仅本机）
+    host:
+      typeof user.host === 'string' && user.host.trim() !== ''
+        ? user.host.trim()
+        : undefined,
     siteUrl: user.siteUrl ? user.siteUrl.replace(/\/+$/, '') : undefined,
     llms: user.llms,
     author: user.author,
