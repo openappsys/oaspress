@@ -46,6 +46,8 @@ export async function loadConfig(
     dir: user.dir === 'ltr' || user.dir === 'rtl' ? user.dir : undefined,
     nav: user.nav,
     sidebar: user.sidebar,
+    // 只接受合法字面量；非法值构建期静默回退默认骨架 'topbar'
+    shellLayout: user.shellLayout === 'sidebar-first' ? 'sidebar-first' : 'topbar',
     footer: user.footer,
     locales: user.locales,
     contentDir: user.contentDir ?? '.',

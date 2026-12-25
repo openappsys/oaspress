@@ -151,6 +151,17 @@ export interface DocsConfig {
   nav?: NavItem[]
   /** 左侧边栏分组（决定页面顺序与上下页推导）。 */
   sidebar: SidebarGroup[]
+  /**
+   * 页面骨架结构，默认 `'topbar'`（向后兼容）：
+   * - `'topbar'`（通栏顶栏）：上层通栏顶栏，下层左导航 / 中正文 / 右目录；
+   * - `'sidebar-first'`（通高侧栏）：左栏通高（上品牌链接、下导航树），
+   *   右栏上层吸顶顶栏、下层正文与右目录。
+   *
+   * 站点级配置，不按语言分别覆写；非法值构建期静默回退 `'topbar'`；
+   * 移动端（≤768px）两种骨架都隐藏桌面侧栏，统一走顶栏汉堡钮 + `oas-drawer`
+   * 抽屉导航。
+   */
+  shellLayout?: 'topbar' | 'sidebar-first'
   /** 页脚：字符串或 { text, links }。渲染为每页底部的静态页脚。 */
   footer?: string | FooterConfig
   /**

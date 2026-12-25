@@ -299,6 +299,14 @@ function syncShell(doc: Document): void {
     currentBar.replaceChildren(...Array.from(newBar.childNodes))
   }
 
+  // 通高侧栏骨架的品牌链接（仅该骨架渲染）：href 指向当前语言首页、文案随 locale 标题同步
+  const newBrand = doc.querySelector('.docs-brand')
+  const currentBrand = document.querySelector('.docs-brand')
+  if (newBrand instanceof HTMLAnchorElement && currentBrand instanceof HTMLAnchorElement) {
+    currentBrand.setAttribute('href', newBrand.getAttribute('href') ?? '')
+    currentBrand.textContent = newBrand.textContent
+  }
+
   // 页脚：有则替换子节点，无则移除，新出现则插到正文列（.docs-main-col）内
   // pager 之后——页脚与正文/分页同宽对齐、随正文列贴底（短页贴视口底）；
   // 上下页与页脚都在中间列，不作 .docs-shell 外的整宽插入

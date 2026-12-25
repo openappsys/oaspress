@@ -627,6 +627,57 @@ export function renderLayout(input: LayoutInput): string {
   // skip link：body 首个可聚焦元素，Tab 直达正文（目标 main 带 tabindex="-1"）
   const skipLinkHtml = `<a class="docs-skip-link" href="#docs-main">${escapeHtml(t.skipToContent)}</a>`
 
+  // ── 页面骨架（shellLayout）：'topbar' 通栏顶栏 / 'sidebar-first' 通高侧栏 ──
+  // 两种骨架复用同一份顶栏内部子节点、主列（正文 + 上下页 + 页脚）与右栏目录片段，
+  // 类名 / id / aria-* 完全一致——router.ts 按这些类名与 data-docs-nav 同步时天然兼容。
+  const shellLayout: 'topbar' | 'sidebar-first' =
+    config.shellLayout === 'sidebar-first' ? 'sidebar-first' : 'topbar'
+  const desktopNavHtml = renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'ds')
+  const topbarInner = [navHtml, versionBadgeHtml, searchTriggerHtml, langSwitchHtml, renderThemeSelect(t)].join('\n    ')
+  const mainColHtml = `    <div class="docs-main-col">
+      <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
+${breadcrumbHtml}${bodyHtml}
+      </main>
+      <nav class="docs-pager" aria-label="${escapeHtml(t.pagerNavLabel)}">
+        ${pagerItem(input.pager.prev, 'prev')}
+        ${pagerItem(input.pager.next, 'next')}
+      </nav>
+      ${renderFooter(footer, t.footerLinksLabel)}
+    </div>`
+  const tocAsideHtml = `<aside class="docs-toc" aria-label="${escapeHtml(t.tocHeading)}">${tocHtml}
+    </aside>`
+  const topbarHtml =
+    shellLayout === 'sidebar-first'
+      ? `<oas-app-bar class="docs-topbar" position="static" heading="${escapeHtml(siteTitle)}" menu-button>
+        ${topbarInner}
+      </oas-app-bar>`
+      : `<oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed" menu-button>
+    ${topbarInner}
+  </oas-app-bar>`
+  const shellHtml =
+    shellLayout === 'sidebar-first'
+      ? `  <div class="docs-app-layout">
+    <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
+      <a class="docs-brand" href="${escapeHtml(localeHomeRoute(locale))}">${escapeHtml(siteTitle)}</a>
+      ${desktopNavHtml}
+    </aside>
+    <div class="docs-right-col">
+      ${topbarHtml}
+      <div class="docs-shell">
+${mainColHtml}
+        ${tocAsideHtml}
+      </div>
+    </div>
+  </div>`
+      : `  ${topbarHtml}
+  <div class="docs-shell">
+    <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
+      ${desktopNavHtml}
+    </aside>
+${mainColHtml}
+    ${tocAsideHtml}
+  </div>`
+
   return `<!doctype html>
 <html lang="${lang}" dir="${escapeHtml(locale.dir)}">
 <head>
@@ -642,32 +693,9 @@ ${seoHtml}
   <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
   ${scriptsHtml}
 </head>
-<body${pagefindIgnoreAttr}>
+<body data-shell-layout="${shellLayout}"${pagefindIgnoreAttr}>
   ${skipLinkHtml}
-  <oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed" menu-button>
-    ${navHtml}
-    ${versionBadgeHtml}
-    ${searchTriggerHtml}
-    ${langSwitchHtml}
-    ${renderThemeSelect(t)}
-  </oas-app-bar>
-  <div class="docs-shell">
-    <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
-      ${renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'ds')}
-    </aside>
-    <div class="docs-main-col">
-      <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
-${breadcrumbHtml}${bodyHtml}
-      </main>
-      <nav class="docs-pager" aria-label="${escapeHtml(t.pagerNavLabel)}">
-        ${pagerItem(input.pager.prev, 'prev')}
-        ${pagerItem(input.pager.next, 'next')}
-      </nav>
-      ${renderFooter(footer, t.footerLinksLabel)}
-    </div>
-    <aside class="docs-toc" aria-label="${escapeHtml(t.tocHeading)}">${tocHtml}
-    </aside>
-  </div>
+${shellHtml}
   <oas-drawer id="docs-nav-drawer" class="docs-nav-drawer" placement="${locale.dir === 'rtl' ? 'right' : 'left'}" title="${escapeHtml(t.sidebarNavLabel)}" no-footer>
     ${renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'dn')}
   </oas-drawer>

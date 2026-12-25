@@ -78,6 +78,8 @@ body {
   box-sizing: border-box;
   /* 内行高 = 56 - 1px 底边框，总高仍为 56 不溢出 */
   --oas-app-bar-height: calc(var(--docs-topbar-height) - 1px);
+  /* 关闭组件滚动投影：滚动后只保留恒定 1px 底边框（浅暗观感一致，不随滚动变粗） */
+  --oas-app-bar-shadow: none;
   z-index: 100;
 }
 
@@ -912,5 +914,143 @@ oaspress-demo .demo-source oas-code + oas-code {
      Tab 序，无需站点侧兜底规则 */
   .docs-sidebar-col {
     display: none;
+  }
+}
+
+/* ── 页面骨架：通高侧栏（body[data-shell-layout='sidebar-first']） ──────────
+   全部规则以 `body[data-shell-layout='sidebar-first']` 为作用域：默认 'topbar'
+   骨架维持上方规则原样。通高侧栏骨架几何（桌面 ≥769px）：
+   - 左栏通高 sticky（宽 = --docs-sidebar-width：上品牌链接 56px 含 1px 底线、下导航树）；
+   - 右栏上层吸顶顶栏（56px 含 1px 底线）、下层正文 + 右目录；
+   - 品牌区底线与顶栏底线同在 y=55..56 像素带，贯通成一条连续横线；
+   - 品牌文字左缘 = 侧栏内距 20px = 导航组按钮（宿主内距 12px + 按钮内距 8px）文字左缘。 */
+
+body[data-shell-layout='sidebar-first'] .docs-app-layout {
+  flex: 1 0 auto;
+}
+
+/* 左栏通高吸顶：覆掉基规则的顶部偏移 / 视口减高 / 行尾内距（品牌与导航内距各自管理） */
+body[data-shell-layout='sidebar-first'] .docs-sidebar-col {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  padding: 0;
+  border-inline-end: 1px solid var(--oas-color-border);
+  background: var(--oas-color-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+/* 品牌链接（原生 a，走主题 token）：总高 56px 含 1px 底边框，与右侧顶栏底线齐平 */
+body[data-shell-layout='sidebar-first'] .docs-brand {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: var(--docs-topbar-height);
+  padding-inline: 20px;
+  border-bottom: 1px solid var(--oas-color-border);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--oas-color-text-primary);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+body[data-shell-layout='sidebar-first'] .docs-brand:hover {
+  color: var(--oas-color-primary-text);
+  background: var(--oas-color-bg-hover);
+}
+
+body[data-shell-layout='sidebar-first'] .docs-brand:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: -2px;
+}
+
+/* 导航宿主：内距 12px + 组按钮自身行首内距 8px = 文字左缘 20px（对齐品牌文字） */
+body[data-shell-layout='sidebar-first'] .docs-sidebar-col .docs-sidenav {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 12px 12px 16px;
+}
+
+/* 右栏：纵向弹性列（顶栏随文档流占位，下方壳层撑满剩余高度让页脚贴底） */
+body[data-shell-layout='sidebar-first'] .docs-right-col {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+}
+
+/* 顶栏在通高侧栏骨架下吸顶（SSR 给 position="static" → 组件不接管定位，由外层 sticky 承担） */
+body[data-shell-layout='sidebar-first'] .docs-topbar {
+  position: sticky;
+  top: 0;
+  inset-inline: auto;
+  width: 100%;
+  z-index: 90;
+}
+
+@media (min-width: 769px) {
+  body[data-shell-layout='sidebar-first'] .docs-app-layout {
+    display: grid;
+    grid-template-columns: var(--docs-sidebar-width) minmax(0, 1fr);
+    align-items: start;
+    min-height: 100vh;
+  }
+
+  /* 右栏顶栏内行：随右列满宽（不等同通栏骨架的 max-width 居中行） */
+  body[data-shell-layout='sidebar-first'] .docs-topbar::part(row) {
+    /* 与下方内层 .docs-shell 同为 max-width:1200px 居中：超宽屏下右缘也与目录右缘齐平 */
+    max-width: 1200px;
+    margin-inline: auto;
+    padding-inline: 24px;
+  }
+
+  /* 只隐藏文字标题；title-wrap 保留 flex:1 弹簧把 trailing 推到最右 */
+  body[data-shell-layout='sidebar-first'] .docs-topbar::part(title) {
+    display: none;
+  }
+
+  /* 右列内部壳层：正文 + 目录两列（顶栏 sticky 已在文档流占上方 56px，上内距只要 20px） */
+  body[data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
+    grid-template-columns: minmax(0, 1fr) var(--docs-toc-width);
+    max-width: 1200px;
+    margin-inline: auto;
+    padding: 20px 24px 0;
+  }
+
+  body[data-shell-layout='sidebar-first'] .docs-right-col .docs-toc {
+    top: calc(var(--docs-topbar-height) + 16px);
+  }
+}
+
+/* 平板（≤1024px）：全局 .docs-shell 两列规则会把右侧内部壳层的正文列压成侧栏宽，
+   这里改回单列正文（目录列此时已被全局规则隐藏）；左侧通高栏照常显示 */
+@media (max-width: 1024px) {
+  body[data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 移动（≤768px）：通高侧栏隐藏、改走顶栏汉堡 + 抽屉；顶栏吸顶且随文档流占位 */
+@media (max-width: 768px) {
+  body[data-shell-layout='sidebar-first'] .docs-app-layout {
+    display: block;
+    min-height: 0;
+  }
+
+  body[data-shell-layout='sidebar-first'] .docs-sidebar-col {
+    display: none;
+  }
+
+  body[data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px 16px 16px;
   }
 }

@@ -15,11 +15,20 @@
  *     无 JS SSR 完整可用（样式/可见/字号/整页跳转）、原始 HTTP HTML 即组件 SSR 输出、
  *     移动抽屉（汉堡开合 / menu-open 同步 / 分组开合 / 链接点击关闭 / Esc 关闭）、
  *     语言切换后侧栏英文同步（含可读名称）、/ar RTL；
- *  7. 壳层 / 顶栏 / 侧栏骨架实测（1440×900 与 390×844）：顶栏内行与 .docs-shell
- *     共网格对齐（Logo 左缘 = 侧栏左缘、trailing 右缘 = 目录右缘、组名左缘贴近
- *     Logo 左缘）、顶栏底边框与侧栏侧分隔线 1px（/ar RTL 镜像到左边）、浅 / 暗
- *     顶栏背景 = 页面底色（非 elevated 灰带）、语言 / 主题 select variant=borderless
- *     且触发器无可见边框、示例纯文字组无图标 DOM、移动端汉堡钮可见且无横向溢出。
+ *  7. 壳层 / 顶栏 / 侧栏骨架实测（1440×900 与 390×844）：按页面骨架
+ *     `body[data-shell-layout]` 分支断言——'topbar' 模式验证顶栏内行与 .docs-shell
+ *     共网格对齐；'sidebar-first' 模式验证通高侧栏与右列吸顶顶栏、品牌区与顶栏
+ *     底线贯通、品牌文字与组名文字对齐、品牌链接 SPA 回首页、平板 1024 正文不塌窄；
+ *     公共项：顶栏底边框与侧栏侧分隔线 1px（/ar RTL 镜像到左边）、浅 / 暗顶栏
+ *     背景 = 页面底色、select variant=borderless 无可见边框、纯文字组无图标、
+ *     移动端汉堡钮可见且无横向溢出；
+ *  8. 顶栏底线滚动稳定性回归（两种骨架 × light / dark）：fresh context 设主题后
+ *     滚动前后采样 `.docs-topbar` 的 boxShadow / borderBottomWidth / borderBottomColor /
+ *     height，断言 boxShadow 恒为 none、边框 1px 且颜色与高度完全相等。
+ * 环境变量：
+ *  - OASPRESS_TEST_CONFIG：临时配置文件路径（preview 追加 `--config`，用于另一套骨架）；
+ *  - OASPRESS_EXPECT_LAYOUT：期望的 body[data-shell-layout]（默认 'sidebar-first'），
+ *    防止跑错配置假绿。
  * 截图输出到 scripts/tmp-preview-shots/。
  */
 import { spawn } from 'node:child_process'
@@ -33,6 +42,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DOCS_DIR = path.join(ROOT, 'docs')
 const CLI_PATH = path.join(ROOT, 'packages', 'oaspress', 'dist', 'cli.js')
 const SHOTS = path.join(ROOT, 'scripts', 'tmp-preview-shots')
+const TEST_CONFIG = process.env.OASPRESS_TEST_CONFIG ?? ''
+const EXPECT_LAYOUT = process.env.OASPRESS_EXPECT_LAYOUT ?? 'sidebar-first'
+const SIDEBAR_FIRST = EXPECT_LAYOUT === 'sidebar-first'
 
 function findFreePort() {
   return new Promise((resolve, reject) => {
@@ -46,7 +58,9 @@ function findFreePort() {
 }
 
 function startPreview(port) {
-  const child = spawn(process.execPath, [CLI_PATH, 'preview', '--port', String(port)], {
+  const args = [CLI_PATH, 'preview', '--port', String(port)]
+  if (TEST_CONFIG !== '') args.push('--config', TEST_CONFIG)
+  const child = spawn(process.execPath, args, {
     cwd: DOCS_DIR,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -105,6 +119,17 @@ async function main() {
     /* ── 1. 导航分组下拉 ─────────────────────────────── */
     await page.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
     await page.waitForTimeout(900)
+    const actualLayout = await page.evaluate(() => document.body.dataset.shellLayout ?? '')
+    check(
+      `页面骨架与预期一致（body[data-shell-layout="${EXPECT_LAYOUT}"]）`,
+      actualLayout === EXPECT_LAYOUT,
+      `actual="${actualLayout}" expect="${EXPECT_LAYOUT}"`,
+    )
+    check(
+      `期望骨架名合法（topbar / sidebar-first）`,
+      EXPECT_LAYOUT === 'topbar' || EXPECT_LAYOUT === 'sidebar-first',
+      EXPECT_LAYOUT,
+    )
 
     // 鼠标打开
     await page.click('.docs-nav-dropdown button.docs-nav-trigger')
@@ -378,8 +403,8 @@ async function main() {
       JSON.stringify(navInit),
     )
     check(
-      '侧栏无总开关：aside 只有 1 个 <oas-sidenav> 宿主、全文档组件样式恰 1 份',
-      navInit.asideChildren === 1 && navInit.styleTags === 1,
+      `侧栏无总开关：aside 子元素符合骨架（${EXPECT_LAYOUT}，无总开关按钮）、全文档组件样式恰 1 份`,
+      navInit.asideChildren === (SIDEBAR_FIRST ? 2 : 1) && navInit.styleTags === 1,
       `asideChildren=${navInit.asideChildren} styleTags=${navInit.styleTags}`,
     )
 
@@ -550,13 +575,18 @@ async function main() {
         masterButtonExists: document.getElementById('docs-sidebar-collapse') !== null,
         asideOnlyNav: col !== null && col.childElementCount === 1 &&
           col.firstElementChild?.matches('oas-sidenav.docs-sidenav') === true,
+        asideBrandPlusNav: col !== null && col.childElementCount === 2 &&
+          col.children[0]?.matches('a.docs-brand') === true &&
+          col.children[1]?.matches('oas-sidenav.docs-sidenav') === true,
       }
     })
     // 恢复组 1 展开（后续用例走 /components/demo 链接需组 1 内链接可见）
     await ensureOpen('__g_1')
     check(
-      '无全收起总开关按钮，侧栏列内只有 <oas-sidenav> 宿主',
-      bothClosed.masterButtonExists === false && bothClosed.asideOnlyNav === true,
+      `无全收起总开关按钮，侧栏列内子元素符合骨架（${EXPECT_LAYOUT}）`,
+      bothClosed.masterButtonExists === false &&
+        (SIDEBAR_FIRST ? bothClosed.asideBrandPlusNav === true && bothClosed.asideOnlyNav === false
+          : bothClosed.asideOnlyNav === true),
       JSON.stringify(bothClosed),
     )
     check(
@@ -609,6 +639,22 @@ async function main() {
         enSidebar.hostLabel === 'Site navigation' && enSidebar.ariaLabel === 'Site navigation',
       JSON.stringify(enSidebar),
     )
+    if (SIDEBAR_FIRST) {
+      const enBrand = await page.evaluate(() => {
+        const brand = document.querySelector('.docs-brand')
+        return {
+          href: brand?.getAttribute('href') ?? '',
+          text: brand?.textContent?.trim() ?? '',
+        }
+      })
+      check(
+        'sidebar-first 语言切换后品牌链接同步（href 指向 /en 首页、文案保留）',
+        enBrand.href === '/en' && enBrand.text === 'OASPress',
+        JSON.stringify(enBrand),
+      )
+    } else {
+      check('topbar 骨架无品牌链接（顶栏标题承担站点名）', (await page.locator('.docs-brand').count()) === 0)
+    }
 
     // 6.7 /ar RTL：dir=rtl、无横向溢出、分组名阿语文案、当前页高亮唯一
     await page.goto(`${base}/ar`, { waitUntil: 'load', timeout: 20_000 })
@@ -764,10 +810,19 @@ async function main() {
       const nav = document.getElementById('docs-nav-desktop')
       const toc = document.querySelector('.docs-toc')
       const sideCol = document.querySelector('.docs-sidebar-col')
+      const brand = document.querySelector('.docs-brand')
       const firstLabel = nav?.querySelector('.oas-sidenav-group-label')
-      const rect = (el) => (el ? el.getBoundingClientRect() : { left: -1, right: -1, width: -1 })
+      const rect = (el) => (el ? el.getBoundingClientRect() : { left: -1, right: -1, top: -1, bottom: -1, width: -1, height: -1 })
       const barStyle = bar ? getComputedStyle(bar) : null
       const sideStyle = sideCol ? getComputedStyle(sideCol) : null
+      const brandStyle = brand ? getComputedStyle(brand) : null
+      const brandTextRect = (() => {
+        if (!brand) return null
+        const range = document.createRange()
+        range.selectNodeContents(brand)
+        const r = range.getBoundingClientRect()
+        return { left: r.left, right: r.right }
+      })()
       const triggerInfo = (select) => {
         const trigger = select?.shadowRoot?.querySelector('[part="trigger"]')
         if (!trigger) return null
@@ -785,14 +840,26 @@ async function main() {
         }
       }
       return {
+        layout: document.body.dataset.shellLayout ?? '',
         logoLeft: rect(title).left,
         sidebarLeft: rect(nav).left,
         labelLeft: rect(firstLabel).left,
+        brandTextLeft: brandTextRect ? brandTextRect.left : -1,
+        brandBottom: rect(brand).bottom,
+        brandBorderBottom: brandStyle?.borderBottomWidth ?? '',
+        topbarLeft: rect(bar).left,
+        topbarTop: rect(bar).top,
+        topbarBottom: rect(bar).bottom,
+        topbarPosition: barStyle?.position ?? '',
         trailingRight: rect(trailing).right,
         tocRight: rect(toc).right,
         topbarBorderBottom: barStyle?.borderBottomWidth ?? '',
         topbarBg: barStyle?.backgroundColor ?? '',
         bodyBg: getComputedStyle(document.body).backgroundColor,
+        sidebarRight: rect(sideCol).right,
+        sidebarTop: rect(sideCol).top,
+        sidebarHeight: rect(sideCol).height,
+        viewportHeight: window.innerHeight,
         sidebarBorderRight: sideStyle?.borderRightWidth ?? '',
         sidebarBorderLeft: sideStyle?.borderLeftWidth ?? '',
         groupIconCount: nav?.querySelectorAll('.oas-sidenav-group-icon').length ?? -1,
@@ -801,17 +868,9 @@ async function main() {
       }
     })
     check(
-      '桌面顶栏与正文网格对齐：Logo 左缘 = 侧栏左缘、trailing 右缘 = 目录右缘、组名左缘贴近 Logo 左缘',
-      Math.abs(desktopGeo.logoLeft - desktopGeo.sidebarLeft) <= 2 &&
-        Math.abs(desktopGeo.trailingRight - desktopGeo.tocRight) <= 2 &&
-        Math.abs(desktopGeo.labelLeft - desktopGeo.logoLeft) <= 12,
-      JSON.stringify({
-        logoLeft: desktopGeo.logoLeft,
-        sidebarLeft: desktopGeo.sidebarLeft,
-        labelLeft: desktopGeo.labelLeft,
-        trailingRight: desktopGeo.trailingRight,
-        tocRight: desktopGeo.tocRight,
-      }),
+      '骨架与预期一致（桌面 1440×900）',
+      desktopGeo.layout === EXPECT_LAYOUT,
+      `layout=${desktopGeo.layout} expect=${EXPECT_LAYOUT}`,
     )
     const borderlessOk = (info) =>
       info !== null &&
@@ -843,6 +902,135 @@ async function main() {
       desktopGeo.topbarBg === desktopGeo.bodyBg,
       `topbar=${desktopGeo.topbarBg} body=${desktopGeo.bodyBg}`,
     )
+
+    if (SIDEBAR_FIRST) {
+      check(
+        'sidebar-first 桌面：顶栏 sticky、通高侧栏 top=0 且高≈视口',
+        desktopGeo.topbarPosition === 'sticky' &&
+          Math.abs(desktopGeo.sidebarTop) <= 1 &&
+          Math.abs(desktopGeo.sidebarHeight - desktopGeo.viewportHeight) <= 1 &&
+          Math.abs(desktopGeo.topbarTop) <= 1,
+        JSON.stringify({
+          topbarPosition: desktopGeo.topbarPosition,
+          sidebarTop: desktopGeo.sidebarTop,
+          sidebarHeight: desktopGeo.sidebarHeight,
+          viewportHeight: desktopGeo.viewportHeight,
+          topbarTop: desktopGeo.topbarTop,
+        }),
+      )
+      check(
+        'sidebar-first 桌面：品牌区底线与顶栏底线贯通（bottom 差 ≤1、均 1px）、侧栏右边线 1px',
+        Math.abs(desktopGeo.brandBottom - desktopGeo.topbarBottom) <= 1 &&
+          desktopGeo.brandBorderBottom === '1px' &&
+          desktopGeo.topbarBorderBottom === '1px' &&
+          desktopGeo.sidebarBorderRight === '1px',
+        JSON.stringify({
+          brandBottom: desktopGeo.brandBottom,
+          topbarBottom: desktopGeo.topbarBottom,
+          brandBorderBottom: desktopGeo.brandBorderBottom,
+          topbarBorderBottom: desktopGeo.topbarBorderBottom,
+          sidebarBorderRight: desktopGeo.sidebarBorderRight,
+        }),
+      )
+      check(
+        'sidebar-first 桌面：左对齐（品牌文字左缘 = 组名左缘 ≤2px）且侧栏右缘 = 顶栏左缘 ≤1px',
+        Math.abs(desktopGeo.brandTextLeft - desktopGeo.labelLeft) <= 2 &&
+          Math.abs(desktopGeo.sidebarRight - desktopGeo.topbarLeft) <= 1,
+        JSON.stringify({
+          brandTextLeft: desktopGeo.brandTextLeft,
+          labelLeft: desktopGeo.labelLeft,
+          sidebarRight: desktopGeo.sidebarRight,
+          topbarLeft: desktopGeo.topbarLeft,
+        }),
+      )
+      check(
+        'sidebar-first 桌面：右对齐（顶栏 trailing 右缘 = 目录右缘 ≤2px）',
+        Math.abs(desktopGeo.trailingRight - desktopGeo.tocRight) <= 2,
+        JSON.stringify({ trailingRight: desktopGeo.trailingRight, tocRight: desktopGeo.tocRight }),
+      )
+
+      // 超宽屏（1920×1080）：顶栏行与下方内层壳同为 max-width:1200 居中，右缘仍齐平
+      await geoPage.setViewportSize({ width: 1920, height: 1080 })
+      await geoPage.waitForTimeout(300)
+      const wideGeo = await geoPage.evaluate(() => {
+        const bar = document.querySelector('oas-app-bar')
+        const trailing = bar?.shadowRoot?.querySelector('[part="trailing"]')
+        return {
+          trailingRight: trailing ? trailing.getBoundingClientRect().right : -1,
+          tocRight: document.querySelector('.docs-toc')?.getBoundingClientRect().right ?? -1,
+        }
+      })
+      check(
+        'sidebar-first 超宽屏 1920：顶栏 trailing 右缘 = 目录右缘 ≤2px',
+        Math.abs(wideGeo.trailingRight - wideGeo.tocRight) <= 2,
+        JSON.stringify(wideGeo),
+      )
+      await geoPage.setViewportSize({ width: 1440, height: 900 })
+      await geoPage.waitForTimeout(200)
+
+      // 滚动 400px：侧栏与右列顶栏都保持吸顶
+      await geoPage.evaluate(() => window.scrollTo({ top: 400, behavior: 'instant' }))
+      await geoPage.waitForTimeout(400)
+      const scrolledGeo = await geoPage.evaluate(() => {
+        const side = document.querySelector('.docs-sidebar-col')?.getBoundingClientRect()
+        const bar = document.querySelector('.docs-topbar')?.getBoundingClientRect()
+        return {
+          scrollY: window.scrollY,
+          sidebarTop: side ? side.top : -1,
+          sidebarHeight: side ? side.height : -1,
+          topbarTop: bar ? bar.top : -1,
+          innerHeight: window.innerHeight,
+        }
+      })
+      check(
+        'sidebar-first 桌面滚动 400 后：侧栏仍 top≈0 且通高、顶栏仍贴顶',
+        scrolledGeo.scrollY >= 400 &&
+          Math.abs(scrolledGeo.sidebarTop) <= 1 &&
+          Math.abs(scrolledGeo.sidebarHeight - scrolledGeo.innerHeight) <= 1 &&
+          Math.abs(scrolledGeo.topbarTop) <= 1,
+        JSON.stringify(scrolledGeo),
+      )
+      await geoPage.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+      await geoPage.waitForTimeout(200)
+
+      // 品牌链接点击 → SPA 回首页（marker 保留，非整页刷新）
+      await geoPage.evaluate(() => { window.__brandMarker = 1 })
+      await geoPage.click('.docs-brand')
+      await geoPage.waitForFunction(() => location.pathname === '/', { timeout: 10_000 })
+      await geoPage.waitForTimeout(300)
+      const brandNav = await geoPage.evaluate(() => ({
+        path: location.pathname,
+        markerKept: window.__brandMarker === 1,
+      }))
+      check(
+        'sidebar-first 品牌链接点击走 SPA 回首页（marker 保留）',
+        brandNav.path === '/' && brandNav.markerKept,
+        JSON.stringify(brandNav),
+      )
+      await geoPage.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+      await geoPage.waitForTimeout(700)
+    } else {
+      check(
+        'topbar 桌面顶栏与正文网格对齐：Logo 左缘 = 侧栏左缘、trailing 右缘 = 目录右缘、组名左缘贴近 Logo 左缘',
+        Math.abs(desktopGeo.logoLeft - desktopGeo.sidebarLeft) <= 2 &&
+          Math.abs(desktopGeo.trailingRight - desktopGeo.tocRight) <= 2 &&
+          Math.abs(desktopGeo.labelLeft - desktopGeo.logoLeft) <= 12,
+        JSON.stringify({
+          logoLeft: desktopGeo.logoLeft,
+          sidebarLeft: desktopGeo.sidebarLeft,
+          labelLeft: desktopGeo.labelLeft,
+          trailingRight: desktopGeo.trailingRight,
+          tocRight: desktopGeo.tocRight,
+        }),
+      )
+      check(
+        'topbar 桌面：顶栏 fixed 定位、侧栏列不与顶栏重叠',
+        desktopGeo.topbarPosition === 'fixed' &&
+          Math.abs(desktopGeo.topbarTop) <= 1 &&
+          desktopGeo.sidebarTop >= 70,
+        JSON.stringify({ topbarPosition: desktopGeo.topbarPosition, topbarTop: desktopGeo.topbarTop, sidebarTop: desktopGeo.sidebarTop }),
+      )
+    }
 
     // 暗色顶栏色阶：localStorage 设 dark 后 reload（避免切换伪影）
     await geoPage.evaluate(() => localStorage.setItem('oaspress:theme', 'dark'))
@@ -885,6 +1073,39 @@ async function main() {
     )
     await geoPage.close()
 
+    /* 平板 1024×800（sidebar-first）：全局 .docs-shell 两列规则不得把右列正文压窄 */
+    if (SIDEBAR_FIRST) {
+      const tabletPage = await browser.newPage({ viewport: { width: 1024, height: 800 } })
+      tabletPage.on('console', (message) => {
+        if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`tablet ${message.type()}: ${message.text()}`)
+      })
+      tabletPage.on('pageerror', (error) => consoleMessages.push(`tablet pageerror: ${error.message}`))
+      await tabletPage.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+      await tabletPage.waitForTimeout(800)
+      const tabletGeo = await tabletPage.evaluate(() => {
+        const mainCol = document.querySelector('.docs-main-col')
+        const aside = document.querySelector('.docs-sidebar-col')
+        const toc = document.querySelector('.docs-toc')
+        return {
+          layout: document.body.dataset.shellLayout ?? '',
+          mainWidth: mainCol ? mainCol.getBoundingClientRect().width : -1,
+          asideWidth: aside ? aside.getBoundingClientRect().width : -1,
+          tocDisplay: toc ? getComputedStyle(toc).display : '',
+          docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        }
+      })
+      check(
+        'sidebar-first 平板 1024×800：正文列宽 > 400px（未被压成侧栏宽）、通高侧栏仍在、目录隐藏、无横向溢出',
+        tabletGeo.layout === 'sidebar-first' &&
+          tabletGeo.mainWidth > 400 &&
+          tabletGeo.asideWidth > 0 &&
+          tabletGeo.tocDisplay === 'none' &&
+          tabletGeo.docOverflow <= 0,
+        JSON.stringify(tabletGeo),
+      )
+      await tabletPage.close()
+    }
+
     /* 移动端 390×844：顶栏底边框、汉堡钮可见、无横向溢出 */
     const geoMobile = await browser.newPage({ viewport: { width: 390, height: 844 } })
     geoMobile.on('console', (message) => {
@@ -898,20 +1119,29 @@ async function main() {
       const menuBtn = bar?.shadowRoot?.querySelector('[part="menu-button"]')
       const title = bar?.shadowRoot?.querySelector('[part="title"]')
       const trailing = bar?.shadowRoot?.querySelector('[part="trailing"]')
+      const sideCol = document.querySelector('.docs-sidebar-col')
       const rect = (el) => (el ? el.getBoundingClientRect() : { left: -1, right: -1, width: -1 })
       return {
+        layout: document.body.dataset.shellLayout ?? '',
         topbarBorderBottom: bar ? getComputedStyle(bar).borderBottomWidth : '',
         menuDisplay: menuBtn ? getComputedStyle(menuBtn).display : '',
         menuRect: rect(menuBtn),
+        titleDisplay: title ? getComputedStyle(title).display : '',
+        titleWidth: rect(title).width,
         titleLeft: rect(title).left,
         trailingRight: rect(trailing).right,
+        sidebarDisplay: sideCol ? getComputedStyle(sideCol).display : '',
         topbarOverflow: bar ? bar.scrollWidth - bar.clientWidth : -1,
         docOverflow: document.documentElement.scrollWidth - window.innerWidth,
       }
     })
     check(
-      '移动端：顶栏底边框 1px、汉堡钮可见、无横向溢出',
-      mobileGeo.topbarBorderBottom === '1px' &&
+      '移动端：桌面侧栏隐藏、顶栏底边框 1px、站点标题显示、汉堡钮可见、无横向溢出',
+      mobileGeo.layout === EXPECT_LAYOUT &&
+        mobileGeo.sidebarDisplay === 'none' &&
+        mobileGeo.topbarBorderBottom === '1px' &&
+        mobileGeo.titleDisplay !== 'none' &&
+        mobileGeo.titleWidth > 0 &&
         mobileGeo.menuDisplay !== 'none' &&
         mobileGeo.menuRect.width > 0 &&
         mobileGeo.topbarOverflow <= 0 &&
@@ -919,6 +1149,60 @@ async function main() {
       JSON.stringify(mobileGeo),
     )
     await geoMobile.close()
+
+    /* 顶栏底线滚动稳定性回归（两种骨架 × light / dark）：fresh context 各设主题，
+       scrollY 0 与 400 两处采样 computed boxShadow / borderBottomWidth /
+       borderBottomColor / height——锁定「滚动后阴影把 1px 底边晕粗、暗色看不见」缺陷。 */
+    for (const theme of ['light', 'dark']) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+      try {
+        const p = await ctx.newPage()
+        p.on('console', (message) => {
+          if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`scroll-${theme} ${message.type()}: ${message.text()}`)
+        })
+        p.on('pageerror', (error) => consoleMessages.push(`scroll-${theme} pageerror: ${error.message}`))
+        await p.addInitScript((value) => {
+          try { localStorage.setItem('oaspress:theme', value) } catch { /* 存储不可用 */ }
+        }, theme)
+        await p.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+        await p.waitForTimeout(900)
+        const sampleTopbar = () => p.evaluate(() => {
+          const bar = document.querySelector('.docs-topbar')
+          if (!bar) return null
+          const style = getComputedStyle(bar)
+          return {
+            layout: document.body.dataset.shellLayout ?? '',
+            dark: document.documentElement.classList.contains('dark'),
+            scrolledAttr: bar.hasAttribute('data-scrolled'),
+            boxShadow: style.boxShadow,
+            borderBottomWidth: style.borderBottomWidth,
+            borderBottomColor: style.borderBottomColor,
+            height: style.height,
+          }
+        })
+        const atTop = await sampleTopbar()
+        await p.evaluate(() => window.scrollTo({ top: 400, behavior: 'instant' }))
+        await p.waitForTimeout(400)
+        const afterScroll = await sampleTopbar()
+        const scrollY = await p.evaluate(() => window.scrollY)
+        const darkOk = theme === 'light'
+          ? atTop !== null && atTop.dark === false && afterScroll !== null && afterScroll.dark === false
+          : atTop !== null && atTop.dark === true && afterScroll !== null && afterScroll.dark === true
+        check(
+          `顶栏底线滚动稳定（${EXPECT_LAYOUT} · ${theme}）：boxShadow 恒 none、1px 边框颜色与高度滚动前后一致`,
+          atTop !== null && afterScroll !== null && darkOk &&
+            atTop.layout === EXPECT_LAYOUT && afterScroll.layout === EXPECT_LAYOUT &&
+            atTop.scrolledAttr === false && afterScroll.scrolledAttr === true && scrollY >= 400 &&
+            atTop.boxShadow === 'none' && afterScroll.boxShadow === 'none' &&
+            atTop.borderBottomWidth === '1px' && afterScroll.borderBottomWidth === '1px' &&
+            atTop.borderBottomColor === afterScroll.borderBottomColor &&
+            atTop.height === afterScroll.height,
+          JSON.stringify({ atTop, afterScroll, scrollY }),
+        )
+      } finally {
+        await ctx.close()
+      }
+    }
 
     const realErrors = consoleMessages.filter((entry) => !entry.includes('Failed to load resource'))
     check('console 零告警', realErrors.length === 0, realErrors.slice(0, 3).join(' | '))
