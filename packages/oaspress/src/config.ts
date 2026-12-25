@@ -48,6 +48,8 @@ export async function loadConfig(
     sidebar: user.sidebar,
     // 只接受合法字面量；非法值构建期静默回退默认骨架 'topbar'
     shellLayout: user.shellLayout === 'sidebar-first' ? 'sidebar-first' : 'topbar',
+    // 仅接受 true 显式开启（缺省 / 其他 truthy 一律视为 false）
+    sidebarTreeLines: user.sidebarTreeLines === true,
     footer: user.footer,
     locales: user.locales,
     contentDir: user.contentDir ?? '.',

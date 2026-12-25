@@ -44,6 +44,8 @@ export default {
   ],
   // 页面骨架：示例站用通高侧栏（左栏通高：上品牌链接、下导航树）；改为 'topbar' 即切回通栏顶栏 + 左导航 + 中正文 + 右目录
   shellLayout: 'sidebar-first',
+  // 侧栏分组竖向连接线：默认关闭（纯缩进无竖线）；设为 true 即开启（两种骨架通用）
+  // sidebarTreeLines: true,
   footer: {
     text: 'oaspress 示例站 · 客户端零框架',
     links: [{ text: '组件演示', link: '/components/demo' }],

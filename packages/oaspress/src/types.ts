@@ -162,6 +162,13 @@ export interface DocsConfig {
    * 抽屉导航。
    */
   shellLayout?: 'topbar' | 'sidebar-first'
+  /**
+   * 侧栏分组竖向连接线（对应 `oas-sidenav` 的 `tree-lines` 布尔属性），默认 `false`：
+   * 分组子项纯缩进、无竖线；设 `true` 时桌面与移动抽屉里的 `<oas-sidenav>` 均开启
+   * `tree-lines` 竖向连接线（纯样式属性选择器驱动，无 JS 时同样生效）。两种
+   * `shellLayout` 骨架均适用；站点级配置，不按语言分别覆写。
+   */
+  sidebarTreeLines?: boolean
   /** 页脚：字符串或 { text, links }。渲染为每页底部的静态页脚。 */
   footer?: string | FooterConfig
   /**

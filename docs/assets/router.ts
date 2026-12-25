@@ -398,6 +398,7 @@ function syncSideNavs(doc: Document): void {
     if (label !== null) currentNav.setAttribute('label', label)
     currentNav.setAttribute('value', incoming.getAttribute('value') ?? '')
     currentNav.setAttribute('expanded', JSON.stringify(merged))
+    // tree-lines 为站点配置透传属性（sidebarTreeLines），不在同步清单内：换页保留不动
   }
 }
 

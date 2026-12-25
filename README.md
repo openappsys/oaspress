@@ -124,6 +124,8 @@ export default {
     text: '页脚文案',
     links: [{ text: '组件演示', link: '/components/demo' }],
   },
+  // 侧栏分组竖向连接线（默认 false = 纯缩进；true 开启，两种骨架通用）
+  sidebarTreeLines: true,
   // 顶栏版本徽标（外链自动 target=_blank rel=noopener）
   version: { text: 'v0.1.0', href: 'https://example.com/releases' },
   // 社交分享图（public/ 下；有 siteUrl 时转绝对 URL，twitter card 升级大图）
@@ -142,6 +144,7 @@ export default {
 | `nav` | `NavItem[]` | 顶部导航。单项给 `link`（渲染为链接，外链 http(s) 自动新窗口）；或给 `items`（非空数组）渲染为**分组下拉**（见「顶栏导航与分组下拉」），`link` 与 `items` 二选一。 |
 | `sidebar` | `SidebarGroup[]`（必填） | 左侧边栏分组（决定页面顺序、上下页与 llms 分组）。分组与子项均可选 `icon`（内置图标名），见「左侧边栏」。 |
 | `shellLayout` | `'topbar' \| 'sidebar-first'` | 页面骨架结构，默认 `'topbar'`（通栏顶栏：上层顶栏，下层左导航 / 中正文 / 右目录）；`'sidebar-first'` 为通高侧栏（左栏通高：上品牌链接、下导航树；右栏：上吸顶顶栏、下正文与右目录）。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'topbar'`；移动端两种骨架都隐藏桌面侧栏、统一走顶栏汉堡钮 + 抽屉导航。详见「页面骨架（shellLayout）」。 |
+| `sidebarTreeLines` | `boolean` | 侧栏分组竖向连接线，默认 `false`（分组子项纯缩进、无竖线）；设 `true` 时桌面与移动抽屉里的 `<oas-sidenav>` 均输出 `tree-lines` 属性开启竖向连接线（纯样式驱动、无 JS 时同样生效）。两种 `shellLayout` 骨架均适用；站点级配置、不按语言分别覆写。示例站默认关闭。 |
 | `footer` | `string \| FooterConfig` | 页脚文案与链接（渲染为每页底部静态页脚）。 |
 | `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `dir` / `title` / `description` / `nav` / `sidebar` / `footer` / `ui`（界面文案覆写），缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
 | `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
@@ -191,6 +194,12 @@ export default {
 - `sidebar[].icon` / `sidebar[].items[].icon`（可选）：`@oas-ui/icons` 内置
   图标名，作为分组 / 子项的前导图标（构建期与运行期均查注册表渲染内联 SVG；
   未知名字静默省略；不配置时渲染纯文字标题）。
+- **分组竖向连接线**（`sidebarTreeLines`，默认 `false`）：设 `true` 时构建期在
+  桌面与移动抽屉两棵 `<oas-sidenav>` 宿主上输出 `tree-lines` 布尔属性，分组子项
+  沿逻辑起点绘制 1px 连接细线（RTL 自动镜像），样式由组件属性选择器驱动、无 JS
+  时同样生效；SPA 换页只同步 `items` / `label` / `value` / `expanded`，该属性保留。
+  开启后连接线颜色 / 间隙可用组件公开变量 `--oas-sidenav-guide-color` /
+  `--oas-sidenav-guide-pad` 定制。
 
 ```ts
 sidebar: [
@@ -232,7 +241,9 @@ sidebar: [
 
 - `'topbar'`：上层通栏顶栏（fixed 定位），下层 `.docs-shell` 三列（左导航 / 中正文 / 右目录）。
 - `'sidebar-first'`：左栏通高吸顶（上品牌链接、下导航树），右栏上层吸顶顶栏、
-  下层正文与右目录。品牌区与顶栏的 1px 底线在同一水平线贯通。
+  下层正文与右目录。品牌区与顶栏的 1px 底线在同一水平线（y≈56）贯通；侧栏竖
+  分隔线画在导航宿主 `.docs-sidenav` 的右边（不是通高列容器），自横线下方起笔，
+  与横线形成干净的 **T 形接头**（不交叉、品牌行上方不出头；RTL 自动镜像到左侧）。
 - 示例站 `docs/oaspress.config.ts` 当前设为 `'sidebar-first'`，改回 `'topbar'`
   即切回通栏顶栏骨架；框架默认值仍是 `'topbar'`。
 - 站点级配置：不按语言分别覆写；非法值构建期静默回退 `'topbar'`。

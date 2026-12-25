@@ -18,10 +18,12 @@
  *  7. 壳层 / 顶栏 / 侧栏骨架实测（1440×900 与 390×844）：按页面骨架
  *     `body[data-shell-layout]` 分支断言——'topbar' 模式验证顶栏内行与 .docs-shell
  *     共网格对齐；'sidebar-first' 模式验证通高侧栏与右列吸顶顶栏、品牌区与顶栏
- *     底线贯通、品牌文字与组名文字对齐、品牌链接 SPA 回首页、平板 1024 正文不塌窄；
- *     公共项：顶栏底边框与侧栏侧分隔线 1px（/ar RTL 镜像到左边）、浅 / 暗顶栏
- *     背景 = 页面底色、select variant=borderless 无可见边框、纯文字组无图标、
- *     移动端汉堡钮可见且无横向溢出；
+ *     底线贯通、侧栏竖分隔线画在 `.docs-sidenav` 右缘且起点在横线位置（T 形接头、
+ *     上方不出头）、品牌文字与组名文字对齐、品牌链接 SPA 回首页、平板 1024 正文不塌窄；
+ *     公共项：顶栏底边框 1px（'topbar' 侧栏列右边线 1px / 'sidebar-first' 竖线在
+ *     导航宿主右缘 1px；/ar RTL 镜像到左边）、默认配置无 tree-lines 属性且子列表
+ *     无连接线、浅 / 暗顶栏背景 = 页面底色、select variant=borderless 无可见边框、
+ *     纯文字组无图标、移动端汉堡钮可见且无横向溢出；
  *  8. 顶栏底线滚动稳定性回归（两种骨架 × light / dark）：fresh context 设主题后
  *     滚动前后采样 `.docs-topbar` 的 boxShadow / borderBottomWidth / borderBottomColor /
  *     height，断言 boxShadow 恒为 none、边框 1px 且颜色与高度完全相等。
@@ -816,6 +818,9 @@ async function main() {
       const barStyle = bar ? getComputedStyle(bar) : null
       const sideStyle = sideCol ? getComputedStyle(sideCol) : null
       const brandStyle = brand ? getComputedStyle(brand) : null
+      const sidenavHost = document.getElementById('docs-nav-desktop')
+      const sidenavStyle = sidenavHost ? getComputedStyle(sidenavHost) : null
+      const firstSublist = nav?.querySelector('.oas-sidenav-sublist')
       const brandTextRect = (() => {
         if (!brand) return null
         const range = document.createRange()
@@ -862,6 +867,13 @@ async function main() {
         viewportHeight: window.innerHeight,
         sidebarBorderRight: sideStyle?.borderRightWidth ?? '',
         sidebarBorderLeft: sideStyle?.borderLeftWidth ?? '',
+        brandBorderRight: brandStyle?.borderRightWidth ?? '',
+        sidenavBorderRight: sidenavStyle?.borderRightWidth ?? '',
+        sidenavBorderLeft: sidenavStyle?.borderLeftWidth ?? '',
+        sidenavTop: rect(nav).top,
+        sidenavHasTreeLines: nav?.hasAttribute('tree-lines') ?? false,
+        drawerHasTreeLines: document.querySelector('oas-sidenav[data-docs-nav="drawer"]')?.hasAttribute('tree-lines') ?? false,
+        sublistBorderInlineStart: firstSublist ? getComputedStyle(firstSublist).borderInlineStartWidth : '',
         groupIconCount: nav?.querySelectorAll('.oas-sidenav-group-icon').length ?? -1,
         lang: triggerInfo(document.getElementById('docs-lang-switch')),
         theme: triggerInfo(document.getElementById('docs-theme-select')),
@@ -890,12 +902,37 @@ async function main() {
       desktopGeo.groupIconCount === 0,
       `groupIconCount=${desktopGeo.groupIconCount}`,
     )
+    if (SIDEBAR_FIRST) {
+      check(
+        '骨架线（sidebar-first）：桌面顶栏底边框 1px、通高侧栏列自身无竖线（0px）、分隔线在 .docs-sidenav 右缘 1px（LTR）',
+        desktopGeo.topbarBorderBottom === '1px' &&
+          desktopGeo.sidebarBorderRight === '0px' &&
+          desktopGeo.sidebarBorderLeft === '0px' &&
+          desktopGeo.sidenavBorderRight === '1px' &&
+          desktopGeo.sidenavBorderLeft === '0px',
+        `topbarBottom=${desktopGeo.topbarBorderBottom} colRight=${desktopGeo.sidebarBorderRight} colLeft=${desktopGeo.sidebarBorderLeft} sidenavRight=${desktopGeo.sidenavBorderRight} sidenavLeft=${desktopGeo.sidenavBorderLeft}`,
+      )
+    } else {
+      check(
+        '骨架线（topbar）：桌面顶栏底边框 1px、侧栏列 LTR 右分隔线 1px、导航宿主无额外边线',
+        desktopGeo.topbarBorderBottom === '1px' &&
+          desktopGeo.sidebarBorderRight === '1px' &&
+          desktopGeo.sidebarBorderLeft === '0px' &&
+          desktopGeo.sidenavBorderRight === '0px' &&
+          desktopGeo.sidenavBorderLeft === '0px',
+        `topbarBottom=${desktopGeo.topbarBorderBottom} sidebarRight=${desktopGeo.sidebarBorderRight} sidebarLeft=${desktopGeo.sidebarBorderLeft} sidenavRight=${desktopGeo.sidenavBorderRight} sidenavLeft=${desktopGeo.sidenavBorderLeft}`,
+      )
+    }
     check(
-      '骨架线：桌面顶栏底边框 1px、侧栏 LTR 右分隔线 1px',
-      desktopGeo.topbarBorderBottom === '1px' &&
-        desktopGeo.sidebarBorderRight === '1px' &&
-        desktopGeo.sidebarBorderLeft === '0px',
-      `topbarBottom=${desktopGeo.topbarBorderBottom} sidebarRight=${desktopGeo.sidebarBorderRight} sidebarLeft=${desktopGeo.sidebarBorderLeft}`,
+      '默认配置无分组连接线：桌面与抽屉 <oas-sidenav> 均无 tree-lines 属性、展开子列表 border-inline-start 为 0px',
+      desktopGeo.sidenavHasTreeLines === false &&
+        desktopGeo.drawerHasTreeLines === false &&
+        desktopGeo.sublistBorderInlineStart === '0px',
+      JSON.stringify({
+        desktop: desktopGeo.sidenavHasTreeLines,
+        drawer: desktopGeo.drawerHasTreeLines,
+        sublistBorder: desktopGeo.sublistBorderInlineStart,
+      }),
     )
     check(
       '浅色顶栏背景 = 页面底色（token --oas-color-bg）',
@@ -919,17 +956,23 @@ async function main() {
         }),
       )
       check(
-        'sidebar-first 桌面：品牌区底线与顶栏底线贯通（bottom 差 ≤1、均 1px）、侧栏右边线 1px',
+        'sidebar-first 桌面：品牌区底线与顶栏底线贯通（bottom 差 ≤1、均 1px）；竖线起点在横线位置（.docs-sidenav top ≈ 品牌底线，差 ≤1.5px）→ T 形接头、品牌行上方无竖线穿过',
         Math.abs(desktopGeo.brandBottom - desktopGeo.topbarBottom) <= 1 &&
           desktopGeo.brandBorderBottom === '1px' &&
           desktopGeo.topbarBorderBottom === '1px' &&
-          desktopGeo.sidebarBorderRight === '1px',
+          Math.abs(desktopGeo.sidenavTop - desktopGeo.brandBottom) <= 1.5 &&
+          desktopGeo.brandBorderRight === '0px' &&
+          desktopGeo.sidebarBorderRight === '0px' &&
+          desktopGeo.sidenavBorderRight === '1px',
         JSON.stringify({
           brandBottom: desktopGeo.brandBottom,
           topbarBottom: desktopGeo.topbarBottom,
           brandBorderBottom: desktopGeo.brandBorderBottom,
           topbarBorderBottom: desktopGeo.topbarBorderBottom,
+          sidenavTop: desktopGeo.sidenavTop,
+          brandBorderRight: desktopGeo.brandBorderRight,
           sidebarBorderRight: desktopGeo.sidebarBorderRight,
+          sidenavBorderRight: desktopGeo.sidenavBorderRight,
         }),
       )
       check(
@@ -1054,23 +1097,45 @@ async function main() {
     await geoPage.reload({ waitUntil: 'load' })
     await geoPage.waitForTimeout(500)
 
-    /* /ar RTL：侧栏在右、分隔线镜像到左（靠正文一侧） */
+    /* /ar RTL：侧栏在右、分隔线镜像到左（靠正文一侧）；sidebar-first 下竖线在 .docs-sidenav 左缘 */
     await geoPage.goto(`${base}/ar`, { waitUntil: 'load', timeout: 20_000 })
     await geoPage.waitForTimeout(800)
     const arGeo = await geoPage.evaluate(() => {
       const sideCol = document.querySelector('.docs-sidebar-col')
       const style = sideCol ? getComputedStyle(sideCol) : null
+      const sidenavHost = document.getElementById('docs-nav-desktop')
+      const navStyle = sidenavHost ? getComputedStyle(sidenavHost) : null
+      const brand = document.querySelector('.docs-brand')
+      const brandRect = brand ? brand.getBoundingClientRect() : null
+      const navRect = sidenavHost ? sidenavHost.getBoundingClientRect() : null
       return {
         dir: document.documentElement.getAttribute('dir'),
         borderLeft: style?.borderLeftWidth ?? '',
         borderRight: style?.borderRightWidth ?? '',
+        sidenavBorderLeft: navStyle?.borderLeftWidth ?? '',
+        sidenavBorderRight: navStyle?.borderRightWidth ?? '',
+        brandBottom: brandRect ? brandRect.bottom : -1,
+        sidenavTop: navRect ? navRect.top : -1,
       }
     })
-    check(
-      '/ar RTL 侧栏分隔线镜像：左边框 1px、右边框 0px',
-      arGeo.dir === 'rtl' && arGeo.borderLeft === '1px' && arGeo.borderRight === '0px',
-      JSON.stringify(arGeo),
-    )
+    if (SIDEBAR_FIRST) {
+      check(
+        '/ar RTL（sidebar-first）分隔线镜像：通高侧栏列左边框 0px、.docs-sidenav 左边框 1px 且右边框 0px、竖线自横线下方起（差 ≤1.5px）',
+        arGeo.dir === 'rtl' &&
+          arGeo.borderLeft === '0px' &&
+          arGeo.borderRight === '0px' &&
+          arGeo.sidenavBorderLeft === '1px' &&
+          arGeo.sidenavBorderRight === '0px' &&
+          Math.abs(arGeo.sidenavTop - arGeo.brandBottom) <= 1.5,
+        JSON.stringify(arGeo),
+      )
+    } else {
+      check(
+        '/ar RTL（topbar）侧栏分隔线镜像：左边框 1px、右边框 0px',
+        arGeo.dir === 'rtl' && arGeo.borderLeft === '1px' && arGeo.borderRight === '0px',
+        JSON.stringify(arGeo),
+      )
+    }
     await geoPage.close()
 
     /* 平板 1024×800（sidebar-first）：全局 .docs-shell 两列规则不得把右列正文压窄 */

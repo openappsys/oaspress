@@ -923,19 +923,25 @@ oaspress-demo .demo-source oas-code + oas-code {
    - 左栏通高 sticky（宽 = --docs-sidebar-width：上品牌链接 56px 含 1px 底线、下导航树）；
    - 右栏上层吸顶顶栏（56px 含 1px 底线）、下层正文 + 右目录；
    - 品牌区底线与顶栏底线同在 y=55..56 像素带，贯通成一条连续横线；
+   - 侧栏竖分隔线画在导航宿主（.docs-sidenav）右边而非通高列容器上——竖线只从
+     y=56 横线下方起笔成 T 形接头（品牌行上方不出头、不交叉）；
    - 品牌文字左缘 = 侧栏内距 20px = 导航组按钮（宿主内距 12px + 按钮内距 8px）文字左缘。 */
 
 body[data-shell-layout='sidebar-first'] .docs-app-layout {
   flex: 1 0 auto;
 }
 
-/* 左栏通高吸顶：覆掉基规则的顶部偏移 / 视口减高 / 行尾内距（品牌与导航内距各自管理） */
+/* 左栏通高吸顶：覆掉基规则的顶部偏移 / 视口减高 / 行尾内距（品牌与导航内距各自管理）。
+   分隔线不画在全高容器上（那样竖线从 y=0 贯穿到视口底，会与品牌底线在 y=56 交叉成十字）：
+   容器本身明确无边框，竖线改由下方的 .docs-sidenav 画（见下条规则）→ 与品牌底线形成
+   干净的 T 形接头（横线贯通 y=56，竖线自横线下方起笔，上方品牌行不出头）。
+   逻辑属性 border-inline-end 在 RTL 下自动镜像到左侧，形态对称。 */
 body[data-shell-layout='sidebar-first'] .docs-sidebar-col {
   position: sticky;
   top: 0;
   height: 100vh;
   padding: 0;
-  border-inline-end: 1px solid var(--oas-color-border);
+  border-inline-end: none;
   background: var(--oas-color-bg);
   display: flex;
   flex-direction: column;
@@ -970,13 +976,17 @@ body[data-shell-layout='sidebar-first'] .docs-brand:focus-visible {
   outline-offset: -2px;
 }
 
-/* 导航宿主：内距 12px + 组按钮自身行首内距 8px = 文字左缘 20px（对齐品牌文字） */
+/* 导航宿主：内距 12px + 组按钮自身行首内距 8px = 文字左缘 20px（对齐品牌文字）。
+   分隔竖线画在导航宿主上：它在 flex 列里位于 56px 品牌链接之下且 flex: 1 撑满到视口底，
+   右边线只从 y=56 向下延伸到视口底（品牌行 y=0..56 无竖线），与品牌底线/顶栏底线在
+   y=56 形成干净 T 形接头（不十字交叉、上方不出头）；border-box 下边线落在侧栏右缘内 */
 body[data-shell-layout='sidebar-first'] .docs-sidebar-col .docs-sidenav {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   box-sizing: border-box;
   padding: 12px 12px 16px;
+  border-inline-end: 1px solid var(--oas-color-border);
 }
 
 /* 右栏：纵向弹性列（顶栏随文档流占位，下方壳层撑满剩余高度让页脚贴底） */

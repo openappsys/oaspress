@@ -191,13 +191,18 @@ export function buildSidenavItems(sidebar: SidebarGroup[]): SidenavItem[] {
  * - `ns` 决定宿主 id 与内部 id 前缀（`idPrefix` 与 SSR 子树 `data-id-prefix` 同源，
  *   组件升级后重建也保持一致）：桌面 'ds' → id="docs-nav-desktop"
  *   data-docs-nav="desktop"；抽屉 'dn' → id="docs-nav-drawer-nav"
- *   data-docs-nav="drawer"（router 靠 data-docs-nav 配对同步公开属性）。
+ *   data-docs-nav="drawer"（router 靠 data-docs-nav 配对同步公开属性）；
+ * - `treeLines = true` 时在宿主标签输出 `tree-lines` 布尔属性（站点配置
+ *   `sidebarTreeLines` 透传）：分组竖向连接线为纯样式属性选择器驱动，SSR 子树
+ *   结构与属性无关，无 JS 时同样生效；换页时 router 只同步 items/label/value/
+ *   expanded，该属性天然保留。
  */
 export function renderSidebarNav(
   sidebar: SidebarGroup[],
   activeRoute: string,
   navLabel: string,
   ns: string,
+  treeLines: boolean = false,
 ): string {
   const isDesktop = ns === 'ds'
   const navKind = isDesktop ? 'desktop' : 'drawer'
@@ -214,8 +219,9 @@ export function renderSidebarNav(
     label: navLabel,
     idPrefix: hostId,
   })
+  const treeLinesAttr = treeLines ? ' tree-lines' : ''
   return (
-    `<oas-sidenav id="${hostId}" data-docs-nav="${navKind}" class="docs-sidenav"` +
+    `<oas-sidenav id="${hostId}" data-docs-nav="${navKind}" class="docs-sidenav"${treeLinesAttr}` +
     ` label="${escapeHtml(navLabel)}" value="${escapeHtml(activeRoute)}"` +
     ` expanded='${jsonAttr(initialExpanded)}' items='${jsonAttr(items)}'>${inner}</oas-sidenav>`
   )
@@ -632,7 +638,8 @@ export function renderLayout(input: LayoutInput): string {
   // 类名 / id / aria-* 完全一致——router.ts 按这些类名与 data-docs-nav 同步时天然兼容。
   const shellLayout: 'topbar' | 'sidebar-first' =
     config.shellLayout === 'sidebar-first' ? 'sidebar-first' : 'topbar'
-  const desktopNavHtml = renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'ds')
+  const sidebarTreeLines = config.sidebarTreeLines === true
+  const desktopNavHtml = renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'ds', sidebarTreeLines)
   const topbarInner = [navHtml, versionBadgeHtml, searchTriggerHtml, langSwitchHtml, renderThemeSelect(t)].join('\n    ')
   const mainColHtml = `    <div class="docs-main-col">
       <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
@@ -697,7 +704,7 @@ ${seoHtml}
   ${skipLinkHtml}
 ${shellHtml}
   <oas-drawer id="docs-nav-drawer" class="docs-nav-drawer" placement="${locale.dir === 'rtl' ? 'right' : 'left'}" title="${escapeHtml(t.sidebarNavLabel)}" no-footer>
-    ${renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'dn')}
+    ${renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'dn', sidebarTreeLines)}
   </oas-drawer>
   ${searchCommandHtml}
   <oas-back-top tooltip="${escapeHtml(t.backTop)}"></oas-back-top>
