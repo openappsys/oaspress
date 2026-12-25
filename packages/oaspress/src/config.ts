@@ -3,7 +3,77 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { DocsConfig } from './types.js'
+import type { DocsConfig, DocsSpacing } from './types.js'
+
+/** spacing 各键 → 公开 CSS 变量名（校验白名单与 layout 输出共用同一张映射表）。 */
+export const SPACING_VAR_NAMES = {
+  pageMargin: '--docs-page-gutter',
+  maxWidth: '--docs-layout-max-width',
+  sidebarMainGap: '--docs-sidebar-main-gap',
+  mainTocGap: '--docs-main-toc-gap',
+  sidebarWidth: '--docs-sidebar-width',
+  tocWidth: '--docs-toc-width',
+} as const satisfies Record<keyof DocsSpacing, string>
+
+/** CSS 长度白名单：数字（可带小数）+ 允许单位（px / rem / em / % / vw），不含空白与任何
+ * 其他字符（拒绝分号、括号、url(、var(、表达式等注入载体）；`0` 也要求带单位（写 '0px'）。 */
+const CSS_LENGTH_PATTERN = /^(?:0|[0-9]*\.?[0-9]+)(?:px|rem|em|%|vw)$/
+
+/** 纯函数：配置值是否为白名单内的 CSS 长度字符串。 */
+export function isValidCssLength(value: unknown): value is string {
+  return typeof value === 'string' && CSS_LENGTH_PATTERN.test(value.trim())
+}
+
+/**
+ * spacing 配置归一：仅保留白名单键 + 合法长度值（trim 后写入），非法项丢弃；
+ * 未提供或全部非法时返回 undefined。warn = true 时对每个非法项输出一次简短中文告警
+ * （含非法键与原始值文本，便于定位）。纯函数，除告警外无副作用。
+ */
+export function normalizeSpacing(raw: unknown, warn: boolean = true): DocsSpacing | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    if (warn) {
+      console.warn(`[oaspress] spacing 配置需为对象，已忽略：${safeDescribe(raw)}`)
+    }
+    return undefined
+  }
+  const source = raw as Record<string, unknown>
+  const result: Record<string, string> = {}
+  const invalid: string[] = []
+  const keys = Object.keys(SPACING_VAR_NAMES) as Array<keyof DocsSpacing>
+  for (const key of keys) {
+    const value = source[key]
+    if (value === undefined) continue
+    if (isValidCssLength(value)) {
+      result[key] = value.trim()
+    } else {
+      invalid.push(`${key}=${safeDescribe(value)}`)
+    }
+  }
+  // 白名单之外的未知键同样告警忽略（避免拼写错误静默失效）
+  for (const key of Object.keys(source)) {
+    if (!(keys as string[]).includes(key) && source[key] !== undefined) {
+      invalid.push(`${key}=${safeDescribe(source[key])}`)
+    }
+  }
+  if (warn && invalid.length > 0) {
+    console.warn(
+      `[oaspress] spacing 配置含非法项（长度须为数字+单位，如 '24px' / '2rem' / '5%'），已忽略：${invalid.join('；')}`,
+    )
+  }
+  return Object.keys(result).length > 0 ? (result as DocsSpacing) : undefined
+}
+
+/** 告警文本里安全描述任意值：字符串原样加引号（转义换行防伪造日志行），其余走 JSON。 */
+function safeDescribe(value: unknown): string {
+  if (typeof value === 'string') return `'${value.replace(/[\r\n]+/g, ' ')}'`
+  try {
+    const text = JSON.stringify(value)
+    return text === undefined ? String(value) : text
+  } catch {
+    return String(value)
+  }
+}
 
 export interface LoadedConfig {
   config: DocsConfig
@@ -50,6 +120,8 @@ export async function loadConfig(
     shellLayout: user.shellLayout === 'sidebar-first' ? 'sidebar-first' : 'topbar',
     // 仅接受 true 显式开启（缺省 / 其他 truthy 一律视为 false）
     sidebarTreeLines: user.sidebarTreeLines === true,
+    // 页面边距与栏间距：白名单键 + CSS 长度校验，非法值忽略并告警；全非法 / 未提供为 undefined
+    spacing: normalizeSpacing(user.spacing),
     // 顶栏切换控件外观：只接受 'icon'，其余（含缺省 / 非法值）静默回退 'dropdown'
     langSwitch: user.langSwitch === 'icon' ? 'icon' : 'dropdown',
     themeSwitch: user.themeSwitch === 'icon' ? 'icon' : 'dropdown',

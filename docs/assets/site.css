@@ -85,11 +85,13 @@ body {
   z-index: 100;
 }
 
-/* 顶栏内行与 .docs-shell 共用 max-width 与左右内距：Logo 左缘对齐侧栏列左缘、右侧控件右缘对齐目录列右缘 */
+/* 顶栏内行与 .docs-shell 共用版心宽度与左右页边距：Logo 左缘对齐侧栏列左缘、右侧控件
+   右缘对齐目录列右缘。版心宽优先取统一变量 --docs-layout-max-width（spacing.maxWidth），
+   缺省回退 --docs-max-width（1280px）；页边距走 --docs-page-gutter（默认 24px） */
 .docs-topbar::part(row) {
-  max-width: var(--docs-max-width);
+  max-width: var(--docs-layout-max-width, var(--docs-max-width));
   margin-inline: auto;
-  padding-inline: 24px;
+  padding-inline: var(--docs-page-gutter, 24px);
 }
 
 /* 桌面不显示菜单钮区域：lead 空区仍是行内 flex 项，会吃掉 row gap 8px 使标题右移 */
@@ -347,7 +349,14 @@ oas-command.docs-search-command:not(:defined) {
 
 /* flex 列下的壳层：flex:1 0 auto 占满视口剩余高度，把页脚推到底（贴底）；
    内容超一屏时随文档流增长，页脚落在文档底部。width:100% 配合 max-width
-   保持居中盒宽 */
+   保持居中盒宽。
+   本条只放两种骨架共享的结构；列轨道 / 列间距 / 版心宽 / 内距按骨架分别声明
+   （'topbar' 见下方专属作用域，'sidebar-first' 右列内部壳层见骨架段）——不把
+   三栏轨道写在裸 .docs-shell 上，避免污染 sidebar-first 右列内部的 .docs-shell。
+   侧栏列定高（calc 见 .docs-sidebar-col，= 壳内容盒高）撑起单行到壳内容盒
+   高，正文列 align-self:stretch 随之拉满，列内 margin-top:auto 的页脚贴
+   视口底；长页行高随内容，页脚随流。注意不用 1fr 行：移动端侧栏宿主行与
+   正文列是隐式两行，1fr 会把宿主行也拉伸制造大空隙 */
 .docs-shell {
   display: grid;
   flex: 1 0 auto;
@@ -355,18 +364,45 @@ oas-command.docs-search-command:not(:defined) {
      （移动端 padding-inline 16 → 总宽 = 100% + 32px 横向溢出） */
   box-sizing: border-box;
   width: 100%;
-  grid-template-columns: var(--docs-sidebar-width) minmax(0, 1fr) var(--docs-toc-width);
-  gap: 28px;
-  max-width: var(--docs-max-width);
   margin: 0 auto;
-  /* 桌面贴底：底部内距 0，侧栏列与正文列直接贴视口底边（侧栏高度/正文列
-     stretch 见下）；顶部与两侧内距不变 */
-  padding: calc(var(--docs-topbar-height) + 20px) 24px 0;
-  /* 侧栏列定高（calc 见 .docs-sidebar-col，= 壳内容盒高）撑起单行到壳内容盒
-     高，正文列 align-self:stretch 随之拉满，列内 margin-top:auto 的页脚贴
-     视口底；长页行高随内容，页脚随流。注意不用 1fr 行：移动端侧栏宿主行与
-     正文列是隐式两行，1fr 会把宿主行也拉伸制造大空隙 */
   align-items: start;
+}
+
+/* 'topbar' 骨架三栏几何（5 列轨道法）：侧栏 | 正文左侧间距（空轨） | 正文 |
+   正文右侧间距（空轨） | 目录。左右间距各自走 --docs-sidebar-main-gap / --docs-main-toc-gap
+   （缺省各 28px），column-gap 归零（row-gap 保留 28px，单行时无实际影响）；默认
+   28px / 28px 下各列起止与旧「三列 + gap: 28px」逐像素等宽。选择器显式限定
+   body[data-shell-layout='topbar']，绝不命中 sidebar-first 右列内部的 .docs-shell。
+   版心宽优先统一变量 --docs-layout-max-width（spacing.maxWidth），缺省回退 --docs-max-width
+   （1280px）；页边距走 --docs-page-gutter（默认 24px）。桌面贴底：底部内距 0，
+   侧栏列与正文列直接贴视口底边；顶部与两侧内距不变 */
+body[data-shell-layout='topbar'] .docs-shell {
+  grid-template-columns:
+    var(--docs-sidebar-width)
+    var(--docs-sidebar-main-gap, 28px)
+    minmax(0, 1fr)
+    var(--docs-main-toc-gap, 28px)
+    var(--docs-toc-width);
+  gap: 28px;
+  column-gap: 0;
+  max-width: var(--docs-layout-max-width, var(--docs-max-width));
+  padding: calc(var(--docs-topbar-height) + 20px) var(--docs-page-gutter, 24px) 0;
+}
+
+/* 'topbar' 子项显式轨道定位：只在桌面（≥769px）生效，平板 / 移动端列数变化时
+   不残留（避免在单列 / 少列网格里被 grid-column 挤出隐式列） */
+@media (min-width: 769px) {
+  body[data-shell-layout='topbar'] .docs-sidebar-col {
+    grid-column: 1;
+  }
+
+  body[data-shell-layout='topbar'] .docs-main-col {
+    grid-column: 3;
+  }
+
+  body[data-shell-layout='topbar'] .docs-toc {
+    grid-column: 5;
+  }
 }
 
 /* 中间列：正文 + 上下页 + 页脚同列，左右缘与正文列对齐（不再整宽铺开）。
@@ -910,8 +946,12 @@ oaspress-demo .demo-source oas-code + oas-code {
 /* ── 响应式 ───────────────────────────────────────────── */
 
 @media (max-width: 1024px) {
-  .docs-shell {
-    grid-template-columns: var(--docs-sidebar-width) minmax(0, 1fr);
+  /* 'topbar' 平板（TOC 隐藏）：沿用 5 列轨道法——侧栏 | 正文左侧间距 | 正文 |
+     第 4、5 列显式 0px（不占宽、不生成隐式列）；默认 28px 时与旧「两列 + gap: 28px」
+     逐像素等宽。第 4、5 列收为 0px 后，即使 .docs-toc 仍带桌面 grid-column: 5 也
+     绝不会产生额外宽度 */
+  body[data-shell-layout='topbar'] .docs-shell {
+    grid-template-columns: var(--docs-sidebar-width) var(--docs-sidebar-main-gap, 28px) minmax(0, 1fr) 0px 0px;
   }
 
   .docs-toc {
@@ -920,17 +960,28 @@ oaspress-demo .demo-source oas-code + oas-code {
 }
 
 @media (max-width: 768px) {
-  .docs-shell {
+  /* 'topbar' 移动单列：页边距默认 16px（与旧 padding-inline: 16px 一致；自定义
+     --docs-page-gutter 时同样生效）。子项桌面 grid-column 已在移动查询内显式复位，
+     单列下无隐式列、无横向溢出 */
+  body[data-shell-layout='topbar'] .docs-shell {
     grid-template-columns: minmax(0, 1fr);
-    padding-inline: 16px;
+    padding-inline: var(--docs-page-gutter, 16px);
     /* 移动端不贴视口底：内容列底保留内距，页脚文字不贴边 */
     padding-bottom: 16px;
   }
 
-  /* 移动端顶栏：汉堡钮左侧 8px（图标中心 ~24px），trailing 右缘落在视口宽 - 16，
-     与 .docs-shell 内容右缘对齐 */
+  body[data-shell-layout='topbar'] .docs-sidebar-col,
+  body[data-shell-layout='topbar'] .docs-main-col,
+  body[data-shell-layout='topbar'] .docs-toc {
+    grid-column: auto;
+  }
+
+  /* 移动端顶栏：汉堡钮左侧 = 页边距一半（默认 8px，图标中心 ~24px），trailing 右缘
+     落在视口宽 - 页边距（默认 16），与 .docs-shell 内容右缘对齐；自定义页边距时
+     左右按比例同步放大，默认 8px / 16px 与历史版本逐像素一致 */
   .docs-topbar::part(row) {
-    padding-inline: 8px 16px;
+    padding-inline-start: calc(var(--docs-page-gutter, 16px) / 2);
+    padding-inline-end: var(--docs-page-gutter, 16px);
   }
 
   /* 页脚底部呼吸充足（≥16px），随内容列落在文档底部 */
@@ -970,8 +1021,10 @@ oaspress-demo .demo-source oas-code + oas-code {
    - 侧栏竖分隔线画在导航宿主（.docs-sidenav）右边而非通高列容器上——竖线只从
      y=56 横线下方起笔成 T 形接头（品牌行上方不出头、不交叉）；
    - 品牌文字左缘 = 侧栏内距 20px = 导航组按钮（宿主内距 12px + 按钮内距 8px）文字左缘；
-   - 桌面（≥769px）左栏 + 右栏作为一个整体版心（max-width 见 --docs-sidebar-layout-max-width）
-     居中：正文左右内距恒为 24px、正文-目录列间距 28px、目录右缘与顶栏 trailing 右缘齐平。 */
+   - 桌面（≥769px）左栏 + 右栏作为一个整体版心（版心宽见 --docs-layout-max-width /
+     --docs-sidebar-layout-max-width）居中：正文左间距走 --docs-sidebar-main-gap（默认 24px）、
+     正文-目录列间距走 --docs-main-toc-gap（默认 28px）、页边距走 --docs-page-gutter（默认
+     24px），目录右缘与顶栏 trailing 右缘齐平。 */
 
 body[data-shell-layout='sidebar-first'] .docs-app-layout {
   flex: 1 0 auto;
@@ -1053,25 +1106,30 @@ body[data-shell-layout='sidebar-first'] .docs-topbar {
 }
 
 @media (min-width: 769px) {
-  /* 左栏 + 右栏作为一个整体版心：≤1440 视口时贴左满宽（与既往一致），
-     超宽屏时整体居中（左右外侧留白对称）。右列宽度因此不再随屏幕变宽而拉大：
-     正文左到侧栏竖线的距离恒为下方内距 24px，不再出现宽屏左侧空沟。 */
+  /* 左栏 + 右栏作为一个整体版心：≤版心宽视口时贴左满宽（与既往一致），
+     超宽屏时整体居中（左右外侧留白对称）。版心宽优先统一变量
+     --docs-layout-max-width（spacing.maxWidth），缺省回退 --docs-sidebar-layout-max-width
+     （1440px）。右列宽度因此不再随屏幕变宽而拉大：正文左到侧栏竖线的距离恒为
+     下方内距（默认 24px），不再出现宽屏左侧空沟。 */
   body[data-shell-layout='sidebar-first'] .docs-app-layout {
     display: grid;
     grid-template-columns: var(--docs-sidebar-width) minmax(0, 1fr);
     column-gap: 0;
     align-items: start;
     min-height: 100vh;
-    max-width: var(--docs-sidebar-layout-max-width, 1440px);
+    max-width: var(--docs-layout-max-width, var(--docs-sidebar-layout-max-width, 1440px));
     margin-inline: auto;
   }
 
-  /* 右栏顶栏内行：铺满右列（不再自带 max-width 居中），仅留左右内距：
-     左缘与侧栏竖线同在一条竖线上，右侧 trailing 右缘落在右列右缘内 24px 处 */
+  /* 右栏顶栏内行：铺满右列（不再自带 max-width 居中），左右内距与正文左缘 / 目录右缘
+     同步：左 = 正文左间距（--docs-sidebar-main-gap，默认 24px，行内首项 title-wrap 左缘
+     = 正文左缘），右 = 页边距（--docs-page-gutter，默认 24px，trailing 右缘 = 目录右缘）；
+     自定义间距时顶栏与正文 / 目录一起移动，对齐永不破坏 */
   body[data-shell-layout='sidebar-first'] .docs-topbar::part(row) {
     max-width: none;
     margin-inline: 0;
-    padding-inline: 24px;
+    padding-inline-start: var(--docs-sidebar-main-gap, 24px);
+    padding-inline-end: var(--docs-page-gutter, 24px);
   }
 
   /* 只隐藏文字标题；title-wrap 保留 flex:1 弹簧把 trailing 推到最右 */
@@ -1080,29 +1138,45 @@ body[data-shell-layout='sidebar-first'] .docs-topbar {
   }
 
   /* 右列内部壳层：正文 + 目录两列铺满右列（顶栏 sticky 已在文档流占上方 56px，
-     上内距只要 20px）。正文左 = 右列左 + 24 = 侧栏竖线 + 24；目录右 = 右列右 - 24
-     = 顶栏 trailing 右缘；正文与目录间距沿用基规则 gap: 28px */
+     上内距只要 20px）。正文左 = 右列左 + 左间距（默认 24）= 侧栏竖线 + 24；目录右
+     = 右列右 - 页边距（默认 24）= 顶栏 trailing 右缘；正文与目录列间距走
+     --docs-main-toc-gap（默认 28px）。子项显式定位限定在 .docs-right-col 内 */
   body[data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
     grid-template-columns: minmax(0, 1fr) var(--docs-toc-width);
+    column-gap: var(--docs-main-toc-gap, 28px);
     max-width: none;
     margin-inline: 0;
-    padding: 20px 24px 0;
+    padding-block: 20px 0;
+    padding-inline-start: var(--docs-sidebar-main-gap, 24px);
+    padding-inline-end: var(--docs-page-gutter, 24px);
+  }
+
+  body[data-shell-layout='sidebar-first'] .docs-right-col .docs-main-col {
+    grid-column: 1;
   }
 
   body[data-shell-layout='sidebar-first'] .docs-right-col .docs-toc {
+    grid-column: 2;
     top: calc(var(--docs-topbar-height) + 16px);
   }
 }
 
-/* 平板（≤1024px）：全局 .docs-shell 两列规则会把右侧内部壳层的正文列压成侧栏宽，
-   这里改回单列正文（目录列此时已被全局规则隐藏）；左侧通高栏照常显示 */
+/* 平板（≤1024px）：目录列此时已被全局规则隐藏，右列内部壳层收为单列正文
+   （网格子项定位复位为 auto，单列无隐式列）；左侧通高栏照常显示 */
 @media (max-width: 1024px) {
   body[data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  body[data-shell-layout='sidebar-first'] .docs-right-col .docs-main-col,
+  body[data-shell-layout='sidebar-first'] .docs-right-col .docs-toc {
+    grid-column: auto;
+  }
 }
 
-/* 移动（≤768px）：通高侧栏隐藏、改走顶栏汉堡 + 抽屉；顶栏吸顶且随文档流占位 */
+/* 移动（≤768px）：通高侧栏隐藏、改走顶栏汉堡 + 抽屉；顶栏吸顶且随文档流占位。
+   页边距走 --docs-page-gutter（默认 16px，与历史 padding: 16px 16px 16px 逐像素一致；
+   自定义 pageMargin 时同样生效），子项定位复位为 auto 避免隐式列 */
 @media (max-width: 768px) {
   body[data-shell-layout='sidebar-first'] .docs-app-layout {
     display: block;
@@ -1115,6 +1189,12 @@ body[data-shell-layout='sidebar-first'] .docs-topbar {
 
   body[data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
     grid-template-columns: minmax(0, 1fr);
-    padding: 16px 16px 16px;
+    max-width: var(--docs-layout-max-width, var(--docs-max-width));
+    padding: 16px var(--docs-page-gutter, 16px) 16px;
+  }
+
+  body[data-shell-layout='sidebar-first'] .docs-right-col .docs-main-col,
+  body[data-shell-layout='sidebar-first'] .docs-right-col .docs-toc {
+    grid-column: auto;
   }
 }

@@ -46,6 +46,8 @@ export default {
   shellLayout: 'sidebar-first',
   // 侧栏分组竖向连接线：默认关闭（纯缩进无竖线）；设为 true 即开启（两种骨架通用）
   // sidebarTreeLines: true,
+  // 页面边距与栏间距自定义：不设置 = 保持各骨架原有默认几何（示例站默认不配置）
+  // spacing: { pageMargin: '32px', maxWidth: '1440px', sidebarMainGap: '40px', mainTocGap: '20px' },
   // 顶栏切换控件外观：默认 'dropdown'（无边框文字下拉）；示例站设为 'icon'（图标按钮 + 菜单）便于查看。
   // 想单独用下拉把对应项改回 'dropdown' 即可（两项互相独立，可自由组合）
   langSwitch: 'icon',

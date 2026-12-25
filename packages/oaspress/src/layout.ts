@@ -41,6 +41,7 @@ import {
 } from '@oas-ui/ui/navigation/sidenav/render'
 
 import { absolutePageUrl, normalizeSiteUrl, renderSeoHead } from './seo.js'
+import { SPACING_VAR_NAMES, normalizeSpacing } from './config.js'
 import { escapeHtml } from './markdown.js'
 import { LANG_ICON_SVG, SUN_ICON_SVG } from './theme-icons.js'
 import {
@@ -138,6 +139,27 @@ const THEME_BOOT =
 /** 单引号属性里安全放 JSON：转义 & 与 '。 */
 function jsonAttr(value: unknown): string {
   return JSON.stringify(value).replace(/&/g, '&amp;').replace(/'/g, '&#39;')
+}
+
+/**
+ * `config.spacing` → `<style data-docs-spacing>`（内部再做一次白名单归一并走 HTML 转义，
+ * 不依赖调用方已过滤）。只输出已配置且合法的键，未配置的键交给 site.css 的 var() 默认值，
+ * 未配置站点的几何与历史版本逐像素一致。
+ * 选择器用 `html:root` 提高一级特异性：dev 下 Vite 运行时注入的 site.css 副本（含 :root
+ * 默认列宽）晚于本标签进 head，同特异性会被它覆盖——html:root 始终胜出。
+ * 无合法键时输出空串（head 不留空标签）。
+ */
+function renderSpacingStyle(raw: DocsConfig['spacing']): string {
+  const spacing = normalizeSpacing(raw, false)
+  if (!spacing) return ''
+  const declarations: string[] = []
+  for (const key of Object.keys(SPACING_VAR_NAMES) as Array<keyof typeof SPACING_VAR_NAMES>) {
+    const value = spacing[key]
+    if (value === undefined) continue
+    declarations.push(`${SPACING_VAR_NAMES[key]}: ${escapeHtml(value)};`)
+  }
+  if (declarations.length === 0) return ''
+  return `<style data-docs-spacing>html:root { ${declarations.join(' ')} }</style>`
 }
 
 /** 路由深度 → 资源相对前缀（'/'→''，'/components/demo'→'../../'）。 */
@@ -570,6 +592,8 @@ export function renderLayout(input: LayoutInput): string {
   const stylesHtml = input.assets.styles
     .map((css) => `<link rel="stylesheet" href="${escapeHtml(css)}">`)
     .join('\n  ')
+  // spacing 配置变量（有合法键才输出）：紧跟站点样式之后，覆盖 site.css 默认值
+  const spacingHtml = renderSpacingStyle(config.spacing)
   const scriptsHtml = input.assets.scripts
     .map(
       (js) => `<script type="module" crossorigin src="${escapeHtml(js)}"></script>`,
@@ -731,6 +755,7 @@ ${mainColHtml}
   ${input.description ? `<meta name="description" content="${escapeHtml(input.description)}">` : ''}
 ${seoHtml}
   ${stylesHtml}
+  ${spacingHtml}
   ${renderSidenavStyleTag()}
   <script>${THEME_BOOT}</script>
   <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>

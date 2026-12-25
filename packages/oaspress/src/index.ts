@@ -2,6 +2,7 @@
 
 export type {
   DocsConfig,
+  DocsSpacing,
   FooterConfig,
   FooterLink,
   Heading,

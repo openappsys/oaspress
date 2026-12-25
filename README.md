@@ -126,6 +126,8 @@ export default {
   },
   // 侧栏分组竖向连接线（默认 false = 纯缩进；true 开启，两种骨架通用）
   sidebarTreeLines: true,
+  // 页面边距与栏间距自定义（不写 = 保持各骨架原有默认几何；详见「页面边距与栏间距自定义（spacing）」）
+  // spacing: { pageMargin: '32px', maxWidth: '1440px', sidebarMainGap: '40px', mainTocGap: '20px' },
   // 顶栏版本徽标（外链自动 target=_blank rel=noopener）
   version: { text: 'v0.1.0', href: 'https://example.com/releases' },
   // 社交分享图（public/ 下；有 siteUrl 时转绝对 URL，twitter card 升级大图）
@@ -145,6 +147,7 @@ export default {
 | `sidebar` | `SidebarGroup[]`（必填） | 左侧边栏分组（决定页面顺序、上下页与 llms 分组）。分组与子项均可选 `icon`（内置图标名），见「左侧边栏」。 |
 | `shellLayout` | `'topbar' \| 'sidebar-first'` | 页面骨架结构，默认 `'topbar'`（通栏顶栏：上层顶栏，下层左导航 / 中正文 / 右目录）；`'sidebar-first'` 为通高侧栏（左栏通高：上品牌链接、下导航树；右栏：上吸顶顶栏、下正文与右目录）。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'topbar'`；移动端两种骨架都隐藏桌面侧栏、统一走顶栏汉堡钮 + 抽屉导航。详见「页面骨架（shellLayout）」。 |
 | `sidebarTreeLines` | `boolean` | 侧栏分组竖向连接线，默认 `false`（分组子项纯缩进、无竖线）；设 `true` 时桌面与移动抽屉里的 `<oas-sidenav>` 均输出 `tree-lines` 属性开启竖向连接线（纯样式驱动、无 JS 时同样生效）。两种 `shellLayout` 骨架均适用；站点级配置、不按语言分别覆写。示例站默认关闭。 |
+| `spacing` | `DocsSpacing` | 页面边距与栏间距自定义：`pageMargin`（整体左右页边距）/ `maxWidth`（整体版心最大宽度）/ `sidebarMainGap`（正文左侧边距）/ `mainTocGap`（正文右侧边距）/ `sidebarWidth`（侧栏列宽）/ `tocWidth`（右目录列宽）。值写「数字 + 单位」（如 `'24px'` / `'2rem'` / `'5%'`），非法值构建期忽略并告警；未配置时保持各骨架原有默认几何。站点级配置、不按语言分别覆写；两种骨架均适用。详见「页面边距与栏间距自定义（spacing）」。 |
 | `langSwitch` | `'dropdown' \| 'icon'` | 顶栏语言切换控件外观，默认 `'dropdown'`（无边框文字下拉 `oas-select`）；`'icon'` 为语言图标按钮 + 下拉菜单（`oas-dropdown`）。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；与 `themeSwitch` 独立配置。多语言站点才渲染该控件。详见「顶栏切换控件外观（langSwitch / themeSwitch）」。 |
 | `themeSwitch` | `'dropdown' \| 'icon'` | 顶栏主题模式控件外观，默认 `'dropdown'`（无边框文字下拉 `oas-select`）；`'icon'` 为太阳 / 月亮图标按钮 + 下拉菜单（`oas-dropdown`），点开仍是「跟随系统 / 浅色 / 深色」三态菜单。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；与 `langSwitch` 独立配置。示例站设为 `'icon'`。详见「顶栏切换控件外观（langSwitch / themeSwitch）」。 |
 | `footer` | `string \| FooterConfig` | 页脚文案与链接（渲染为每页底部静态页脚）。 |
@@ -253,10 +256,54 @@ sidebar: [
 - 页脚 / 上下页 / 页内目录 / SPA 换页 / 语言切换（含品牌链接文案与首页地址）/ 路由行为
   两种骨架一致。
 - 顶栏底线恒定 1px（站点样式关闭组件的滚动投影），不随滚动变化、浅暗观感一致。
-- 宽屏居中与间距稳定：两种骨架都把各自整组列放进版心内整体居中——`'topbar'` 用
-  `--docs-max-width`（默认 1280px），`'sidebar-first'` 用
-  `--docs-sidebar-layout-max-width`（默认 1440px，桌面作用于 `.docs-app-layout`）；
+- 宽屏居中与间距稳定：两种骨架都把各自整组列放进版心内整体居中——`'topbar'` 默认
+  `--docs-max-width`（1280px），`'sidebar-first'` 默认
+  `--docs-sidebar-layout-max-width`（1440px，桌面作用于 `.docs-app-layout`）；
+  `spacing.maxWidth` / 统一变量 `--docs-layout-max-width` 可同时覆盖两者（见下节）。
   左栏与正文、正文与目录的内部间距不随屏幕变宽拉大，外侧留白在宽屏下左右对称。
+
+## 页面边距与栏间距自定义（`spacing`）
+
+`spacing` 一次性配置页面边距与栏间距（站点级配置，不按语言分别覆写；两种
+`shellLayout` 骨架均适用）。也可以不写配置、直接覆写下表的公开 CSS 变量（写在
+站点样式 / 内联 `<style>` / `document.documentElement.style` 均可）；配置与变量
+叠加时由 cascade 决定先后，变量通道不依赖构建期产物。
+
+| `spacing` 字段 | 公开 CSS 变量 | 含义 | 未配置默认 |
+| --- | --- | --- | --- |
+| `pageMargin` | `--docs-page-gutter` | 整体左右页边距（壳层左右内距；顶栏内行同步跟随） | 桌面 `24px`、移动 `16px`（移动端顶栏行起侧取一半） |
+| `maxWidth` | `--docs-layout-max-width` | 整体版心最大宽度（两种骨架同时生效，宽屏下版心外左右留白自动均分） | `'topbar'` 1280px、`'sidebar-first'` 1440px |
+| `sidebarMainGap` | `--docs-sidebar-main-gap` | 正文左侧边距（左栏分隔线到正文左缘；`'sidebar-first'` 下同时是右顶栏内行左内距） | `'topbar'` 28px、`'sidebar-first'` 24px |
+| `mainTocGap` | `--docs-main-toc-gap` | 正文右侧边距（正文右缘到右目录左缘） | `28px` |
+| `sidebarWidth` | `--docs-sidebar-width` | 侧栏列宽 | `244px` |
+| `tocWidth` | `--docs-toc-width` | 右目录列宽 | `220px` |
+
+- 取值写「数字 + 单位」（`px` / `rem` / `em` / `%` / `vw`，如 `'24px'`、`'2rem'`、
+  `'5%'`）；非法值构建期忽略并输出一条告警，不会进入页面。
+- 未配置的字段不输出任何覆盖，各骨架保持原有默认几何（逐像素不变）。
+- 配置生效时页面 `<head>` 输出 `<style data-docs-spacing>`（只含已配置且合法的键）；
+  纯 CSS 变量通道不需要该标签。
+- 顶栏对齐与响应式由框架保持：顶栏内行的左右内距跟随页边距 / 正文侧间距——`'topbar'`
+  的 Logo 与侧栏左缘、右侧控件与目录右缘对齐，`'sidebar-first'` 的右顶栏首项与正文
+  左缘、trailing 与目录右缘对齐，品牌底线与顶栏底线仍贯通成 T 形接头。
+- 移动端（≤768px）`pageMargin` 同样生效（`.docs-shell` 左右内距与顶栏行内距同步按
+  页边距计算）；侧栏与目录列宽在移动端隐藏不参与布局，无横向溢出。
+
+```ts
+import type { DocsConfig } from 'oaspress'
+
+export default {
+  // ...其余配置（title / sidebar 等）
+  spacing: {
+    pageMargin: '32px', // 整体左右页边距（--docs-page-gutter）
+    maxWidth: '1440px', // 整体版心最大宽度（--docs-layout-max-width）
+    sidebarMainGap: '40px', // 正文左侧边距（--docs-sidebar-main-gap）
+    mainTocGap: '20px', // 正文右侧边距（--docs-main-toc-gap）
+    // sidebarWidth: '260px', // 侧栏列宽（--docs-sidebar-width）
+    // tocWidth: '200px', // 右目录列宽（--docs-toc-width）
+  },
+} satisfies DocsConfig
+```
 
 ## 顶栏导航与分组下拉
 

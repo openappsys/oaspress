@@ -134,6 +134,42 @@ export interface LlmsOptions {
   description?: string
 }
 
+/**
+ * 页面边距与栏间距自定义（`DocsConfig.spacing`）：整体左右页边距、整体版心最大宽度、
+ * 正文左右侧间距与侧栏 / 目录列宽。各键均为 CSS 长度字符串（如 `'24px'`、`'2rem'`、
+ * `'5%'`），写法须为「数字 + 单位」（`px` / `rem` / `em` / `%` / `vw`）；非法值构建期
+ * 忽略并告警。未配置的键保持各骨架原有默认几何。站点级配置，不按语言分别覆写；
+ * 两种 `shellLayout` 骨架均适用（移动端同样生效）。
+ */
+export interface DocsSpacing {
+  /**
+   * 整体左右页边距（壳层左右内距；顶栏内行同步跟随以保持对齐），映射 CSS 变量
+   * `--docs-page-gutter`。默认桌面 `24px`、移动 `16px`（移动端顶栏行起侧取一半）。
+   */
+  pageMargin?: string
+  /**
+   * 整体版心最大宽度，映射 CSS 变量 `--docs-layout-max-width`：设置后两种骨架的
+   * 版心 `max-width` 都取它，宽屏下版心外的左右剩余留白自动均分。未设置时沿用
+   * 各骨架默认：`'topbar'` 1280px、`'sidebar-first'` 1440px。
+   */
+  maxWidth?: string
+  /**
+   * 正文左侧边距（左栏分隔线到正文左缘），映射 CSS 变量 `--docs-sidebar-main-gap`。
+   * 默认 `'topbar'` 下 `28px`、`'sidebar-first'` 下 `24px`；顶栏内行左内距同步跟随，
+   * 顶栏对齐不被破坏。
+   */
+  sidebarMainGap?: string
+  /**
+   * 正文右侧边距（正文右缘到右目录左缘），映射 CSS 变量 `--docs-main-toc-gap`。
+   * 默认 `28px`；右顶栏 trailing 右缘仍与目录右缘对齐。
+   */
+  mainTocGap?: string
+  /** 侧栏列宽，映射 CSS 变量 `--docs-sidebar-width`，默认 `244px`。 */
+  sidebarWidth?: string
+  /** 右目录列宽，映射 CSS 变量 `--docs-toc-width`，默认 `220px`。 */
+  tocWidth?: string
+}
+
 /** oaspress.config.ts 的 default 导出类型。 */
 export interface DocsConfig {
   /** 站点标题（顶栏与页面 title 后缀）。 */
@@ -169,6 +205,12 @@ export interface DocsConfig {
    * `shellLayout` 骨架均适用；站点级配置，不按语言分别覆写。
    */
   sidebarTreeLines?: boolean
+  /**
+   * 页面边距与栏间距自定义（见 `DocsSpacing`）：整体左右页边距、整体版心最大宽度、
+   * 正文左右侧间距、侧栏 / 目录列宽。未配置时两种骨架的几何与原有默认完全一致；
+   * 非法长度值构建期忽略并告警；站点级配置，不按语言分别覆写。
+   */
+  spacing?: DocsSpacing
   /**
    * 顶栏语言切换控件外观，默认 `'dropdown'`：
    * - `'dropdown'`：无边框文字下拉（`oas-select`，直接显示当前语言名称）；
