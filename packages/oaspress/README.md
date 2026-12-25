@@ -31,7 +31,7 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]   # 预览构建
 
 ## 配置示例
 
-`oaspress.config.ts`（Node 26 原生加载，只写可擦除类型语法）：
+`oaspress.config.ts`（经 Vite `loadConfigFromFile` 打包加载，支持标准 TypeScript 与本地相对模块 import；dev 下改配置或其本地依赖文件自动重建 server 并刷新页面，配置写坏时保留当前服务仅告警）：
 
 ```ts
 import type { DocsConfig } from 'oaspress'

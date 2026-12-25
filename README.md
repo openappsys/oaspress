@@ -102,7 +102,7 @@ pnpm test:a11y  # axe 全页无障碍门禁（light / dark 等）
 ```
 packages/oaspress/   框架包（npm 包名 oaspress，bin 命令: oaspress）
   src/cli.ts         CLI 入口（dev / build / preview）
-  src/config.ts      加载 oaspress.config.ts（Node 原生 TypeScript）
+  src/config.ts      加载 oaspress.config.ts（Vite loadConfigFromFile 打包执行）
   src/markdown.ts    markdown-it + 容器插件 + 标题锚点 + Shiki 构建期高亮
   src/toc.ts         标题 slug 与去重
   src/demo-source.ts 构建期 <oaspress-demo> 源码捕获
@@ -163,7 +163,7 @@ export default {
 | `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `dir` / `title` / `description` / `nav` / `sidebar` / `footer` / `ui`（界面文案覆写），缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
 | `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
 | `outDir` | `string` | 输出目录（相对配置文件目录），默认 `dist`。 |
-| `host` | `string` | dev / preview 服务器监听地址，默认 `'localhost'`（Vite 默认，仅本机访问）；局域网 / 手机 / 其他机器访问设为 `'0.0.0.0'`（或 `'::'`）；也可指定具体 IP。CLI `--host` 优先级高于配置；监听绑定在启动时建立，dev 下改 host 时页面其余配置热生效、监听地址需重启进程才改变。详见「局域网访问（`host` / `--host`）」。 |
+| `host` | `string` | dev / preview 服务器监听地址，默认 `'localhost'`（Vite 默认，仅本机访问）；局域网 / 手机 / 其他机器访问设为 `'0.0.0.0'`（或 `'::'`）；也可指定具体 IP。CLI `--host` 优先级高于配置；dev 下修改配置 `host` 会自动关闭旧 server 并按新地址重建监听（preview 需重启生效）。详见「局域网访问（`host` / `--host`）」。 |
 | `siteUrl` | `string` | 站点规范根 URL（如 `https://docs.example.com`），末尾斜杠自动归一化。存在时产出 canonical / `og:url` / `sitemap.xml` / robots.txt Sitemap 行与 llms 绝对链接；缺省时跳过依赖绝对 URL 的输出。 |
 | `llms` | `boolean \| { title?, description? }` | llms 产出开关，默认开启；`false` 关闭全部 llms 输出；对象可覆盖 `llms.txt` / `llms-full.txt` 头部的标题与描述。 |
 | `author` | `string` | 作者（可选，写入页面 JSON-LD 的 `author` 字段）。 |
@@ -341,7 +341,7 @@ oaspress preview --port 4181 --host 0.0.0.0
 - `'0.0.0.0'`（或 `'::'`）为通配监听：dev 会额外打印 Vite 的 Local + Network 地址
   列表（含 `Network: http://<本机局域网IP>:4180/`），preview 会打印本机局域网 IPv4
   地址提示；也可指定具体 IP（如 `'127.0.0.1'`）只绑该网卡。
-- **host 监听绑定在启动时建立**：dev 下改配置文件 `host` 会自动热重载页面其余配置，但监听地址本身需重启进程才改变（CLI `--host` 始终优先）；preview 修改后需重启，影响构建的配置还需先重新 `build`。
+- **dev 下改 `host` 自动重建监听**：dev 下修改配置文件 `host` 会自动关闭旧 server 并按新监听地址重建（CLI `--host` 显式传入时始终优先）；若监听地址变化导致原浏览器地址不可达，请打开终端打印的最新地址。preview 修改配置后需重启，影响构建的配置还需先重新 `build`。
 - 其他机器访问不通时，除确认已开放 `host` 外，还需检查**系统防火墙**是否放行对应
   端口（如 4180 / 4181）的入站连接。
 - 默认行为不变：不写 `host`、不传 `--host` 时仍是仅本机监听。
@@ -647,7 +647,7 @@ dev 下 markdown / 自定义 HTML 内容变更**不整页刷新**：
   内容里的内联脚本与页面级模块脚本照常重新执行（页内计数器等状态会复位）；
 - 当前路由已不存在（文件被删除）或加载失败 → 回退整页刷新兜底；
 - 站点样式（`assets/site.css`）变更仍走整页刷新；
-- **配置文件自动热重载**：修改 `oaspress.config.ts`（或 `--config` 指定的文件）后防抖重新加载并重建 Markdown 管线与高亮语言集合，走 Vite 原生 `configFileDependencies` 触发官方 `server.restart()` 重建站点中间件栈并自动刷新浏览器，侧栏、导航、骨架、外观、间距立即更新，无需手动重启进程；配置存在语法错误时保留上一份有效配置继续服务并在终端告警，修正保存后自动恢复；
+- **配置文件自动热重载（同进程内关闭并重建 server，与主流文档框架一致）**：修改 `oaspress.config.ts`（含其 `import` 的本地依赖文件）后先经 Vite `loadConfigFromFile` 重新加载配置；解析失败仅输出告警、**保留当前 server 与页面不动**，修正保存后自动恢复；解析成功则合并并发触发、关闭旧 server 并按新配置全新创建监听——侧栏、导航、骨架、外观、间距乃至 `contentDir`、`host` 变更都自动生效，无需手动重启进程（CLI `--host` 始终优先）；
 - TOC / 侧栏 active / title / head SEO 元信息随热更新一并同步（复用 SPA 换页
   的同一套替换逻辑）。
 
@@ -836,7 +836,7 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
   指向的宿主在抽屉打开时面板经 portal 搬空，会被 axe 判 aria-controls 无效）；
   开合状态由 `aria-expanded` 表达；
 - dev 模式启动时收集高亮语言；配置热重载时会按当前内容重扫并重建高亮器（改配置时新语言随之生效），若只在内容文件里新增未用过的新语言而不改配置，需重启 dev 才会着色（此前按纯文本显示）；
-- 配置文件中 `contentDir` 目录切换与 `host` 监听绑定变更需重启 dev 进程改变底层绑定（其余配置项热重载）；
+- 配置热重载若更改了 `host` 监听地址导致原浏览器 URL 不再可达，请按终端打印的最新访问地址打开（端口不变且改向通配地址 `0.0.0.0` 时原地址仍可直接访问）；
 - dev 搜索索引在启动时后台构建（秒级窗口期，就绪前弹层给「准备中」提示并允许
   重试）；搜索入口的快捷键标注按根元素 `data-platform` 呈现（macOS 显示 ⌘K），
   由站点客户端启动时检测；

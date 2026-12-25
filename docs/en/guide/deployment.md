@@ -170,9 +170,9 @@ server {
 
 How config and highlighting updates apply in `dev`:
 
-- **Config edits apply automatically**: editing `oaspress.config.ts` (adding/removing sidebar links, `nav`, `shellLayout`, `switchTrigger`, `spacing`, etc.) reloads after a short debounce and triggers a browser full reload — no manual process restart. Highlight languages are also rescanned and rebuilt on config reload.
-- **Broken config never crashes dev**: syntax errors keep serving the last valid config with a terminal warning and recover automatically once fixed and saved.
-- **Only two settings require a process restart**: switching the `contentDir` directory and changing the `host` listener bind (an explicit CLI `--host` always wins over config).
+- **Config edits apply automatically (in-process close + recreate)**: editing `oaspress.config.ts` (or a local file it imports) is reloaded via `loadConfigFromFile`; on success the old server closes and a fresh server is created with the new config. Sidebar, `nav`, layout, spacing, `contentDir`, and `host` all apply without manually restarting the process (CLI `--host` wins; if a changed `host` makes the current browser URL unreachable, open the new URL printed in the terminal). Highlight languages are also rebuilt for the new server.
+- **Broken config never crashes or reloads dev**: if reloading fails, the running server and open page are left untouched and a terminal warning is printed; fixing and saving recovers automatically.
+- **No config setting needs a manual process restart in dev**: every config field applies via the close-and-recreate cycle (`preview` serves fixed build output and requires a rebuild + preview restart after config changes).
 - Adding a brand-new highlight language only inside content files without touching config still needs a dev restart to colorize (plain-text fallback until then). Dev hot-reload code (`import.meta.hot`) is statically eliminated from production bundles.
 
 ## Pre-launch checklist

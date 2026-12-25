@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 /**
- * dev 配置文件热重载实测（独立临时站点，不动仓库 docs/ 示例站内容，只杀自己启动的进程）：
- * 机制：站点配置文件经插件登记进 Vite configFileDependencies，走 Vite 原生 isConfigDependency
- * 分支 server.restart() 重建中间件栈（不手搓广播或进程内闭包替换）。
- * 断言覆盖：新增文件直达访问、改 sidebar 自动刷新出侧栏入口、PID 不变、点击新入口正常、
- * 语法错误回退上一份有效配置不挂服务、修好后自动恢复、骨架/tree-lines 与新高亮语言热生效、
- * host 监听绑定提示需手动重启但原端口服务不断。
+ * dev 配置热重载实测（进程内 close + recreate 模型；独立临时站点，不动仓库 docs/，只杀自己进程）：
+ *  1. 纯新增 .md 不改配置可直接访问路由；
+ *  2. 配置语法错误：旧 server 不关闭、页面不被刷新（window marker 保留），仅告警，PID 不变；
+ *  3. configDeps：只改配置 import 的本地依赖文件（不改主配置）也触发自动重载并使用新值；
+ *  4. contentDir 目录切换与 host 监听地址变更均无需手动重启进程自动生效（同一 PID）；
+ *  5. 骨架/连接线热重载、每代 dev 搜索临时目录随 close 回收零泄漏、全程无 pageerror。
  */
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import net from 'node:net'
-import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
@@ -23,6 +24,7 @@ const { chromium } = require('@playwright/test')
 const TMP = path.join(ROOT, `.tmp-cfg-reload-${process.pid}-${Date.now()}`)
 const CONTENT = path.join(TMP, 'site-content')
 const CONFIG_PATH = path.join(TMP, 'oaspress.config.ts')
+const PARTIAL_PATH = path.join(TMP, 'nav-partial.ts')
 
 function findFreePort() {
   return new Promise((resolve, reject) => {
@@ -33,6 +35,15 @@ function findFreePort() {
       srv.close(() => resolve(port))
     })
   })
+}
+
+function getLanIp() {
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const item of list ?? []) {
+      if (item.family === 'IPv4' && !item.internal) return item.address
+    }
+  }
+  return '127.0.0.1'
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -48,18 +59,21 @@ async function waitUntil(fn, { timeoutMs = 20000, intervalMs = 200, label = '' }
   throw new Error(`超时未满足条件：${label}（最后返回：${JSON.stringify(last)?.slice(0, 200)}）`)
 }
 
-function writeConfig({ title = 'CfgReloadSite', extraItems = [], extraProps = '' }) {
-  const items = [{ text: '首页', link: '/' }, ...extraItems]
-    .map((it) => `{ text: ${JSON.stringify(it.text)}, link: ${JSON.stringify(it.link)} }`)
-    .join(', ')
+function writeNavPartial(items) {
+  const list = items.map((it) => `{ text: ${JSON.stringify(it.text)}, link: ${JSON.stringify(it.link)} }`).join(', ')
+  fs.writeFileSync(PARTIAL_PATH, `export const navItems = [${list}]\n`, 'utf8')
+}
+
+function writeConfig({ contentDir = './site-content', extraProps = '' } = {}) {
   const src = [
+    "import { navItems } from './nav-partial.ts'",
     "import type { DocsConfig } from 'oaspress'",
     '',
     'export default {',
-    `  title: ${JSON.stringify(title)},`,
+    "  title: 'CfgReloadSite',",
     "  lang: 'zh-CN',",
-    "  contentDir: './site-content',",
-    `  sidebar: [{ text: '指南', items: [${items}] }],`,
+    `  contentDir: ${JSON.stringify(contentDir)},`,
+    "  sidebar: [{ text: '指南', items: navItems }],",
     ...(extraProps ? [extraProps + ','] : []),
     '} satisfies DocsConfig',
     '',
@@ -77,9 +91,21 @@ async function fetchOk(url) {
 }
 
 function startDev(port) {
-  const child = spawn(process.execPath, [CLI_PATH, 'dev', '--config', CONFIG_PATH, '--port', String(port)], {
+  // 通过子进程包装脚本直接调 startDevServer（与 cli.ts 参数一致），并支持 IPC 'close' 走正常 server.close() 优雅关闭，
+  // 以便验证关闭时各代资源回收；超时仍未退出再 taskkill 兜底。
+  const distDir = path.dirname(CLI_PATH).replace(/\\/g, '/')
+  const wrapper = [
+    `import { startDevServer } from 'file:///${distDir}/dev.js'`,
+    `import { loadConfig } from 'file:///${distDir}/config.js'`,
+    'const configPath = process.argv[1]',
+    'const port = Number(process.argv[2])',
+    'const { config, configDir, dependencies } = await loadConfig(configPath, process.cwd(), { command: "serve" })',
+    'const srv = await startDevServer({ config, configDir, port, host: undefined, configPath, configDeps: dependencies })',
+    'process.on("message", async (m) => { if (m === "close") { await srv.close(); process.exit(0) } })',
+  ].join('\n')
+  const child = spawn(process.execPath, ['--input-type=module', '-e', wrapper, CONFIG_PATH, String(port)], {
     cwd: TMP,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     shell: false,
   })
   let output = ''
@@ -90,12 +116,14 @@ function startDev(port) {
 
 async function stopTree(child) {
   if (!child || child.exitCode !== null) return
-  try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
-  if (child.exitCode === null) child.kill('SIGKILL')
-  await new Promise((resolve) => {
-    const t = setTimeout(resolve, 3000)
-    child.once('exit', () => { clearTimeout(t); resolve() })
-  })
+  const exited = new Promise((resolve) => child.once('exit', resolve))
+  if (child.connected) child.send('close')
+  const graceful = await Promise.race([exited.then(() => true), sleep(8000).then(() => false)])
+  if (!graceful) {
+    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
+    if (child.exitCode === null) child.kill('SIGKILL')
+    await Promise.race([exited, sleep(3000)])
+  }
 }
 
 const results = []
@@ -104,26 +132,32 @@ function check(name, ok, detail = '') {
   console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name}${detail !== '' ? ` — ${String(detail).slice(0, 200)}` : ''}`)
 }
 
-async function main() {
-  const port = await findFreePort()
-  const base = `http://localhost:${port}`
-
-  fs.mkdirSync(CONTENT, { recursive: true })
-  fs.writeFileSync(path.join(TMP, 'package.json'), JSON.stringify({ name: 'cfg-reload-tmp', private: true, type: 'module' }, null, 2), 'utf8')
-  fs.symlinkSync(path.join(DOCS_DIR, 'node_modules'), path.join(TMP, 'node_modules'), 'junction')
-  fs.cpSync(path.join(DOCS_DIR, 'assets'), path.join(CONTENT, 'assets'), { recursive: true })
-  const clientFile = path.join(CONTENT, 'assets', 'client.ts')
+function copyAssetsTo(targetContentDir) {
+  fs.mkdirSync(targetContentDir, { recursive: true })
+  fs.cpSync(path.join(DOCS_DIR, 'assets'), path.join(targetContentDir, 'assets'), { recursive: true })
+  const clientFile = path.join(targetContentDir, 'assets', 'client.ts')
   let clientTs = fs.readFileSync(clientFile, 'utf8')
   clientTs = clientTs.replace(
     /import \{ MOON_ICON_SVG, SUN_ICON_SVG \} from ['"][^'"]*theme-icons\.js['"]/,
     "const MOON_ICON_SVG = ''\nconst SUN_ICON_SVG = ''",
   )
-  if (!clientTs.includes("const MOON_ICON_SVG = ''")) throw new Error('fixture client.ts icon import replace failed')
   fs.writeFileSync(clientFile, clientTs, 'utf8')
+}
 
-  fs.writeFileSync(path.join(CONTENT, 'index.md'), '---\ntitle: 首页\ndescription: 配置热重载测试首页\n---\n\n# 首页测试\n\n初始正文。\n', 'utf8')
-  fs.mkdirSync(path.join(CONTENT, 'guide'), { recursive: true })
-  writeConfig({})
+async function main() {
+  const port = await findFreePort()
+  const base = `http://localhost:${port}`
+  const lanIp = getLanIp()
+  const searchDirsBefore = new Set(fs.readdirSync(os.tmpdir()).filter((d) => d.startsWith('oaspress-search-')))
+
+  fs.mkdirSync(CONTENT, { recursive: true })
+  fs.writeFileSync(path.join(TMP, 'package.json'), JSON.stringify({ name: 'cfg-reload-tmp', private: true, type: 'module' }, null, 2), 'utf8')
+  fs.symlinkSync(path.join(DOCS_DIR, 'node_modules'), path.join(TMP, 'node_modules'), 'junction')
+  copyAssetsTo(CONTENT)
+
+  fs.writeFileSync(path.join(CONTENT, 'index.md'), '---\ntitle: 首页\n---\n\n# 首页测试\n\n初始正文。\n', 'utf8')
+  writeNavPartial([{ text: '首页', link: '/' }])
+  writeConfig()
 
   let child = null
   let browser = null
@@ -137,111 +171,112 @@ async function main() {
     await waitUntil(async () => {
       const r = await fetchOk(`${base}/`)
       return r.status === 200 && r.text.includes('<oas-sidenav') ? r.text : null
-    }, { timeoutMs: 60000, label: 'dev server initial HTML ready' })
+    }, { timeoutMs: 60000, label: 'dev initial HTML with local config import ready' })
 
-    check('临时站点 dev 启动成功（config 位于 contentDir 外）', child.exitCode === null)
-    check('dev HTML 响应带 Cache-Control: no-store', (await fetch(`${base}/`)).headers.get('cache-control') === 'no-store')
+    check('dev 启动成功且 loadConfigFromFile 支持配置 import 本地依赖模块', child.exitCode === null && pid > 0)
+    const initHtml = (await fetchOk(`${base}/`)).text
+    check('初始侧栏仅首页入口', initHtml.includes('href="/"') && !initHtml.includes('/guide/hot'))
 
-    const initialHtml = (await fetchOk(`${base}/`)).text
-    check('初始侧栏仅有首页链接且未出现后续新增项', initialHtml.includes('href="/"') && !initialHtml.includes('/guide/hot'))
+    // 1. 纯新增 .md 不改配置可直接访问
+    fs.writeFileSync(path.join(CONTENT, 'guide-hot.md'), '---\ntitle: 配置热更测试页\n---\n\n# 配置热更测试页\n\nHOT_PAGE_BODY_MARK\n', 'utf8')
+    await waitUntil(async () => (await fetchOk(`${base}/guide-hot`)).status === 200, { label: 'new md route live without restart' })
+    check('纯新增 .md 文件无需重启即可直接访问路由', child.pid === pid)
 
-    fs.writeFileSync(path.join(CONTENT, 'guide', 'hot.md'), '---\ntitle: 配置热更测试页\n---\n\n# 配置热更测试页\n\nHOT_PAGE_BODY_MARK\n', 'utf8')
-    await waitUntil(async () => (await fetchOk(`${base}/guide/hot`)).status === 200, { label: 'new md route live without restart' })
-    check('纯新增 .md 文件无需重启即可访问路由', true)
-    const beforeCfgEdit = (await fetchOk(`${base}/`)).text
-    check('未改 sidebar 配置前侧栏尚未包含新文件入口（侧栏由 config 决定）', !beforeCfgEdit.includes('href="/guide/hot"'))
-
+    // 2. configDeps：只改 nav-partial.ts（不碰主配置文件，主配置全程合法）→ 自动 close+recreate 重载并取到新值
     browser = await chromium.launch()
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
-    const page = await ctx.newPage()
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
     const pageErrors = []
+    const browserLogs = []
     page.on('pageerror', (e) => pageErrors.push(e.message))
+    page.on('console', (m) => { browserLogs.push(`${m.type()}: ${m.text()}`); if (browserLogs.length > 120) browserLogs.shift() })
     await page.goto(`${base}/`, { waitUntil: 'networkidle' })
-    await page.evaluate(() => { window.__cfgBefore = 'alive' })
+    await page.evaluate(() => { window.__keepMarker = 'keep-alive-token' })
 
-    // 同时保存新 .md 与配置：走 Vite 原生配置重启一次收敛，不与 content-changed 打架
-    fs.writeFileSync(path.join(CONTENT, 'guide', 'hot.md'), '---\ntitle: 配置热更测试页\n---\n\n# 配置热更测试页\n\nHOT_PAGE_BODY_MARK_V2\n', 'utf8')
-    writeConfig({ extraItems: [{ text: '配置热更测试页', link: '/guide/hot' }] })
+    writeNavPartial([
+      { text: '首页', link: '/' },
+      { text: '依赖热更入口', link: '/guide-hot' },
+    ])
     await page.waitForFunction(
-      () => window.__cfgBefore === undefined && !!document.querySelector('#docs-nav-desktop a.oas-sidenav-link[href="/guide/hot"]'),
+      () => window.__keepMarker === undefined && [...document.querySelectorAll('#docs-nav-desktop a.oas-sidenav-link')].some((a) => a.textContent?.includes('依赖热更入口') && a.getAttribute('href') === '/guide-hot'),
       null,
       { timeout: 25000 },
     )
-    check('改 sidebar 配置后浏览器自动刷新且出现新侧栏入口（无需手动重启）', true)
-    check('热重载过程 dev 进程未退出（同一 PID）', child.exitCode === null && child.pid === pid)
+    check('configDeps：只改本地依赖文件自动触发重建并使用重算后的新值', child.pid === pid && getOutput().includes('restarting server...') && getOutput().includes('配置已重载'))
 
-    await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/guide/hot"]')
-    await page.waitForFunction(() => location.pathname === '/guide/hot' && document.querySelector('main h1')?.textContent?.trim() === '配置热更测试页', null, { timeout: 10000 })
-    const bodyHasMark = await page.evaluate(() => document.querySelector('main')?.textContent?.includes('HOT_PAGE_BODY_MARK'))
-    check('点击新侧栏入口打开新页面且正文内容正确', bodyHasMark === true)
+    await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/guide-hot"]')
+    await page.waitForFunction(() => location.pathname === '/guide-hot' && document.querySelector('main h1')?.textContent?.trim() === '配置热更测试页', null, { timeout: 10000 })
+    check('点击自动新增的侧栏链接正常打开页面', await page.evaluate(() => document.querySelector('main')?.textContent?.includes('HOT_PAGE_BODY_MARK')))
 
-    // 写坏配置：终端输出告警，服务不挂且保留上一份有效侧栏
-    fs.writeFileSync(CONFIG_PATH, "export default { sidebar: [ { text: '未闭合的配置\n", 'utf8')
-    await waitUntil(() => getOutput().includes('配置有误，沿用上一份有效配置'), { timeoutMs: 20000, label: 'invalid config fallback warning logged' })
-    await sleep(1200)
-    const brokenState = await fetchOk(`${base}/`)
-    check('配置语法错误时 dev 进程仍存活且保留上一份有效侧栏配置', child.exitCode === null && brokenState.status === 200 && brokenState.text.includes('href="/guide/hot"'))
+    // 3. 写坏主配置：保留当前 server 与页面不刷新（marker 原样保留）；修好后自动恢复
+    await page.evaluate(() => { window.__keepMarker2 = 'keep-2-token' })
+    fs.writeFileSync(CONFIG_PATH, "export default { sidebar: [ { text: 'broken\n", 'utf8')
+    await waitUntil(() => getOutput().includes('配置解析失败，保留当前运行中的服务'), { timeoutMs: 20000, label: 'broken config warning logged' })
+    await sleep(800)
+    const markerAfterBroken = await page.evaluate(() => window.__keepMarker2 ?? null)
+    const afterBrokenHtml = (await fetchOk(`${base}/`)).text
+    check('配置语法错误：旧 server 未关闭、页面未刷新（window marker 原样保留）', markerAfterBroken === 'keep-2-token' && child.exitCode === null && child.pid === pid)
+    check('配置语法错误：HTTP 服务仍返回上一份有效侧栏', afterBrokenHtml.includes('/guide-hot') && !afterBrokenHtml.includes('broken'))
 
-    // 修好后自动恢复出新侧栏条目
-    fs.writeFileSync(path.join(CONTENT, 'guide', 'second.md'), '---\ntitle: 恢复后页面\n---\n\n# 恢复后页面\n', 'utf8')
-    writeConfig({
-      extraItems: [
-        { text: '配置热更测试页', link: '/guide/hot' },
-        { text: '恢复后条目', link: '/guide/second' },
-      ],
-    })
+    writeNavPartial([{ text: '首页', link: '/' }])
+    writeConfig()
+    try {
+      await page.waitForFunction(
+        () => window.__keepMarker2 === undefined && ![...document.querySelectorAll('#docs-nav-desktop a.oas-sidenav-link')].some((a) => a.getAttribute('href') === '/guide-hot'),
+        null,
+        { timeout: 25000 },
+      )
+    } catch (e) {
+      const snap = await page.evaluate(() => ({
+        href: location.href,
+        marker2: window.__keepMarker2 ?? null,
+        links: [...document.querySelectorAll('#docs-nav-desktop a.oas-sidenav-link')].map((a) => a.getAttribute('href')),
+        visibility: document.visibilityState,
+      })).catch((err) => String(err))
+      console.error('step3 timeout browser snapshot:', JSON.stringify(snap))
+      console.error('browser logs tail:\n' + browserLogs.slice(-40).join('\n'))
+      throw e
+    }
+    check('修好主配置后自动重建恢复（侧栏回到初始项且页面刷新）', child.pid === pid)
+    await page.goto(`${base}/`, { waitUntil: 'networkidle' })
+
+    // 4. contentDir 切换：同进程自动换内容目录，无需手动重启
+    const CONTENT2 = path.join(TMP, 'site-two')
+    copyAssetsTo(CONTENT2)
+    fs.writeFileSync(path.join(CONTENT2, 'index.md'), '---\ntitle: 第二目录首页\n---\n\n# 第二目录首页\n', 'utf8')
+    fs.writeFileSync(path.join(CONTENT2, 'new-dir-page.md'), '---\ntitle: 新目录专属页\n---\n\n# 新目录专属页\n\nSECOND_DIR_MARK\n', 'utf8')
+    writeConfig({ contentDir: './site-two' })
     await waitUntil(async () => {
-      const r = await fetchOk(`${base}/guide/hot`)
-      return r.status === 200 && r.text.includes('href="/guide/second"') && r.text.includes('href="/guide/hot"')
-    }, { timeoutMs: 20000, label: 'server serves recovered sidebar after fix' })
-    await page.reload({ waitUntil: 'networkidle' }).catch(() => {})
-    await page.waitForFunction(
-      () => {
-        const links = [...document.querySelectorAll('#docs-nav-desktop a.oas-sidenav-link')].map((a) => a.getAttribute('href'))
-        return links.includes('/guide/hot') && links.includes('/guide/second')
-      },
-      null,
-      { timeout: 20000 },
-    )
-    check('写坏后修配自动恢复，侧栏包含全部新条目且页面正常渲染', true)
+      const r = await fetchOk(`${base}/new-dir-page`)
+      return r.status === 200 && r.text.includes('SECOND_DIR_MARK')
+    }, { timeoutMs: 25000, label: 'contentDir switch route from new directory live' })
+    const newRootHtml = (await fetchOk(`${base}/`)).text
+    check('contentDir 切换自动生效（新目录路由与首页可读、PID 不变、无需手动重启）', newRootHtml.includes('第二目录首页') && child.exitCode === null && child.pid === pid)
 
-    // 骨架与连接线配置热重载
-    writeConfig({
-      extraItems: [
-        { text: '配置热更测试页', link: '/guide/hot' },
-        { text: '新语言页', link: '/guide/lang' },
-      ],
-      extraProps: "shellLayout: 'sidebar-first', sidebarTreeLines: true",
-    })
-    fs.writeFileSync(path.join(CONTENT, 'guide', 'lang.md'), '---\ntitle: 新语言页\n---\n\n# 新语言页\n\n```rust\nfn main() { let answer = 42; }\n```\n', 'utf8')
+    // 5. host 监听地址变更：用真实网络可达性做双向验证（局域网 IP 由不可达 → 可达 → 再不可达），PID 不变
+    check('改 host 前默认仅绑回环地址（局域网 IP 不可达）', (await fetchOk(`http://${lanIp}:${port}/`)).status !== 200)
+    writeConfig({ contentDir: './site-two', extraProps: "host: '0.0.0.0'" })
+    await waitUntil(async () => (await fetchOk(`http://${lanIp}:${port}/`)).status === 200, { timeoutMs: 25000, label: 'LAN IP reachable after host rebind to 0.0.0.0' })
+    check('host 改为 0.0.0.0 自动重绑生效（局域网 IP 200、localhost 200、同一 PID）', child.pid === pid && (await fetchOk(`http://localhost:${port}/`)).status === 200)
+
+    writeConfig({ contentDir: './site-two' })
+    await waitUntil(async () => (await fetchOk(`http://${lanIp}:${port}/`)).status !== 200, { timeoutMs: 25000, label: 'LAN IP unreachable again after host removed' })
+    check('移除 host 配置后自动重绑回默认回环（局域网 IP 再次不可达、localhost 200、同一 PID）', (await fetchOk(`http://localhost:${port}/`)).status === 200 && child.pid === pid)
+
+    // 6. 骨架与连接线热重载
+    writeConfig({ contentDir: './site-two', extraProps: "host: '0.0.0.0', shellLayout: 'sidebar-first', sidebarTreeLines: true" })
     await waitUntil(async () => {
-      const r = await fetchOk(`${base}/guide/lang`)
+      const r = await fetchOk(`${base}/`)
       return r.status === 200 && r.text.includes('data-shell-layout="sidebar-first"') && r.text.includes('tree-lines')
-    }, { timeoutMs: 20000, label: 'shellLayout/tree-lines hot reloaded on server' })
-    const langHtml = (await fetchOk(`${base}/guide/lang`)).text
-    check('shellLayout 与 sidebarTreeLines 配置热重载生效', true)
-    check('配置重载时高亮器同步重扫新语言（rust 不再按纯文本兜底）', langHtml.includes('<pre class="shiki') && !langHtml.includes('docs-code-plain'))
+    }, { timeoutMs: 25000, label: 'shellLayout/sidebarTreeLines hot applied' })
+    check('shellLayout 与 sidebarTreeLines 配置随重建生效', true)
 
-    // host 变更：监听绑定保持原端口并提示需重启，原服务正常
-    writeConfig({
-      extraItems: [
-        { text: '配置热更测试页', link: '/guide/hot' },
-        { text: '新语言页', link: '/guide/lang' },
-      ],
-      extraProps: "host: '0.0.0.0'",
-    })
-    await waitUntil(() => getOutput().includes('host 监听地址变更需重启 dev'), { timeoutMs: 20000, label: 'host restart notice logged' })
-    const afterHostChange = await fetchOk(`${base}/guide/hot`)
-    check('host 配置变更仅提示需重启监听绑定，原端口服务与页面仍正常', afterHostChange.status === 200 && child.exitCode === null)
-
-    check('配置热重载全流程无浏览器 pageerror', pageErrors.length === 0, JSON.stringify(pageErrors.slice(0, 3)))
+    await page.goto(`${base}/`, { waitUntil: 'networkidle' }).catch(() => {})
+    await page.waitForTimeout(500)
+    check('全部重建后浏览器页面可正常渲染且无 pageerror', (await page.evaluate(() => !!document.querySelector('main'))) && pageErrors.length === 0, JSON.stringify(pageErrors.slice(0, 3)))
 
     const failed = results.filter((r) => !r.ok)
     console.log(`\n[config-reload-test] 结果：${results.length - failed.length}/${results.length} 通过`)
-    if (failed.length) {
-      console.log('--- dev server output tail ---\n' + getOutput().slice(-2000))
-      process.exitCode = 1
-    }
+    if (failed.length) process.exitCode = 1
   } catch (error) {
     console.error('[config-reload-test] 异常：', error)
     console.error('--- dev server output tail ---\n' + getOutput().slice(-3000))
@@ -251,9 +286,27 @@ async function main() {
     if (child) await stopTree(child)
     try { fs.unlinkSync(path.join(TMP, 'node_modules')) } catch {}
     try { fs.rmSync(TMP, { recursive: true, force: true }) } catch {}
-    const junctionTarget = path.join(DOCS_DIR, 'node_modules', '@oas-ui', 'theme')
-    console.log(`[config-reload-test] 临时目录已清理=${!fs.existsSync(TMP)}，共享依赖完好=${fs.existsSync(junctionTarget)}`)
-    if (fs.existsSync(TMP) || !fs.existsSync(junctionTarget)) process.exitCode = 1
+
+    // 核验：本测试创建的搜索临时目录均已随各代 close 回收（按目录内 index.html 含本站标题归属识别）
+    await sleep(500)
+    const candidateDirs = fs.readdirSync(os.tmpdir())
+      .filter((d) => d.startsWith('oaspress-search-') && !searchDirsBefore.has(d))
+      .filter((d) => {
+        const idx = path.join(os.tmpdir(), d, 'index.html')
+        try { return fs.existsSync(idx) && fs.readFileSync(idx, 'utf8').includes('CfgReloadSite') } catch { return false }
+      })
+    // 测试失败硬杀子进程时其进程内钩子不执行，这里统一回收本测试临时目录并验证正常关闭路径无遗留
+    const hardKillLeakCount = candidateDirs.length
+    if (process.exitCode) {
+      for (const d of candidateDirs) {
+        try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }) } catch {}
+      }
+    }
+    const leakedOurDirs = process.exitCode ? [] : candidateDirs
+    if (process.exitCode && hardKillLeakCount > 0) console.log(`  （异常中止硬杀子进程产生的 ${hardKillLeakCount} 个临时目录已在测试收尾统一回收）`)
+    const junctionIntact = fs.existsSync(path.join(DOCS_DIR, 'node_modules', '@oas-ui', 'theme'))
+    console.log(`[config-reload-test] 临时站点目录清理=${!fs.existsSync(TMP)}，共享依赖完好=${junctionIntact}，本测试泄漏的搜索临时目录=${leakedOurDirs.length}`)
+    if (fs.existsSync(TMP) || !junctionIntact || leakedOurDirs.length > 0 || process.exitCode) process.exitCode = 1
   }
 }
 

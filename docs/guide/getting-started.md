@@ -9,11 +9,11 @@ oaspress 是一个原生、框架无关的文档站框架：你编写 Markdown�
 
 ## 环境要求
 
-- **Node.js `>= 26`**：配置文件 `oaspress.config.ts` 由 Node 原生 TypeScript 加载，不经过 tsc 预编译。
+- **Node.js `>= 26`**（配置文件经 Vite `loadConfigFromFile` 打包执行，无需手动预编译）。
 - **pnpm `>= 12`**（也可以用 npm 等包管理器，仓库示例统一使用 pnpm workspace）。
 
-::: warning 配置文件只能写「可擦除」的 TypeScript 语法
-Node 原生加载 TypeScript 时只做类型擦除。可以写类型标注、`import type { ... }` 和 `satisfies DocsConfig`，**不要**写 `enum`、`namespace`、构造器参数属性或依赖代码生成才存在的运行时语法。加载失败时 CLI 会给出明确原因。
+::: tip 配置文件支持标准 TypeScript 与本地模块拆分
+`oaspress.config.ts` 经 Vite 官方配置加载器打包后执行，可正常使用类型标注、`import type`、`satisfies DocsConfig`，也可以 `import` 本地辅助配置文件拆分大型配置。dev 下修改配置文件或其 import 的本地依赖文件会自动重载并刷新页面。
 :::
 
 ## 依赖与版本说明

@@ -1,6 +1,6 @@
 /**
  * oaspress 示例站配置。
- * 注意：配置由 Node 原生 TypeScript 加载，只使用可擦除类型语法。
+ * 注意：配置经 Vite loadConfigFromFile 打包加载，支持标准 TypeScript 与本地相对模块 import。
  */
 import type { DocsConfig } from 'oaspress'
 
@@ -14,7 +14,7 @@ export default {
   favicon: '/favicon.svg',
   // 站内搜索（Pagefind 静态索引）：默认开启，显式写出以便演示；false 则跳过索引并隐藏搜索入口
   search: true,
-  // 监听地址：开放局域网 IP 访问（默认仅本机可删去此行；host 监听绑定修改需重启 dev 进程生效，其余配置热重载）
+  // 监听地址：开放局域网 IP 访问（默认仅本机可删去此行；dev 下修改 host 会自动重绑监听，CLI --host 优先于配置）
   host: '0.0.0.0',
   // 版本标识：顶栏导航后、搜索前渲染版本徽标；外链自动 target=_blank rel=noopener
   version: { text: 'v0.1.0', href: 'https://github.com/openappsys/oaspress/releases' },

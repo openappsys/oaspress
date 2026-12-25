@@ -60,16 +60,18 @@ async function main(): Promise<void> {
     return
   }
   const options = parseOptions(rest)
-  const { config, configDir } = await loadConfig(options.config)
+  const { config, configDir, dependencies } = await loadConfig(options.config, process.cwd(), {
+    command: command === 'build' ? 'build' : 'serve',
+  })
 
   if (command === 'dev') {
     await startDevServer({
       config,
       configDir,
       port: options.port,
-      host: options.host ?? config.host,
+      host: options.host,
       configPath: path.resolve(options.config ?? 'oaspress.config.ts'),
-      cliHost: options.host,
+      configDeps: dependencies,
     })
     return
   }

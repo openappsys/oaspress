@@ -1,8 +1,8 @@
-/** 加载 oaspress.config.ts（Node 26 原生 TypeScript，可直接 import）。 */
+/** 加载 oaspress.config.ts（经 Vite loadConfigFromFile 打包执行，支持标准 TypeScript 与本地相对模块 import）。 */
 
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { loadConfigFromFile } from 'vite'
 import type { DocsConfig, DocsSpacing } from './types.js'
 
 /** spacing 各键 → 公开 CSS 变量名（校验白名单与 layout 输出共用同一张映射表）。 */
@@ -79,36 +79,13 @@ export interface LoadedConfig {
   config: DocsConfig
   /** 配置文件所在目录（contentDir / outDir 的基准）。 */
   configDir: string
+  /** 配置文件及其本地 import 依赖文件清单（绝对路径，供 dev 监听配置依赖变更） */
+  dependencies?: string[]
 }
 
-/** 解析并校验配置，补齐默认值。 */
-let loadConfigSeq = 0
-
-export async function loadConfig(
-  configPath?: string,
-  cwd: string = process.cwd(),
-  options?: { cacheBust?: boolean },
-): Promise<LoadedConfig> {
-  const resolved = path.resolve(cwd, configPath ?? 'oaspress.config.ts')
-  if (!existsSync(resolved)) {
-    throw new Error(`找不到配置文件：${resolved}（可用 --config 指定）`)
-  }
-  let mod: { default?: unknown }
-  try {
-    // Node ESM 按完整 URL（含 query）缓存模块：cacheBust 时追加递增查询串触发重新执行，
-    // 同时保留 file:// 协议与原始目录基准（相对 import 与类型擦除行为不变）。
-    const baseUrl = pathToFileURL(resolved).href
-    const url = options?.cacheBust ? `${baseUrl}?oaspress-reload=${Date.now()}-${++loadConfigSeq}` : baseUrl
-    mod = (await import(url)) as { default?: unknown }
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error)
-    throw new Error(
-      `加载配置失败：${resolved}\n` +
-        '配置文件需使用 Node 可直接执行的 TypeScript 语法（仅类型标注可擦除，勿用 enum/namespace/参数属性）。\n' +
-        `原因：${detail}`,
-    )
-  }
-  const user = mod.default as Partial<DocsConfig> | undefined
+/** 校验并补齐配置默认值（纯函数，供配置加载与热重载共用同一校验口径）。 */
+export function normalizeUserConfig(raw: unknown): DocsConfig {
+  const user = raw as Partial<DocsConfig> | undefined
   if (!user || typeof user !== 'object' || !Array.isArray(user.sidebar)) {
     throw new Error('配置文件需 default 导出对象，且必须包含 sidebar 数组')
   }
@@ -153,7 +130,37 @@ export async function loadConfig(
     version: normalizeVersion(user.version),
     ogImage: typeof user.ogImage === 'string' && user.ogImage !== '' ? user.ogImage : undefined,
   }
-  return { config, configDir: path.dirname(resolved) }
+  return config
+}
+
+/** 经 Vite 官方 loadConfigFromFile 加载并校验配置（打包本地相对依赖且每次调用重新执行，无 ESM 模块缓存残留）。 */
+export async function loadConfig(
+  configPath?: string,
+  cwd: string = process.cwd(),
+  options?: { command?: 'serve' | 'build'; mode?: string },
+): Promise<LoadedConfig> {
+  const resolved = path.resolve(cwd, configPath ?? 'oaspress.config.ts')
+  if (!existsSync(resolved)) {
+    throw new Error(`找不到配置文件：${resolved}（可用 --config 指定）`)
+  }
+  let raw: unknown
+  let dependencies: string[] = [resolved]
+  try {
+    const result = await loadConfigFromFile(
+      { command: options?.command ?? 'serve', mode: options?.mode ?? 'development' },
+      resolved,
+      cwd,
+    )
+    raw = result?.config
+    if (result?.dependencies?.length) {
+      dependencies = [...new Set([resolved, ...result.dependencies.map((d) => path.resolve(d))])]
+    }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(`加载配置失败：${resolved}\n原因：${detail}`)
+  }
+  const config = normalizeUserConfig(raw)
+  return { config, configDir: path.dirname(resolved), dependencies }
 }
 
 /** version 配置归一：空串 / 空 text 视为未配置；对象需带非空 text。 */

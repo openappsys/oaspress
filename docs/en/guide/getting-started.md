@@ -9,11 +9,11 @@ oaspress is a native, framework-agnostic documentation site framework: you write
 
 ## Requirements
 
-- **Node.js `>= 26`**: `oaspress.config.ts` is loaded natively by Node's TypeScript support, without a separate tsc compile step.
+- **Node.js `>= 26`** (config files are bundled and executed via Vite `loadConfigFromFile`, no manual precompile step).
 - **pnpm `>= 12`** (other package managers work too; examples in this repository use pnpm workspaces).
 
-::: warning Config files must use erasable TypeScript syntax only
-Node strips types without transforming syntax. Type annotations, `import type { ... }`, and `satisfies DocsConfig` are supported. **Do not** use `enum`, `namespace`, parameter properties, or syntax that requires code generation. The CLI prints the underlying cause if loading fails.
+::: tip Standard TypeScript and local module imports supported
+`oaspress.config.ts` is bundled by Vite's official config loader before execution, so type annotations, `import type`, `satisfies DocsConfig`, and local relative module imports all work. In `dev`, editing the config file or any local file it imports automatically reloads and refreshes the page.
 :::
 
 ## Dependencies and versions

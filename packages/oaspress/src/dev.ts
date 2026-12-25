@@ -3,6 +3,7 @@
  *
  * - 访问 `/`、`/components/demo`、`/en/components/demo` 等路由实时渲染 markdown；
  * - 客户端入口 `/assets/client.ts` 走 Vite 转换管线（组件注册 / 主题 / 站点样式）；
+ * - 配置文件（及其本地依赖）变更 → 进程内关闭并重建 Vite server（close + recreate 热重载模型），自动应用新 contentDir / host；
  * - markdown / 自定义 HTML 内容变更 → 自定义 HMR 事件 `oaspress:content-changed`，
  *   客户端对当前路由原地换内容（保留滚动位置与焦点），不整页刷新；
  *   站点样式（site.css）等仍整页刷新；
@@ -17,7 +18,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import * as pagefind from 'pagefind'
-import { createServer, type Connect, type PluginOption, type ViteDevServer } from 'vite'
+import { createServer, type Connect, type Plugin, type ViteDevServer } from 'vite'
 import {
   collectLanguages,
   createHighlighterFor,
@@ -90,97 +91,36 @@ function isViteInternalRequest(rawUrl: string): boolean {
   return /[?&](import|direct|raw|url|worker|inline|t=[^&]*)/.test(search)
 }
 
+// pagefind 是模块级单例服务，所有代的索引重建共用这一条串行队列，避免跨代并发 createIndex/close 互相干扰
+let globalSearchQueue: Promise<unknown> = Promise.resolve()
+function enqueueGlobalSearchJob<T>(job: () => Promise<T>): Promise<T> {
+  const next = globalSearchQueue.then(job, job)
+  globalSearchQueue = next.then(
+    () => undefined,
+    () => undefined,
+  )
+  return next
+}
 
-export async function startDevServer(options: {
-  config: DocsConfig
-  configDir: string
-  port?: number
-  host?: string
-  /** 配置文件绝对路径（登记为 Vite 配置依赖监听热重载用） */
-  configPath?: string
-  /** CLI --host 原始值（显式传入时始终优先于配置 host） */
-  cliHost?: string
-}): Promise<ViteDevServer> {
-  const initialConfig = options.config
-  const { configDir } = options
-  const contentDir = resolvePaths(initialConfig, configDir).contentDir
-  const port = options.port ?? 4180
-  const host = options.host ?? initialConfig.host
-  const configFilePath = path.resolve(options.configPath ?? path.join(configDir, 'oaspress.config.ts'))
-  const cliHostOverride = options.cliHost
-
-  // 跨重启代际共享的最小状态：仅最近一次有效配置（供配置写坏回退）与日志去重；
-  // 渲染与中间件闭包只读各自代内的 const 配置，绝不跨代共享可变渲染状态。
-  let lastGoodConfig = initialConfig
-  let lastWarnedHost: string | undefined
-  let lastWarnedContentDir: string | undefined
-  let generation = 0
-  const activeSearchDirs = new Set<string>()
-
-  // 进程退出时统一清理所有尚未随 restart 回收的 dev 搜索临时目录（不阻断退出）
-  process.once('exit', () => {
-    for (const dir of activeSearchDirs) {
-      try {
-        rmSync(dir, { recursive: true, force: true })
-      } catch {
-        // 退出路径尽力而为
-      }
-    }
-    activeSearchDirs.clear()
-  })
-
-  const sitePlugin: PluginOption = {
+/** 创建单代 Vite dev server：配置、语言表、高亮器与管线均为本代独立常量（不跨代共享可变渲染状态）。 */
+async function createSiteViteServer(
+  config: DocsConfig,
+  ctx: {
+    configDir: string
+    port: number
+    host?: string
+    configFilePath: string
+    configDeps: readonly string[]
+    activeSearchDirs: Set<string>
+    requestRestart: () => void
+  },
+): Promise<ViteDevServer> {
+  const { contentDir } = resolvePaths(config, ctx.configDir)
+  const { port, host } = ctx
+  const sitePlugin: Plugin = {
     name: 'oaspress:site-middlewares',
     async configureServer(devServer) {
-      const gen = ++generation
-      devServer.config.logger.info(
-        gen === 1 ? 'oaspress: 初始化站点中间件与渲染管线' : 'oaspress: 配置变更触发 Vite 重启，重新加载配置与渲染管线',
-        { timestamp: true },
-      )
-
-      // 每代重新读盘加载配置（cacheBust 绕过 Node ESM URL 缓存）；
-      // 配置写坏时回退到上一份有效配置并告警，保证重启后服务正常可用。
-      let config: DocsConfig
-      try {
-        config = (await loadConfig(configFilePath, configDir, { cacheBust: true })).config
-        lastGoodConfig = config
-      } catch (error) {
-        config = lastGoodConfig
-        devServer.config.logger.warn(
-          `oaspress: 配置有误，沿用上一份有效配置（修正保存后会自动重启生效）：${error instanceof Error ? error.message : String(error)}`,
-          { timestamp: true },
-        )
-      }
-
-      // contentDir 与监听 host 绑定由进程/Vite root 在启动时建立：这两项改动提示需手动重启，其余配置全部随本代生效
-      const nextContentDir = resolvePaths(config, configDir).contentDir
-      if (nextContentDir !== contentDir && lastWarnedContentDir !== nextContentDir) {
-        lastWarnedContentDir = nextContentDir
-        devServer.config.logger.warn(
-          `oaspress: contentDir 目录切换需重启 dev 生效（当前继续使用 ${contentDir}；其余配置已生效）`,
-          { timestamp: true },
-        )
-      }
-      const nextRequestedHost = cliHostOverride ?? config.host
-      if (nextRequestedHost !== host && lastWarnedHost !== nextRequestedHost) {
-        lastWarnedHost = nextRequestedHost
-        devServer.config.logger.warn(
-          `oaspress: host 监听地址变更需重启 dev 进程改变绑定（当前仍监听 ${host ?? 'localhost'}；其余配置已生效）`,
-          { timestamp: true },
-        )
-      }
-
-      // 将站点配置文件登记为 Vite 原生配置依赖：Vite 自带 handleHMRUpdate 的 isConfigDependency
-      // 分支会在文件变更时自动走 restartServerWithUrls → devServer.restart()（官方串行重启管线）。
-      const normalizedCfgPath = configFilePath.replace(/\\/g, '/')
-      if (!devServer.config.configFileDependencies.includes(normalizedCfgPath)) {
-        devServer.config.configFileDependencies.push(normalizedCfgPath)
-      }
-      devServer.watcher.add(configFilePath)
-
-      // —— 以下为本代独立的配置、语言表、高亮器、Markdown 管线与中间件（全部当代局部变量） ——
       const { locales, localeDirKeys } = resolveLocales(config)
-
       // 预加载高亮器（首扫内容目录全部围栏语言；新增语言需重启 dev）
       const files = await scanContentFiles(contentDir)
       const mdSources = await Promise.all(
@@ -311,14 +251,19 @@ export async function startDevServer(options: {
       const devSearchRoot = searchEnabled
         ? await mkdtemp(path.join(tmpdir(), 'oaspress-search-'))
         : null
-      if (devSearchRoot !== null) activeSearchDirs.add(devSearchRoot)
+      if (devSearchRoot !== null) ctx.activeSearchDirs.add(devSearchRoot)
+
+      let genClosed = false
 
       const renderAllPagesForIndex = async (dir: string): Promise<void> => {
+        if (genClosed) return
         await rm(dir, { recursive: true, force: true })
+        if (genClosed) return
         await mkdir(dir, { recursive: true })
         const currentFiles = await scanContentFiles(contentDir)
         const localeRoutes = await currentLocaleRoutes()
         for (const file of currentFiles) {
+          if (genClosed) return
           const route = routeFromPath(contentDir, file, localeDirKeys)
           const locale = localeForRoute(locales, route)
           const page = file.endsWith('.html')
@@ -336,49 +281,60 @@ export async function startDevServer(options: {
           const outFile =
             route === '/' ? path.join(dir, 'index.html') : path.join(dir, route, 'index.html')
           await mkdir(path.dirname(outFile), { recursive: true })
+          if (genClosed) return
           await writeFile(outFile, html, 'utf8')
         }
       }
 
-      let genClosed = false
       const rebuildDevSearchIndex = async (): Promise<void> => {
         if (genClosed || !devSearchRoot) return
         const started = Date.now()
-        await renderAllPagesForIndex(devSearchRoot)
-        const created = await pagefind.createIndex()
-        if (created.errors.length > 0 || !created.index) {
-          throw new Error(created.errors.join('；') || '未知原因（未返回索引实例）')
+        try {
+          await renderAllPagesForIndex(devSearchRoot)
+          if (genClosed) return
+          const created = await pagefind.createIndex()
+          if (created.errors.length > 0 || !created.index) {
+            throw new Error(created.errors.join('；') || '未知原因（未返回索引实例）')
+          }
+          if (genClosed) return
+          const added = await created.index.addDirectory({ path: devSearchRoot })
+          if (added.errors.length > 0) throw new Error(added.errors.join('；'))
+          if (genClosed) return
+          const written = await created.index.writeFiles({
+            outputPath: path.join(devSearchRoot, 'pagefind'),
+          })
+          if (written.errors.length > 0) throw new Error(written.errors.join('；'))
+          await pagefind.close().catch(() => {})
+          if (!genClosed) {
+            devServer.config.logger.info(
+              `oaspress dev search: indexed ${added.page_count} pages（${Date.now() - started}ms）`,
+              { timestamp: true },
+            )
+          }
+        } finally {
+          // 若任务执行途中本代被 close（devSearchRoot 已被回收目录可能又被本任务重建），兜底确保不残留
+          if (genClosed && devSearchRoot) {
+            await rm(devSearchRoot, { recursive: true, force: true }).catch(() => {})
+          }
         }
-        const added = await created.index.addDirectory({ path: devSearchRoot })
-        if (added.errors.length > 0) throw new Error(added.errors.join('；'))
-        const written = await created.index.writeFiles({
-          outputPath: path.join(devSearchRoot, 'pagefind'),
-        })
-        if (written.errors.length > 0) throw new Error(written.errors.join('；'))
-        await pagefind.close().catch(() => {})
-        devServer.config.logger.info(
-          `oaspress dev search: indexed ${added.page_count} pages（${Date.now() - started}ms）`,
-          { timestamp: true },
-        )
       }
 
-      // 重建队列：串行执行（Pagefind 服务不并发跑）；失败只警告不中断 dev
-      let searchQueue: Promise<void> = Promise.resolve()
+      // 跨代共享串行队列（pagefind 是模块级单例服务，多代重建必须串行，不可并发 createIndex/close）
       const enqueueSearchRebuild = (): void => {
-        if (!devSearchRoot) return
-        searchQueue = searchQueue
-          .then(() => rebuildDevSearchIndex())
-          .catch((error) => {
-            if (!genClosed) devServer.config.logger.warn(
+        if (genClosed || !devSearchRoot) return
+        enqueueGlobalSearchJob(rebuildDevSearchIndex).catch((error) => {
+          if (!genClosed) {
+            devServer.config.logger.warn(
               `dev 搜索索引重建失败（将在下次内容变更后重试）：${error instanceof Error ? error.message : String(error)}`,
               { timestamp: true },
             )
-          })
+          }
+        })
       }
 
       let searchDebounceTimer: NodeJS.Timeout | null = null
       const scheduleSearchRebuild = (): void => {
-        if (!devSearchRoot) return
+        if (genClosed || !devSearchRoot) return
         if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
         searchDebounceTimer = setTimeout(() => {
           searchDebounceTimer = null
@@ -590,6 +546,7 @@ export async function startDevServer(options: {
       const contentChangedPaths = new Set<string>()
       let contentNotifyTimer: NodeJS.Timeout | null = null
       const notifyContentChanged = (): void => {
+        if (genClosed) return
         if (contentNotifyTimer !== null) clearTimeout(contentNotifyTimer)
         contentNotifyTimer = setTimeout(() => {
           if (genClosed) return
@@ -603,6 +560,7 @@ export async function startDevServer(options: {
       // markdown / 自定义页内容变更 → 内容热更新事件 + 防抖重建搜索索引；
       // 站点样式变更 → 整页刷新（构建产物目录里的变更忽略）
       const onWatch = (changed: string): void => {
+        if (genClosed) return
         const normalized = path.normalize(changed)
         if (normalized.includes(`${path.sep}dist${path.sep}`) || normalized.includes(`${path.sep}node_modules${path.sep}`)) {
           return
@@ -624,9 +582,10 @@ export async function startDevServer(options: {
         watcherReady = true
       }
       devServer.watcher.once('ready', markWatcherReady)
-      setTimeout(markWatcherReady, 3000).unref?.()
+      const readyFallbackTimer = setTimeout(markWatcherReady, 3000)
+      readyFallbackTimer.unref?.()
       const onAdd = (changed: string): void => {
-        if (!watcherReady) return
+        if (!watcherReady || genClosed) return
         onWatch(changed)
       }
       devServer.watcher.on('add', onAdd)
@@ -634,16 +593,20 @@ export async function startDevServer(options: {
       devServer.watcher.on('unlink', onWatch)
 
 
-      // 启动本代后台搜索索引构建；本代 watcher 关闭（restart 或 devServer.close）时清理本代定时器与临时目录
       if (devSearchRoot !== null) enqueueSearchRebuild()
 
+      // 配置文件与其本地依赖可能位于 contentDir 之外，全部显式挂到当代 watcher（随本代关闭自动解绑）
+      for (const p of [ctx.configFilePath, ...ctx.configDeps]) devServer.watcher.add(p)
+
+      // 本代资源回收：当代 watcher 关闭（devServer.close 重启或主动关闭）时清理定时器、临时索引与高亮器
       const cleanupGeneration = (): void => {
         if (genClosed) return
         genClosed = true
+        clearTimeout(readyFallbackTimer)
         if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
         if (contentNotifyTimer !== null) clearTimeout(contentNotifyTimer)
         if (devSearchRoot !== null) {
-          activeSearchDirs.delete(devSearchRoot)
+          ctx.activeSearchDirs.delete(devSearchRoot)
           try {
             rmSync(devSearchRoot, { recursive: true, force: true })
           } catch {
@@ -654,31 +617,155 @@ export async function startDevServer(options: {
       }
       devServer.watcher.once('close', cleanupGeneration)
 
-      // configureServer 体内注册 = 前置中间件：抢在 Vite 内部静态文件服务之前。
-      // Vite restart() 会用新一代 middleware stack 整体替换旧栈，中间件闭包互不复用。
+      // configureServer 函数体内注册 = 前置中间件：抢在 Vite 内部静态文件服务之前
       devServer.middlewares.use(docsCssMiddleware)
       devServer.middlewares.use(discoveryMiddleware)
       devServer.middlewares.use(searchIndexMiddleware)
       devServer.middlewares.use(routeMiddleware)
     },
+    // 在插件 hotUpdate 阶段判定配置文件或其本地依赖文件变更 → 调 restartServer
+    async hotUpdate({ file }) {
+      // Vite 对 client 与 ssr 环境各调一次 hotUpdate，只在 client 环境处理避免重复触发/重复告警
+      if (this.environment.name !== 'client') return
+      const toPosix = (p: string): string => p.split(String.fromCharCode(92)).join('/')
+      const norm = toPosix(file)
+      const cfgNorm = toPosix(ctx.configFilePath)
+      const deps = new Set(ctx.configDeps.map(toPosix))
+      if (norm !== cfgNorm && !deps.has(norm)) return
+      this.environment.logger.info(
+        `${path.relative(process.cwd(), file)} changed, restarting server...`,
+        { clear: true, timestamp: true },
+      )
+      ctx.requestRestart()
+      // 返回空列表，阻止 Vite 对配置文件再发默认 HMR 更新
+      return []
+    },
   }
 
-  const server = await createServer({
+  return createServer({
     root: contentDir,
     appType: 'custom',
     // 未提供 host 时不写入 host 键（保持原有配置对象形状与默认行为）
     server: { port, strictPort: true, ...(host ? { host } : {}) },
     plugins: [sitePlugin],
   })
+}
 
-  await server.listen()
-  server.config.logger.info(`oaspress dev → http://localhost:${port}/`, { timestamp: true })
-  // 显式指定监听地址时补充可访问地址提示（上面那行原样保留，便于既有解析与习惯）
-  if (host === '0.0.0.0' || host === '::') {
-    // 通配地址：用 Vite 原生的 Local + Network 地址列表（直接列出本机局域网 IP 访问地址）
-    server.printUrls()
-  } else if (host && host !== 'localhost') {
-    server.config.logger.info(`oaspress dev 监听地址 → http://${host}:${port}/`, { timestamp: true })
+/**
+ * 启动 dev server（长驻进程，启动即返回；进程内 close + recreate 配置热重载）：
+ * - 重读配置失败只输出告警并保留当前 server 继续服务；
+ * - 成功后经 restartPromise 合并并发触发，关闭旧 server 后按新 config 全新创建并监听（contentDir / host 变更同样生效）；
+ * - CLI --host / --port 显式传入时优先于配置（port 不来自配置字段）。
+ */
+export async function startDevServer(options: {
+  config: DocsConfig
+  configDir: string
+  port?: number
+  host?: string
+  configPath?: string
+  configDeps?: string[]
+}): Promise<ViteDevServer> {
+  const { configDir } = options
+  const port = options.port ?? 4180
+  const configPath = path.resolve(options.configPath ?? path.join(configDir, 'oaspress.config.ts'))
+
+  let config = options.config
+  let configDeps = options.configDeps?.length ? options.configDeps : [configPath]
+  let server!: ViteDevServer
+  let restartPromise: Promise<void> | undefined
+  let restartQueued = false
+  let stopped = false
+  const activeSearchDirs = new Set<string>()
+
+  process.once('exit', () => {
+    for (const dir of activeSearchDirs) {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {
+        // 退出路径尽力清理
+      }
+    }
+    activeSearchDirs.clear()
+  })
+
+  async function createDevServer(isRestart: boolean): Promise<void> {
+    const host = options.host ?? config.host
+    server = await createSiteViteServer(config, {
+      configDir,
+      port,
+      host,
+      configFilePath: configPath,
+      configDeps,
+      activeSearchDirs,
+      requestRestart: () => {
+        void restartServer()
+      },
+    })
+    await server.listen(undefined, isRestart)
+    server.config.logger.info(`oaspress dev → http://localhost:${port}/`, { timestamp: true })
+    // 显式指定监听地址时补充可访问地址提示（上面那行原样保留，便于既有解析与习惯）
+    if (host === '0.0.0.0' || host === '::') {
+      server.printUrls()
+    } else if (host && host !== 'localhost') {
+      server.config.logger.info(`oaspress dev 监听地址 → http://${host}:${port}/`, { timestamp: true })
+    }
+    if (isRestart) {
+      server.config.logger.info('oaspress: 配置已重载，dev server 已按新配置重建', { timestamp: true })
+    }
   }
-  return server
+
+  function restartServer(): Promise<void> {
+    if (restartPromise) {
+      restartQueued = true
+      return restartPromise
+    }
+    restartPromise = (async () => {
+      try {
+        do {
+          restartQueued = false
+          let loaded
+          try {
+            loaded = await loadConfig(configPath, configDir)
+          } catch (error) {
+            // 重读配置失败不关闭当前 server、不刷新页面，保留旧服务继续运行
+            server.config.logger.warn(
+              `oaspress: 配置解析失败，保留当前运行中的服务（修正保存后自动重载）：${error instanceof Error ? error.message : String(error)}`,
+              { timestamp: true },
+            )
+            continue
+          }
+          if (stopped || !server.httpServer?.listening) return
+          const nextConfigDeps = loaded.dependencies?.length ? loaded.dependencies : [configPath]
+          // 同刻多文件连续保存去重：重读结果与当前生效配置一致时仅补齐监听依赖，不重复重建 server 与刷新页面
+          if (JSON.stringify(loaded.config) === JSON.stringify(config)) {
+            configDeps = nextConfigDeps
+            for (const p of configDeps) server.watcher.add(p)
+            continue
+          }
+          config = loaded.config
+          configDeps = nextConfigDeps
+          await server.close()
+          await createDevServer(true)
+        } while (restartQueued)
+      } finally {
+        restartPromise = undefined
+      }
+    })()
+    return restartPromise
+  }
+
+  await createDevServer(false)
+
+  // 稳定关闭句柄：server 实例会随配置重建换代，外部调用 close() 应关闭当前活跃代并停止后续热重载
+  const closeCurrent = async (): Promise<void> => {
+    stopped = true
+    await server.close()
+  }
+  return new Proxy({} as ViteDevServer, {
+    get(_t, prop) {
+      if (prop === 'close') return closeCurrent
+      const value = Reflect.get(server, prop)
+      return typeof value === 'function' ? value.bind(server) : value
+    },
+  })
 }
