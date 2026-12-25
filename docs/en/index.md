@@ -16,7 +16,7 @@ static HTML + native Web Components out (the shell is built from
 - **Build-time code highlighting**: fenced code blocks are highlighted by Shiki
   at build time (light / dark dual theme), with line highlight / line focus /
   diff marks / line numbers and a copy button (see the
-  [component demo](/components/demo));
+  [component demo](/en/components/demo));
 - **Content containers**: `::: tip / warning / danger / details` render as
   oas-ui alert and collapsible components;
 - **The shell is components**: top bar, sidebar, on-page TOC, breadcrumb,
@@ -25,7 +25,7 @@ static HTML + native Web Components out (the shell is built from
   the same shell, routing and sidebar behavior;
 - **SEO and discoverability**: canonical / Open Graph / Twitter card / JSON-LD
   at build time, plus `sitemap.xml`, `robots.txt`, `llms.txt`, `llms-full.txt`
-  and per-page markdown mirrors.
+  and per-page markdown mirrors (see [Build & deployment](/en/guide/deployment)).
 
 ::: tip Multi-language
 This site serves Simplified Chinese at `/` and English under `/en`.
@@ -33,7 +33,10 @@ The language switcher in the top bar navigates between translations via the
 SPA router.
 :::
 
-## Next step
+## Next steps
 
-Read the [component demo](/components/demo) for containers, code blocks and
-interactive component samples.
+- [Getting started](/en/guide/getting-started): dependencies, template assets, first config, and CLI.
+- [Configuration reference](/en/guide/configuration): every `DocsConfig` field, layout, spacing, and locales.
+- [Writing pages](/en/guide/authoring): frontmatter, containers, code syntax, demo blocks, and page scripts.
+- [Build & deployment](/en/guide/deployment): output files, SEO / llms, and GitHub Pages / Nginx hosting.
+- [Component demo](/en/components/demo): live containers, code blocks, and component interactions.

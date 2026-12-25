@@ -1,0 +1,180 @@
+---
+title: 构建与部署
+description: oaspress build 产物结构、SEO 与 llms 发现文件、预览验证及 GitHub Pages / Nginx 部署方法
+---
+
+# 构建与部署
+
+oaspress 的构建在本地或 CI 上一次性完成：输出的 `dist/`（即 `outDir`）是纯静态目录，不含 Node 服务端运行要求，可以托管到任何静态 Web 服务器、对象存储或 Pages 服务上。
+
+## 执行构建与预览
+
+```bash
+# 在包含 oaspress.config.ts 的目录执行（或用 --config 指定配置文件）
+oaspress build
+oaspress preview --port 4181
+```
+
+本仓库（monorepo）在根目录执行时：
+
+```bash
+pnpm build      # 先构建 packages/oaspress（tsc），再构建示例站输出到 docs/dist
+pnpm preview    # oaspress preview --port 4181
+```
+
+`build` 阶段依次完成：
+
+1. 解析 `contentDir`（默认 `.`）与 `outDir`（默认 `dist`），相对**配置文件所在目录**计算绝对路径；
+2. 扫描全部 `.md` 与 `.html` 内容文件，收集代码围栏语言并为 Shiki 预加载对应语言；
+3. 校验客户端入口与页面级模块脚本不含 `'@oas-ui/ui'` 全量入口导入（除非 `allowBarrelImport: true`），随后用 Vite 以 `base: './'` 打包客户端入口和全部页面脚本，文件名带 hash；
+4. 渲染所有页面并套用壳层模板，按目录式结构写入 `index.html`，另在根目录写一份 `404.html`；
+5. 写入 SEO 与发现文件（`robots.txt`、可选 `sitemap.xml`、可选 `llms*` 与 `.md` 镜像），最后用 Pagefind 对产物建搜索索引（失败即中止构建）。
+
+::: warning `outDir` 会被清空重建
+Vite 构建配置了 `emptyOutDir: true`（build 时先清空 `outDir`）。请确保 `outDir`（如 `docs/dist`）只用于构建输出，不要把需要保留的手写文件放在里面；手写静态文件请放进 `contentDir/public/`。
+:::
+
+## 构建产物结构
+
+以示例站（配置文件在 `docs/oaspress.config.ts`，`outDir` 默认 `dist`）为例，产物位于 `docs/dist/`：
+
+```text
+docs/dist/
+├── index.html                     # 首页（路由 /）
+├── 404.html                       # 404 页（带 noindex，不进 sitemap / 搜索索引）
+├── guide/
+│   ├── getting-started/index.html # /guide/getting-started
+│   └── ...                        # 其余指南页按目录式落盘
+├── components/demo/index.html     # /components/demo
+├── en/                            # 非 root 语言前缀目录
+│   └── index.html
+├── assets/                        # Vite 打包的 hash JS / CSS 与静态资源
+│   └── client-<hash>.js
+├── pagefind/                      # Pagefind 搜索索引与运行文件（search !== false 时）
+├── favicon.svg                    # public/ 下的文件原样复制到根
+├── og-image.png
+├── robots.txt                     # 总是生成
+├── sitemap.xml                    # 仅配置了 siteUrl 时生成
+├── llms.txt                       # llms !== false 时生成
+├── llms-full.txt                  # llms !== false 时生成（只含 Markdown 页原文）
+└── guide/*.md                     # 每个 Markdown 页的原文镜像（frontmatter 已剥离）
+```
+
+`public/` 目录（位于 `contentDir` 下）里的文件在构建时按原目录结构复制进 `outDir`（先于页面与生成文件写入；若与生成文件同名，如 `sitemap.xml`、`llms.txt`，以框架生成物为准）。`public/` 里的 `.md` 和 `.html` 不会被扫描成内容页，也不要往 `public/` 里放 `index.html`（会覆盖首页）。
+
+## SEO 与 llms 发现配置
+
+### `siteUrl` 开启的绝对 URL 输出
+
+配置 `siteUrl`（如 `https://oaspress.dev`，末尾斜杠自动去掉）后：
+
+- 每页 `<head>` 输出 `<link rel="canonical" href="...">` 与 `og:url`；
+- 生成 `sitemap.xml`（包含全部 `.md` 与 `.html` 页面，不含 404；根路由规范为 `{siteUrl}/`）；
+- `robots.txt` 在 `User-agent: *` 与 `Allow: /` 之后追加 `Sitemap: {siteUrl}/sitemap.xml`；
+- `llms.txt` 中的页面链接使用绝对 URL；多语言且配置 `siteUrl` 时还输出 `hreflang` alternate 链接。
+
+不配 `siteUrl` 时仍会生成 `robots.txt`、`llms.txt` 与 `.md` 镜像，但跳过 canonical、`og:url` 与 `sitemap.xml`，llms 链接退化为站点相对路由。
+
+### head 元信息与 JSON-LD
+
+每页 `<head>` 由构建期生成（SPA 换页时客户端路由同步更新或移除相应标签）：
+
+- `<title>` 与 `meta description`（`description` 按 frontmatter → 语言配置 → 站点描述回退）；
+- Open Graph（`og:type=website`、`og:site_name`、`og:title`、`og:description`、`og:url`、可选 `og:image`）；
+- Twitter card（未配 `ogImage` 时为 `summary`，配了 `ogImage` 时为 `summary_large_image`）；
+- `<meta name="generator" content="oaspress">`；
+- JSON-LD（`application/ld+json`）：`WebSite` + `WebPage`（配了 `author` 时含作者），非首页且能在 sidebar/nav 定位层级时附带 `BreadcrumbList`；JSON 内容做了 `<`/`>`/`&` 安全转义；
+- llms 开启时输出 `<link rel="alternate" type="text/markdown" href="...">` 指向当前页的 `.md` 原文镜像。
+
+### `llms` 配置（面向 LLM 读取）
+
+`llms` 默认开启，设为 `false` 关闭 `llms.txt`、`llms-full.txt`、每页 `.md` 镜像与 head 中的 alternate 链接。设为对象时可覆盖文件头部标题与描述：
+
+```ts
+llms: {
+  title: '我的产品文档',
+  description: '面向开发者的完整使用说明',
+}
+```
+
+- `llms.txt` 按 `sidebar` 分组列出 `- [标题](链接)：描述`，多语言按语言分节，不在 `sidebar` 里的页面归入「其他」（`ui.otherGroup` 可改文案）组。
+- `llms-full.txt` 拼接全部 Markdown 页正文（去掉 frontmatter），自定义 `.html` 页因为没有 Markdown 源文不纳入。
+- 每页 `.md` 镜像按**源文件相对路径**写入（例如路由 `/components` 来自 `components/index.md`，镜像就是 `/components/index.md`；head 里的 alternate 链接与落盘位置严格一致）。
+
+### 搜索索引
+
+`search` 默认开启：构建末尾通过 Pagefind 的 Node API 对 `outDir` 生成静态索引 `outDir/pagefind/`，浏览器端在打开搜索弹层（顶栏按钮或快捷键）时按需动态加载，不打进主客户端包。设 `search: false` 会跳过索引并不渲染顶栏搜索入口。
+
+## 静态托管要求
+
+- **必须通过 HTTP 服务访问**：构建资源引用使用页面相对路径（`./assets/...`），而页面内链接是站点根绝对路径（`/guide/...`）。直接双击 HTML 文件用 `file://` 打开时静态文字能看到，但浏览器会因 `file://` 下模块脚本 CORS 限制而阻止脚本执行和 SPA 跳转。
+- **推荐部署在域名根路径**：由于侧栏、导航和正文链接使用站点根绝对路径 `/...`，部署到 `https://oaspress.dev/` 这类根路径无需额外设置；若挂到 `https://example.com/subpath/` 子路径下，根绝对链接会跳到域名根，需要自行处理前缀。
+- **404 回退**：访问未知路由时应返回 `404.html` 并保持 HTTP 状态码 `404`（内置 `preview` 服务器与 Nginx 标准配置均如此）。
+
+### 方式一：内置 preview 服务器（验证首选）
+
+```bash
+oaspress preview --port 4181 --host localhost
+```
+
+内置 `preview` 直接服务 `outDir`：目录路径自动解析其中的 `index.html`；请求不存在的页面时，若扩展名为空或 `.html`，返回 `404.html` 并带 HTTP `404` 状态（静态资源缺失返回纯文本 404）。
+
+### 方式二：Nginx 托管
+
+把 `outDir` 作为站点根目录：
+
+```nginx
+server {
+    listen 80;
+    server_name oaspress.dev;
+    root /var/www/oaspress/dist;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    error_page 404 /404.html;
+    location = /404.html {
+        internal;
+    }
+}
+```
+
+`$uri/` 命中目录时会由 `index index.html` 找到构建出的 `<route>/index.html`，未知路径交给 `error_page` 输出带 `noindex` 的 `404.html`。
+
+### 方式三：GitHub Pages
+
+1. **构建与发布目录**：在 GitHub Actions 或本地执行 `pnpm build`，把 `outDir`（示例站为 `docs/dist`）发布到 GitHub Pages。
+2. **绑定自定义域名 `oaspress.dev`**：在内容目录的 `public/` 下放一个 `CNAME` 文件，内容为纯域名一行，构建时会被原样复制到产物根目录：
+
+   ```text
+   oaspress.dev
+   ```
+
+   对应路径是 `docs/public/CNAME` → 构建后为 `docs/dist/CNAME`。
+3. **DNS 解析**：在域名注册商 DNS 里把 `oaspress.dev` 的 A/AAAA 记录指向 GitHub Pages 官方 IP，或按 GitHub 文档配置 ALIAS/ANAME；开启 HTTPS（`.dev` 后缀强制要求 HTTPS，GitHub Pages 签好证书后即可正常访问）。
+4. **验证路径**：访问 `/`、任一嵌套指南页、`/en/guide/getting-started`，以及一个故意不存在的地址确认返回自定义 404 页面。
+
+## dev 与 build/preview 的差异
+
+| 方面 | `oaspress dev`（开发模式） | `oaspress build` + `preview`（构建产物） |
+| --- | --- | --- |
+| 页面生成 | 每次请求动态渲染 Markdown 并套壳层 | 预先生成静态 `index.html` |
+| 客户端脚本 | Vite dev server 提供 `/assets/client.ts` 模块图 | 带内容 hash 的静态 JS 文件 |
+| 首帧 CSS | `/docs.css`（`@oas-ui/theme` token + 可选 `fallback/skins/glass` 皮肤层 + `assets/site.css`）合成 | Vite 从 `client.ts` 的 CSS import 抽取出的 stylesheet |
+| 内容热更新 | 改 `.md` / `.html` 后原地替换正文、TOC、上下页与 SEO，**保留滚动位置不整页刷新** | 不适用（预览的是固定构建产物） |
+| 站点样式变更 | `assets/site.css` 修改会触发整页刷新 | 重新 build 后生效 |
+| 站内搜索 | 启动时后台建轻量索引，内容变更防抖重建（就绪前弹层提示「准备中」） | 构建末尾生成 Pagefind 正式索引 |
+| `llms` / `sitemap` / `.md` 镜像 | 按请求动态生成，内容与 build 一致 | 写入 `outDir` 静态文件 |
+
+已知需要**重启 dev** 才生效的改动：配置文件 `oaspress.config.ts` 变更（如 `host`、`shellLayout`、`switchTrigger`、`sidebar` 结构等）、新增此前未使用过的代码高亮语言（dev 高亮语言列表在启动时扫描一次）。dev 下热更新机制（`import.meta.hot`）会在生产构建时被静态消除，不影响产物体积。
+
+## 上线前自检清单
+
+1. `siteUrl` 已改为正式域名（本示例站为 `https://oaspress.dev`）。
+2. `nav` 与每个语言的 `sidebar` 中的链接都指向真实存在的页面（没有跨语言死链）。
+3. 重新执行完整构建，并用 `preview` 验证首页、深层指南页、英文页、自定义页与 404 页面。
+4. 切换浅色 / 深色 / 跟随系统三态，以及切换语言验证页面跳转与侧栏高亮。
+5. 检查 `/sitemap.xml`、`/robots.txt`、`/llms.txt` 与某页的 `.md` 镜像均可正常访问。
+6. 若使用本仓库模板，可运行 `pnpm test:a11y` 对构建产物做 WCAG 2.x A/AA 真实浏览器扫描。

@@ -10,7 +10,7 @@
  *  2. 轮询 HTTP 就绪后用 chromium 扫描页面：
  *     - 桌面 1280×720：每页 light / dark 各一遍（dark = 根元素加 `dark` 类，
  *       与站点主题约定一致），另测 /components/demo 上搜索弹层打开态；
- *     - 移动端 390×844：/ 与 /components/demo light / dark 各一遍，附带横向
+ *     - 移动端 390×844：MOBILE_PAGES（首页、中文指南 4 页、组件演示）light / dark 各一遍，附带横向
  *       溢出门禁（全页 scrollWidth 不得超视口），并扫描移动抽屉打开态（面板 +
  *       遮罩）与关闭验证；
  *     - 主题 auto 态：独立 context（colorScheme=dark、无 localStorage）验证
@@ -57,9 +57,17 @@ const IGNORED_RULES = new Map()
 /** 扫描页面清单（preview 服务器相对路径）。404 用不存在的路由验证。 */
 const SCAN_PAGES = [
   '/',
+  '/guide/getting-started',
+  '/guide/configuration',
+  '/guide/authoring',
+  '/guide/deployment',
   '/components/demo',
   '/custom-page',
   '/en',
+  '/en/guide/getting-started',
+  '/en/guide/configuration',
+  '/en/guide/authoring',
+  '/en/guide/deployment',
   '/en/components/demo',
   '/ar',
   '/no-such-page',
@@ -71,8 +79,15 @@ const SEARCH_HOST_PAGE = '/components/demo'
 /** 导航分组下拉打开态扫描的宿主页面（顶栏含「示例」分组）。 */
 const NAV_DROPDOWN_HOST_PAGE = '/'
 
-/** 移动端（390×844）扫描页面：首页与组件演示（light + dark）。 */
-const MOBILE_PAGES = ['/', '/components/demo']
+/** 移动端（390×844）扫描页面：首页、全部中文指南模板与组件演示（light + dark + 横向溢出）。 */
+const MOBILE_PAGES = [
+  '/',
+  '/guide/getting-started',
+  '/guide/configuration',
+  '/guide/authoring',
+  '/guide/deployment',
+  '/components/demo',
+]
 
 /** 移动端视口（390×844，iPhone 12/13/14 尺寸）。 */
 const MOBILE_VIEWPORT = { width: 390, height: 844 }

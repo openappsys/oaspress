@@ -23,6 +23,7 @@ export default {
   ogImage: '/og-image.png',
   nav: [
     { text: '首页', link: '/' },
+    { text: '指南', link: '/guide/getting-started' },
     {
       // 分组导航（一层）：父项 text + 子项 items；子链接写相对路由即自动加语言前缀
       text: '示例',
@@ -35,7 +36,16 @@ export default {
   ],
   sidebar: [
     // icon：可选，分组 / 子项前导图标（@oas-ui/icons 内置图标名），文档目录示例默认纯文字标题
-    { text: '指南', items: [{ text: '介绍', link: '/' }] },
+    {
+      text: '指南',
+      items: [
+        { text: '介绍', link: '/' },
+        { text: '快速开始', link: '/guide/getting-started' },
+        { text: '配置参考', link: '/guide/configuration' },
+        { text: '页面编写', link: '/guide/authoring' },
+        { text: '构建与部署', link: '/guide/deployment' },
+      ],
+    },
     {
       text: '示例',
       items: [
@@ -73,15 +83,25 @@ export default {
       description: 'Example site of the native, framework-agnostic docs site framework',
       nav: [
         { text: 'Home', link: '/' },
+        { text: 'Guide', link: '/guide/getting-started' },
         {
-          // en 语言内只有组件演示页有翻译：分组只列真实存在的页面，避免死链
+          // 仅列该语言真实存在的翻译页面（自定义页暂无 en 译文，分组里不列），避免死链
           text: 'Examples',
           items: [{ text: 'Component demo', link: '/components/demo' }],
         },
         { text: 'GitHub', link: 'https://github.com/openappsys/oaspress' },
       ],
       sidebar: [
-        { text: 'Guide', items: [{ text: 'Introduction', link: '/' }] },
+        {
+          text: 'Guide',
+          items: [
+            { text: 'Introduction', link: '/' },
+            { text: 'Getting started', link: '/guide/getting-started' },
+            { text: 'Configuration reference', link: '/guide/configuration' },
+            { text: 'Writing pages', link: '/guide/authoring' },
+            { text: 'Build & deployment', link: '/guide/deployment' },
+          ],
+        },
         { text: 'Examples', items: [{ text: 'Component demo', link: '/components/demo' }] },
       ],
       footer: {

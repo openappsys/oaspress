@@ -363,6 +363,23 @@ export class MarkdownPipeline {
       this.knownLangs.add(lang)
     }
     this.md = new MarkdownIt({ html: true, linkify: true })
+    // 表格外包一层可横向滚动且可键盘聚焦的容器：窄屏宽表格不撑破页面，
+    // 键盘用户可 Tab 聚焦后用方向键滚动（满足 scrollable-region-focusable，Safari 亦可键盘滚动）。
+    // 外层为普通 div（不加 role=region，避免多表格产生重复 landmark 标签问题）。
+    const renderTableOpen = this.md.renderer.rules.table_open
+    const renderTableClose = this.md.renderer.rules.table_close
+    this.md.renderer.rules.table_open = (tokens, idx, options, _env, self) => {
+      const inner = renderTableOpen
+        ? renderTableOpen(tokens, idx, options, _env, self)
+        : self.renderToken(tokens, idx, options)
+      return `<div class="docs-table-scroll" tabindex="0">\n${inner}`
+    }
+    this.md.renderer.rules.table_close = (tokens, idx, options, _env, self) => {
+      const inner = renderTableClose
+        ? renderTableClose(tokens, idx, options, _env, self)
+        : self.renderToken(tokens, idx, options)
+      return `${inner}</div>\n`
+    }
     this.md.core.ruler.push('oaspress_heading_anchor', (state: StateCore) => {
       this.collectHeadings(state)
     })

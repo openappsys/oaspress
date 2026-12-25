@@ -519,6 +519,13 @@ main.docs-content:focus {
   text-decoration-color: currentColor;
 }
 
+/* 提示容器内的链接：彩色底色上主色文字对比度不足 AA，改用高对比正文色 +
+   实色下划线作非颜色线索（浅/暗与各类型 alert 底色均满足对比度） */
+.docs-content oas-alert a {
+  color: var(--oas-color-text-primary);
+  text-decoration-color: currentColor;
+}
+
 .docs-content ul,
 .docs-content ol {
   padding-inline-start: 1.5em;
@@ -536,11 +543,33 @@ main.docs-content:focus {
   color: var(--oas-color-text-secondary);
 }
 
+/* 表格外层可横向滚动容器（由 Markdown 管线输出）：键盘 Tab 可聚焦、方向键可滚动 */
+.docs-content .docs-table-scroll {
+  max-width: 100%;
+  margin: 1em 0;
+  overflow-x: auto;
+  border-radius: 6px;
+}
+
+.docs-content .docs-table-scroll:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 2px;
+}
+
+.docs-content .docs-table-scroll table {
+  margin: 0;
+}
+
 .docs-content table {
   border-collapse: collapse;
   width: 100%;
   margin: 1em 0;
   font-size: 14px;
+}
+
+/* 首列多为字段名/包名：保持代码标识完整不断行，说明列自然换行 */
+.docs-content td:first-child code {
+  white-space: nowrap;
 }
 
 .docs-content th,

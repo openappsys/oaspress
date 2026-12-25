@@ -1,0 +1,180 @@
+---
+title: Build & deployment
+description: Output structure of oaspress build, SEO and llms files, local preview checks, and GitHub Pages / Nginx hosting
+---
+
+# Build & deployment
+
+`oaspress build` runs on your machine or in CI and produces a purely static directory (`outDir`, default `dist`). There is no Node server runtime requirement in production — host it on any static web server, object storage bucket, or Pages platform.
+
+## Build and preview commands
+
+```bash
+# Run in the directory containing oaspress.config.ts, or pass --config
+oaspress build
+oaspress preview --port 4181
+```
+
+From this repository's root (monorepo):
+
+```bash
+pnpm build      # Builds packages/oaspress (tsc), then the example site into docs/dist
+pnpm preview    # oaspress preview --port 4181
+```
+
+What `build` does in order:
+
+1. Resolves `contentDir` (default `.`) and `outDir` (default `dist`) to absolute paths relative to the **config file's directory**.
+2. Scans `.md` and `.html` content files and collects fenced code languages for a single preloaded Shiki highlighter.
+3. Runs the `'@oas-ui/ui'` barrel-import guard on the client entry and page scripts (unless `allowBarrelImport: true`), then bundles client and page scripts with Vite (`base: './'`) into hashed asset filenames.
+4. Renders every page into the layout and writes directory-style `index.html` files plus a root `404.html`.
+5. Writes SEO/discovery files (`robots.txt`, optional `sitemap.xml`, optional `llms*` and `.md` mirrors), then builds the Pagefind search index (a failure aborts the build).
+
+::: warning `outDir` is emptied before building
+Vite is configured with `emptyOutDir: true` for `build`. Only point `outDir` (for example `docs/dist`) at dedicated build output directories. Hand-authored static files belong in `contentDir/public/`.
+:::
+
+## Output layout
+
+For the example site (config at `docs/oaspress.config.ts`, default `outDir`):
+
+```text
+docs/dist/
+├── index.html                     # Home (route /)
+├── 404.html                       # 404 page (noindex; excluded from sitemap & search)
+├── guide/
+│   ├── getting-started/index.html # /guide/getting-started
+│   └── ...                        # Other guide routes as <route>/index.html
+├── components/demo/index.html     # /components/demo
+├── en/                            # Non-root locale prefix directories
+│   └── index.html
+├── assets/                        # Hashed JS / CSS bundles from Vite
+│   └── client-<hash>.js
+├── pagefind/                      # Pagefind index & runtime (when search !== false)
+├── favicon.svg                    # Copied from public/
+├── og-image.png
+├── robots.txt                     # Always generated
+├── sitemap.xml                    # Generated only when siteUrl is set
+├── llms.txt                       # When llms !== false
+├── llms-full.txt                  # When llms !== false (Markdown pages only)
+└── guide/*.md                     # Per-page Markdown mirrors (frontmatter stripped)
+```
+
+Files in `public/` (inside `contentDir`) are copied verbatim into `outDir` before pages and generated files are written (generated files win on name collisions such as `sitemap.xml` or `llms.txt`). `.md` and `.html` files inside `public/` are never scanned as content pages, and you must not put an `index.html` in `public/` because it would overwrite the generated home page.
+
+## SEO and llms discovery settings
+
+### Absolute URL output with `siteUrl`
+
+Setting `siteUrl` (for example `https://oaspress.dev`, trailing slashes stripped):
+
+- Adds `<link rel="canonical" href="...">` and `og:url` to every page `<head>`;
+- Writes `sitemap.xml` covering all `.md` and `.html` pages (never 404; the root route is `{siteUrl}/`);
+- Appends `Sitemap: {siteUrl}/sitemap.xml` to `robots.txt` after `User-agent: *` and `Allow: /`;
+- Uses absolute URLs in `llms.txt` and emits `hreflang` alternate links on multi-locale sites.
+
+Without `siteUrl`, `robots.txt`, `llms.txt`, and `.md` mirrors are still generated, while canonical, `og:url`, and `sitemap.xml` are omitted and llms links fall back to site-relative routes.
+
+### Head metadata and JSON-LD
+
+Generated at build time per page (and synced by the SPA router on client navigation):
+
+- `<title>` and `meta description` (`description` fallback: frontmatter → locale → site);
+- Open Graph (`og:type=website`, `og:site_name`, `og:title`, `og:description`, `og:url`, optional `og:image`);
+- Twitter card (`summary` without `ogImage`, `summary_large_image` with `ogImage`);
+- `<meta name="generator" content="oaspress">`;
+- JSON-LD (`application/ld+json`): `WebSite` + `WebPage` (`author` when configured), plus `BreadcrumbList` when the page has a breadcrumb trail in sidebar/nav (omitted on locale home pages). JSON is escaped against `</script>` breakout;
+- With `llms` enabled, `<link rel="alternate" type="text/markdown" href="...">` pointing to the page's `.md` mirror.
+
+### `llms` option (for LLM consumption)
+
+`llms` defaults to enabled. Setting `llms: false` disables `llms.txt`, `llms-full.txt`, per-page `.md` mirrors, and the `text/markdown` alternate links. An object overrides the header title and description:
+
+```ts
+llms: {
+  title: 'My Product Docs',
+  description: 'Complete developer documentation',
+}
+```
+
+- `llms.txt` lists `- [title](url): description` grouped by `sidebar`, split by locale sections on multi-locale sites; pages outside `sidebar` go into an "other" group (`ui.otherGroup`).
+- `llms-full.txt` concatenates Markdown page bodies (frontmatter removed). `.html` custom pages have no Markdown source and are excluded.
+- Per-page `.md` mirrors are written by **source-relative file path** (route `/components` from `components/index.md` → mirror `/components/index.md`), matching the head alternate link.
+
+### Search index
+
+`search` defaults to `true`: after all files are written, Pagefind's Node API indexes `outDir` into `outDir/pagefind/`. Browsers load the index lazily when the search palette opens, so it never enters the main client bundle. `search: false` skips indexing and hides the search entry.
+
+## Static hosting requirements
+
+- **Serve over HTTP**: built asset references use page-relative URLs (`./assets/...`) while internal page links use site-root-absolute paths (`/guide/...`). Double-clicking HTML over `file://` shows static text, but browsers block module scripts and SPA navigation due to CORS.
+- **Deploy at a domain root (recommended)**: because sidebar, nav, and body links use root-absolute `/...` paths, deploying at `https://oaspress.dev/` needs no prefix handling. Hosting under a subpath like `https://example.com/subpath/` makes root-absolute links point to the domain root unless handled separately.
+- **Serve `404.html` with status 404**: unknown routes should return `404.html` with HTTP status `404` (built into `oaspress preview` and standard Nginx configs).
+
+### Option 1: Built-in preview server
+
+```bash
+oaspress preview --port 4181 --host localhost
+```
+
+`preview` serves `outDir` directly: directory paths resolve to their `index.html`; missing page requests (no extension or `.html`) return `404.html` with HTTP `404` (missing static assets get plain-text 404).
+
+### Option 2: Nginx
+
+Use `outDir` as the server root:
+
+```nginx
+server {
+    listen 80;
+    server_name oaspress.dev;
+    root /var/www/oaspress/dist;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    error_page 404 /404.html;
+    location = /404.html {
+        internal;
+    }
+}
+```
+
+`$uri/` matches directories and `index index.html` resolves `<route>/index.html`; unknown paths hit `error_page 404` and return `404.html` with status 404.
+
+### Option 3: GitHub Pages
+
+1. **Build and publish `outDir`**: run `pnpm build` in GitHub Actions (or locally) and publish `outDir` (the example site outputs `docs/dist`) to GitHub Pages.
+2. **Bind the custom domain `oaspress.dev`**: create `CNAME` inside `contentDir/public/` containing the bare domain on one line — it is copied into the root of the build output:
+
+   ```text
+   oaspress.dev
+   ```
+
+   Path mapping: `docs/public/CNAME` → `docs/dist/CNAME` after build.
+3. **DNS and HTTPS**: point `oaspress.dev` A/AAAA records (or ALIAS/ANAME per GitHub's docs) to GitHub Pages at your registrar, then enable HTTPS in repository Pages settings. `.dev` domains require HTTPS.
+4. **Verify**: check `/`, a nested guide route, `/en/guide/getting-started`, and a non-existent URL to confirm the custom 404 page renders with status 404.
+
+## Dev vs build/preview differences
+
+| Aspect | `oaspress dev` | `oaspress build` + `preview` |
+| --- | --- | --- |
+| Page HTML | Rendered on demand per request | Pre-rendered static `index.html` files |
+| Client scripts | Served by Vite dev server at `/assets/client.ts` | Content-hashed static JS files |
+| First-frame CSS | `/docs.css` (`@oas-ui/theme` tokens + optional `fallback`/`skins`/`glass` layers + `assets/site.css`) | Stylesheet extracted by Vite from `client.ts` CSS imports |
+| Content hot reload | `.md` / `.html` edits swap content, TOC, pager, and SEO **in place, preserving scroll position** | Static preview of fixed build output |
+| Site stylesheet edits | `assets/site.css` changes trigger a full page reload | Takes effect after rebuild |
+| Search | Lightweight background index at startup, debounced rebuild on edits ("preparing" message until ready) | Official Pagefind index built at build time |
+| `llms` / `sitemap` / `.md` mirrors | Generated dynamically per request | Written as static files in `outDir` |
+
+Changes that **require restarting `dev`**: editing `oaspress.config.ts` (`host`, `shellLayout`, `switchTrigger`, `sidebar`, etc.) and introducing a new code-fence language that wasn't present at startup (the dev highlighter preloads its language list once). Dev-only hot-reload code (`import.meta.hot`) is statically eliminated from production bundles.
+
+## Pre-launch checklist
+
+1. `siteUrl` points to your real production domain (this example site uses `https://oaspress.dev`).
+2. Every link in `nav` and each locale's `sidebar` targets a page that actually exists (no cross-locale dead links).
+3. Run a fresh `build` and check home, nested guide pages, translated pages, custom pages, and an unknown route with `preview`.
+4. Switch theme through light / dark / auto and switch languages to verify routing and sidebar active states.
+5. Confirm `/sitemap.xml`, `/robots.txt`, `/llms.txt`, and a page's `.md` mirror respond correctly.
+6. In this repository's template, run `pnpm test:a11y` to scan the built pages in a real browser against WCAG 2.x A/AA.

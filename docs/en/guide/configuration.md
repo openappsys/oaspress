@@ -1,0 +1,250 @@
+---
+title: Configuration reference
+description: Types, defaults, and behavior for every DocsConfig field, including layout, spacing, locales, SEO, and build guards
+---
+
+# Configuration reference
+
+The config file defaults to `oaspress.config.ts` and must default-export a `DocsConfig` object. `loadConfig` applies runtime defaults and validates key fields: `sidebar` must be an array (otherwise loading throws), `title` defaults to `'文档站'`, `lang` to `'zh-CN'`, `contentDir` to `'.'`, and `outDir` to `'dist'`.
+
+## Field reference
+
+This table covers all 25 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | `'文档站'` | Site title used for the brand link and `<title>` suffix |
+| `description` | `string` | — | Fallback description when a page has no frontmatter `description` |
+| `lang` | `string` | `'zh-CN'` | Default `html lang`; root locale `lang` fallback |
+| `dir` | `'ltr' \| 'rtl'` | Derived from `lang` | Text direction; RTL primary language tags map to `rtl`; invalid values treated as unset |
+| `nav` | `NavItem[]` | — | Top navigation: single links or one-level dropdown groups |
+| `sidebar` | `SidebarGroup[]` | Required | Left sidebar groups; also defines prev/next pager order and llms groups |
+| `shellLayout` | `'topbar' \| 'sidebar-first'` | `'topbar'` | Shell layout (site-level); invalid values fall back to `'topbar'` |
+| `sidebarTreeLines` | `boolean` | `false` | Vertical connector lines in sidebar groups (site-level); enabled only by `true` |
+| `spacing` | `DocsSpacing` | Layout defaults | Six spacing/width keys (site-level); invalid lengths ignored with a warning |
+| `langSwitch` | `'dropdown' \| 'icon'` | `'dropdown'` | Language switch appearance (site-level); rendered on multi-locale sites only |
+| `themeSwitch` | `'dropdown' \| 'icon'` | `'dropdown'` | Theme mode switch appearance (site-level) |
+| `switchTrigger` | `'click' \| 'hover'` | `'click'` | Trigger mode for `'icon'` dropdowns (site-level); invalid falls back to `'click'` |
+| `footer` | `string \| FooterConfig` | — | Footer text and links; a string equals `{ text }` |
+| `locales` | `Record<string, LocaleOption>` | — | Multi-locale config; multi-locale mode requires an explicit `root` key |
+| `contentDir` | `string` | `'.'` | Content directory relative to the config file directory |
+| `outDir` | `string` | `'dist'` | Output directory relative to the config file directory |
+| `host` | `string` | `'localhost'` | `dev` / `preview` bind address; CLI `--host` wins |
+| `siteUrl` | `string` | — | Canonical site origin (trailing slashes stripped) |
+| `llms` | `boolean \| LlmsOptions` | `true` | Emit llms files and per-page `.md` mirrors; `false` disables all |
+| `author` | `string` | — | Author written into page JSON-LD `author` |
+| `search` | `boolean` | `true` | Pagefind site search; `false` skips indexing and hides the search entry |
+| `allowBarrelImport` | `boolean` | `false` | Allow full `'@oas-ui/ui'` imports in client scripts (site-level) |
+| `favicon` | `string` | — | Favicon URL written to `<link rel="icon">` |
+| `version` | `string \| { text, href? }` | — | Top-bar version badge; empty string or empty `text` is treated as unset |
+| `ogImage` | `string` | — | Social share image for `og:image` and `twitter:image` |
+
+## Navigation and sidebar
+
+### Top `nav` and `footer`
+
+A `NavItem` uses either `link` or `items`: non-empty `items` renders a one-level dropdown (`oas-dropdown`) and ignores `link`; `link` renders a top-bar link.
+
+```ts
+nav: [
+  { text: 'Home', link: '/' },
+  {
+    text: 'Examples',
+    items: [
+      { text: 'Component demo', link: '/components/demo' },
+      { text: 'Custom page', link: '/custom-page' },
+    ],
+  },
+  { text: 'GitHub', link: 'https://github.com/openappsys/oaspress' },
+],
+```
+
+- Links starting with `http://` or `https://` open in a new tab with `target="_blank" rel="noopener noreferrer"`.
+- Internal links use the client SPA router (same-origin, extensionless or `.html`, non-hash). Group dropdown items and triggers sync `aria-current="page"`.
+
+`footer` accepts a string or `{ text?: string, links?: { text: string, link: string }[] }`:
+
+```ts
+footer: {
+  text: 'oaspress docs',
+  links: [
+    { text: 'Getting started', link: '/guide/getting-started' },
+    { text: 'GitHub', link: 'https://github.com/openappsys/oaspress' },
+  ],
+}
+```
+
+### Sidebar `sidebar`
+
+Each `SidebarGroup` is `{ text, items, icon? }` and each `SidebarLink` is `{ text, link, icon? }`:
+
+- **Optional icons**: `icon` takes a built-in `@oas-ui/icons` name, inlined as an SVG at build/runtime. Unknown names are silently omitted; omit `icon` for plain text labels.
+- **Order drives the pager**: prev/next links are computed from the flattened active-locale `sidebar`. Pages not in `sidebar` do not get adjacent-pager entries.
+- **Usable without JS**: the sidebar renders via `<oas-sidenav>` SSR as real `<a>` links at build time; the component enhances it in place after load (no `role="menu"`, links keep native Tab order).
+- **Shape**: one group level with links inside — not a multi-level tree.
+
+## Shell, spacing, and theme controls
+
+### Shell layout `shellLayout` (site-level)
+
+| Value | Structure | Default max width |
+| --- | --- | --- |
+| `'topbar'` (default) | Full-width top bar above left nav / main / right TOC | `1280px` |
+| `'sidebar-first'` | Full-height left rail (brand on top, nav below), sticky top bar on the right above main + TOC | `1440px` |
+
+On mobile (`<=768px`) both layouts hide the desktop sidebar and use the top-bar menu button plus an `oas-drawer` drawer.
+
+### Spacing and widths `spacing` (site-level)
+
+Each key maps to a CSS custom property; unset keys keep the layout's built-in geometry:
+
+| Key | CSS variable | Meaning | Built-in default |
+| --- | --- | --- | --- |
+| `pageMargin` | `--docs-page-gutter` | Outer left/right page margin (top bar row aligns) | Desktop `24px`, mobile `16px` |
+| `maxWidth` | `--docs-layout-max-width` | Max content shell width | `'topbar'` `1280px`, `'sidebar-first'` `1440px` |
+| `sidebarMainGap` | `--docs-sidebar-main-gap` | Gap between left rail border and main start | `'topbar'` `28px`, `'sidebar-first'` `24px` |
+| `mainTocGap` | `--docs-main-toc-gap` | Gap between main end and right TOC | `28px` |
+| `sidebarWidth` | `--docs-sidebar-width` | Sidebar column width | `244px` |
+| `tocWidth` | `--docs-toc-width` | Right TOC column width | `220px` |
+
+Values must be a "number + unit" string with unit `px`, `rem`, `em`, `%`, or `vw` (decimals allowed). **Zero must include a unit (`'0px'`; bare `'0'` is rejected)**. Semicolons, parentheses, `var(...)` and invalid units are ignored with a console warning, and unknown keys are also warned about so typos don't silently pass.
+
+```ts
+spacing: {
+  pageMargin: '32px',
+  maxWidth: '1440px',
+  sidebarMainGap: '32px',
+  mainTocGap: '24px',
+}
+```
+
+### Language & theme controls (site-level)
+
+- `langSwitch` and `themeSwitch` are independent: `'dropdown'` uses a borderless `oas-select`; `'icon'` uses an icon button plus `oas-dropdown` (built-in `translate` glyph for language, sun/moon icon for theme with a three-state `auto` / `light` / `dark` menu).
+- `switchTrigger` applies only to `'icon'` language and theme dropdowns:
+  - `'click'` (default): opens on click only.
+  - `'hover'`: sets `trigger="click hover"`. Hover opens after ~`150ms` and closes after leaving trigger + panel for ~`100ms`; clicking also toggles (the first click after hover-open absorbs the echo instead of closing). Coarse pointers (`pointer: coarse`) automatically switch to tap-to-toggle.
+- Icon dropdowns always include `arrow-point-at-center`, so the bubble arrow points precisely at the icon center.
+- The `version` badge accepts a string or `{ text, href? }` and renders after top nav links and before search. It hides at `<=768px` to keep the top bar compact.
+
+## Locales `locales`
+
+Each key in `locales` defines a URL prefix segment: `root` is the default locale (no prefix, content at the top level of `contentDir`); other keys such as `en` or `ar` serve `/<key>/...` from `contentDir/<key>/`.
+
+Rules:
+
+- **An explicit `root` key enables multi-locale mode.** A legacy object like `{ 'zh-CN': { label: '简体中文' } }` without `root` stays in single-locale mode.
+- Keys must be URL-safe segments matching `/^[A-Za-z][A-Za-z0-9_-]*$/` (letter first, then letters/digits/underscore/hyphen); invalid keys throw an error.
+- `html lang`: `option.lang` first; root falls back to top-level `lang`; other locales default to the key itself (`'en'`).
+- `dir`: `option.dir` first; root falls back to top-level `dir` then `lang` derivation; other locales derive from `lang`. RTL primary tags: `ar / he / fa / ur / ps / sd / ug / yi / dv / ckb / ks`.
+
+Each `LocaleOption` supports:
+
+| Field | Type | Fallback |
+| --- | --- | --- |
+| `label` | `string` (required) | Display label in the language switcher |
+| `lang` | `string` | Fallback chain above |
+| `dir` | `'ltr' \| 'rtl'` | Fallback chain above |
+| `title` | `string` | Top-level `title` |
+| `description` | `string` | Top-level `description` |
+| `nav` | `NavItem[]` | Top-level `nav` (explicit per-locale config recommended) |
+| `sidebar` | `SidebarGroup[]` | Top-level `sidebar` (links get locale prefix added) |
+| `footer` | `string \| FooterConfig` | Top-level `footer` |
+| `ui` | `Partial<UiStrings>` | Overrides keys on the built-in strings (built-in zh / en; unknown languages fall back to English) |
+
+::: warning Link prefixes: automatic in config, manual in Markdown body
+- Links in `nav`, `sidebar`, and `footer` config are locale-relative (`/guide/getting-started`), and non-root locales automatically prepend the prefix (e.g. `/en/guide/getting-started`, and `'/'` becomes `'/en'`). Links already carrying that prefix, `http(s):`, protocol-relative `//` URLs, `#` hashes, `mailto:`, and `tel:` stay unchanged.
+- **Links inside Markdown body are emitted by markdown-it as written and do NOT get the locale prefix added.** In `docs/en/guide/...` body text, write `/en/guide/getting-started` (or an explicit English route) to link to an English page.
+- **Avoid dead sidebar links**: if a locale only translates some pages, list only pages that actually exist in that locale's `sidebar` and `nav`. Falling back to the root sidebar prefixes untranslated routes into dead links. When switching language from a page without a translation, the switcher lands on the target locale's home page.
+:::
+
+`ui` override example (`UiStrings` common keys):
+
+```ts
+locales: {
+  root: { label: '简体中文', lang: 'zh-CN' },
+  en: {
+    label: 'English',
+    lang: 'en',
+    ui: {
+      tocHeading: 'Table of contents',
+      searchNoResults: 'No results for "{query}"', // supports {query}
+      backHome: 'Back to home',
+    },
+  },
+}
+```
+
+All 30 built-in `UiStrings` keys:
+
+```text
+tocHeading, pagerPrev, pagerNext, themeLabel, themeAuto, themeLight, themeDark,
+versionRelease, headingAnchorLabel, backTop, notFoundTitle, notFoundText, backHome,
+home, breadcrumbLabel, footerLinksLabel, skipToContent, sidebarNavLabel, pagerNavLabel,
+copy, copyCodeLabel, langSwitchLabel, searchLabel, searchTooltip, searchPrompt,
+searchNoResults, searchPreparing, searchUnavailable, searchLoadFailed, otherGroup
+```
+
+## Complete configuration example
+
+```ts
+import type { DocsConfig } from 'oaspress'
+
+export default {
+  title: 'OASPress',
+  description: 'Native, framework-agnostic documentation site framework',
+  lang: 'zh-CN',
+  siteUrl: 'https://oaspress.dev',
+  favicon: '/favicon.svg',
+  ogImage: '/og-image.png',
+  author: 'OpenAppSys',
+  search: true,
+  shellLayout: 'sidebar-first',
+  sidebarTreeLines: false,
+  langSwitch: 'icon',
+  themeSwitch: 'icon',
+  switchTrigger: 'hover',
+  version: { text: 'v0.1.0', href: 'https://github.com/openappsys/oaspress/releases' },
+  nav: [
+    { text: 'Home', link: '/' },
+    { text: 'Getting started', link: '/guide/getting-started' },
+  ],
+  sidebar: [
+    {
+      text: 'Guide',
+      items: [
+        { text: 'Introduction', link: '/' },
+        { text: 'Getting started', link: '/guide/getting-started' },
+        { text: 'Configuration reference', link: '/guide/configuration' },
+      ],
+    },
+  ],
+  footer: { text: 'oaspress', links: [{ text: '快速开始', link: '/guide/getting-started' }] },
+  locales: {
+    root: { label: '简体中文', lang: 'zh-CN' },
+    en: {
+      label: 'English',
+      lang: 'en',
+      description: 'A native, framework-agnostic documentation site framework',
+      nav: [{ text: 'Guide', link: '/guide/getting-started' }],
+      sidebar: [
+        {
+          text: 'Guide',
+          items: [
+            { text: 'Getting started', link: '/guide/getting-started' },
+            { text: 'Configuration reference', link: '/guide/configuration' },
+          ],
+        },
+      ],
+    },
+    ar: {
+      label: 'العربية',
+      lang: 'ar', // dir derived as rtl
+      nav: [{ text: 'الرئيسية', link: '/' }],
+      sidebar: [{ text: 'الدليل', items: [{ text: 'مقدمة', link: '/' }] }],
+    },
+  },
+} satisfies DocsConfig
+```
+
+Continue to [Writing pages](/en/guide/authoring) or [Build & deployment](/en/guide/deployment).

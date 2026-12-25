@@ -20,12 +20,12 @@ Web Components（壳层由 [oas-ui](https://oas-ui.dev/) 组件构成），客�
 - **自定义页面**：content 目录里的 `.html` 文件直接作为页面，套同一壳层并参与路由与侧栏；
 - **SEO 与发现性**：构建期补全 canonical / Open Graph（含 `og:image` 分享图）/ Twitter card /
   JSON-LD（WebPage + WebSite + BreadcrumbList 面包屑），产出 `sitemap.xml`、`robots.txt`
-  与 `llms.txt` / `llms-full.txt` / 每页 markdown 镜像（见 README「SEO 与发现性」）。
+  与 `llms.txt` / `llms-full.txt` / 每页 markdown 镜像（见[配置参考](/guide/configuration)与[构建与部署](/guide/deployment)）。
 
-::: tip 快速开始
+::: tip 本仓库本地预览
 在仓库根目录运行 `pnpm dev`，浏览器打开 `http://localhost:4180` 即可预览本站；
 改任何 `.md` 文件，当前页面会原地热更新（保留滚动位置，不整页刷新），
-dev 下站内搜索同样可用（索引在后台自动重建）。
+dev 下站内搜索同样可用（索引在后台自动重建）。从零搭自己的站点见[快速开始](/guide/getting-started)。
 :::
 
 ::: details 它是怎么工作的
@@ -36,4 +36,8 @@ dev 下站内搜索同样可用（索引在后台自动重建）。
 
 ## 下一步
 
-阅读 [组件演示](/components/demo)，查看容器、代码块与组件交互的完整样例。
+- [快速开始](/guide/getting-started)：安装依赖、准备模板资产、第一份配置与 CLI 用法。
+- [配置参考](/guide/configuration)：`DocsConfig` 全部字段、骨架、间距、多语言与 SEO 选项。
+- [页面编写](/guide/authoring)：frontmatter、内容容器、代码块语法、示例块与页面脚本。
+- [构建与部署](/guide/deployment)：产物清单、SEO / llms 文件与 GitHub Pages / Nginx 部署。
+- [组件演示](/components/demo)：容器、代码块与组件交互的完整演示样例。

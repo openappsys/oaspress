@@ -1,0 +1,214 @@
+---
+title: 页面编写
+description: frontmatter、路由内链、内容容器、Shiki 代码块语法、组件示例块与自定义 HTML 页面写法
+---
+
+# 页面编写
+
+内容目录（`contentDir`）下的 `.md` 和 `.html` 文件都会成为站点页面。`.md` 文件经过构建期 Markdown 管线渲染并套用完整壳层；`.html` 文件作为自定义页面原样放入正文容器。
+
+## Frontmatter
+
+文件开头的 frontmatter **只识别 `title` 和 `description` 两个键**，其它键会被忽略。解析方式是逐行匹配 `key: value` 并去掉值首尾的单双引号（不是完整的 YAML 解析器，因此请写单行字符串，不要写多行折叠或嵌套结构）：
+
+```md
+---
+title: 快速开始
+description: 安装与第一个站点
+---
+
+# 快速开始
+```
+
+字段缺省时的回退链：
+
+- 页面标题：`frontmatter.title` → 正文第一个 `# H1` 的纯文本 → 页面路由路径。
+- 页面描述：`frontmatter.description` → 当前语言 `locales.*.description` → 顶层 `config.description` → 空字符串。
+
+## Markdown 与站内链接
+
+Markdown 由 `markdown-it` 渲染，开启 `html: true`（允许正文直接写 HTML 标签）与 `linkify: true`（自动识别正文中的裸链接 URL），支持 GFM 表格与删除线等默认语法。
+
+- **标题与目录**：h2 / h3 自动生成 id 并收集进右侧「本页目录」，标题末尾附带 `#` 锚点链接；h1 用于页面主标题，不进右侧目录。
+- **Markdown 表格**：自动包裹一层 `div.docs-table-scroll`（`tabindex="0"`、带焦点环）横向滚动容器——窄屏宽表格在容器内左右滚动、不撑破页面宽度，键盘 Tab 聚焦后可用方向键滚动表格。
+- **正文内链**：写 `[配置参考](/guide/configuration)` 即可，客户端路由会接管为 SPA 换页。
+  - 路由 URL 不带 `.md` 后缀（`guide/configuration.md` 对应 `/guide/configuration`）。
+  - **英文等非默认语言页面的正文内链不会自动补语言前缀**：在 `docs/en/guide/authoring.md` 里要链到英文配置页，请写 `[Configuration](/en/guide/configuration)`。
+  - 若某个链接不想走 SPA 换页（强制浏览器整页加载），在 HTML `<a>` 标签上加 `data-no-router` 属性即可（模板路由的显式退出通道）。
+
+## 内容容器
+
+框架内置 7 种 `:::` 容器，渲染为 oas-ui 自定义元素（对应组件需在站点 `assets/client.ts` 中注册，模板默认已注册 `oas-alert` 与 `oas-collapsible`）：
+
+| 容器写法 | 渲染组件 | 外观 / 行为 |
+| --- | --- | --- |
+| `::: tip 标题` | `oas-alert type="info"` | 信息提示框（蓝色系 info） |
+| `::: info 标题` | `oas-alert type="info"` | 与 `tip` 相同的 `info` 提示 |
+| `::: success 标题` | `oas-alert type="success"` | 成功提示 |
+| `::: warning 标题` | `oas-alert type="warning"` | 警告提示 |
+| `::: danger 标题` | `oas-alert type="error"` | 危险 / 错误提示 |
+| `::: error 标题` | `oas-alert type="error"` | 与 `danger` 相同的错误提示 |
+| `::: details 标题` | `oas-collapsible` | 折叠面板，**初始为展开**（带 `default-open`），可点击标题收起；不写标题则不设 `header` |
+
+::: tip 下面是真实渲染效果
+容器内部支持 Markdown 列表、粗体、链接与代码段，也可以继续嵌套其它容器。
+:::
+
+::: warning 注意事项示例
+比如某个配置项在修改后需要重启开发服务器才能生效。
+:::
+
+语法规则与已知边界：
+
+- 开标签 `::: 名称 可选标题`（冒号至少 3 个）建议独占一行，关闭标签在行首写 `:::`（无名称）；支持 `::::` 等更多冒号。
+- **嵌套按栈配对**：`:::` 关闭最内层打开的容器，内层关闭后外层继续生效；文末仍未闭合的容器会按逆序自动补闭合，不会吞掉后续文档。
+- 未识别的容器名（如 `::: unknown`）和孤立的 `:::` 按普通文本原样保留。
+- **重要限制：容器预处理器按原始文本行扫描，不跳过代码围栏**。因此在代码块里展示多行 `::: tip` 原文时，不要直接把它放在行首（否则会被替换成 `<oas-alert>` 标签字符串）；本页上面用「语法表格 + 行内代码 + 真实容器」的方式展示，正文引用语法时也优先用 `` `::: tip` `` 行内代码。
+
+下面现场演示一组**嵌套容器**：
+
+::: tip 外层容器
+外层可以放列表：
+
+- 第一项
+- 第二项
+
+::: danger 内层警告容器
+内层 alert 与外层独立闭合，样式底色已做防叠加优化（内层使用不透明等效底色保持对比度达标）。
+:::
+
+回到外层容器继续阅读。
+:::
+
+## 代码块与高亮
+
+代码块在构建期由 Shiki 高亮为静态 HTML（浅色 `github-light`、深色 `github-dark` 双主题，跟随页面 `dark` 类切换），顶部条包含语言标签与「复制」按钮。前端**零高亮器脚本**。构建期还会逐个 token 校验对比度（目标 `5.6:1`，高于 WCAG AA 的 `4.5:1`），对低对比色自动加深或提亮。
+
+常用语言别名会自动映射：`ts`→`typescript`、`js`/`mjs`/`cjs`→`javascript`、`sh`/`shell`/`zsh`→`bash`、`md`→`markdown`、`yml`→`yaml`、`txt`/`plain`/`plaintext`→`text`。未识别的语言会回退为纯文本代码块（仍保留行号与复制功能）。
+
+行级增强支持两种写法，且可以组合：
+
+| 语法（围栏 meta） | 行尾注释标记 | 效果 |
+| --- | --- | --- |
+| ```` ```ts {1,3-5} ```` | `// [!code highlight]` | 行高亮（支持逗号与区间混写） |
+| ```` ```ts focus={2,4-5} ```` | `// [!code focus]` | 行聚焦（加底色标注，不降低其它行透明度） |
+| ```` ```ts add={1} remove={3} ```` | `// [!code ++]` / `// [!code --]` | 按行号或标记标增 / 删（注释标记会被移除） |
+| ```` ```ts diff ````（或语言名直接写 `diff`） | — | 行首 `+` / `-` 标增 / 删底色 |
+| ```` ```ts line-numbers ```` | — | 显示行号（纯 CSS 计数器，横向滚动时行号列固定） |
+
+行尾标记独占一行（去掉前导空格后与标记一致）时作用于下一行。下面是一组真实效果：
+
+```ts {2} focus={5} line-numbers
+export interface SiteMeta {
+  title: string
+  lang: string
+  theme: 'light' | 'dark'
+  nav?: string[] // [!code highlight]
+  author?: string
+}
+```
+
+```diff
+- 旧的配置项
++ 新的配置项
+```
+
+## 使用 oas-ui 组件
+
+`.md` 支持原始 HTML（`html: true`），可以直接写 `<oas-button>` 等自定义元素：
+
+```html
+<oas-button type="primary">主要按钮</oas-button>
+```
+
+::: warning 组件必须先注册，且不能用全量入口
+在正文里写了某个 `<oas-*>` 标签，不代表它自动有交互和样式——必须在站点 `assets/client.ts` 中通过子路径 `import '@oas-ui/ui/<分组>/<组件>'` 引入注册。例如用 `<oas-switch>` 就加 `import '@oas-ui/ui/basic/switch'`（示例站的 `client.ts` 当前注册了 button、alert、drawer、tabs、app-bar、anchor、breadcrumb、back-top、command、dropdown、sidenav、select、code、collapsible 等组件，未注册的组件请先在 `client.ts` 补上再使用）。
+:::
+
+## 示例块 `<oaspress-demo>`（模板自带）
+
+::: info 这是模板提供的组件，不是框架内置标签
+`<oaspress-demo>` 定义在本仓库模板的 `docs/assets/demo-element.ts` 中，并由模板 `client.ts` 调用 `defineDocsDemoElement()` 注册。它不属于 `oaspress` 核心 Markdown 语法——采用本仓库 `docs/` 模板起步的站点可以直接使用；完全自建客户端入口的站点如不需要可忽略本节。
+:::
+
+**开标签与闭标签必须各自独占一行**（中间内容任意；在正文行内代码里提及标签名不会被误认为示例块）：
+
+- 支持 `title="示例标题"` 属性；组件会自动在顶部加标题栏与「查看源码 / 隐藏源码」按钮。
+- 「查看源码」面板展示 HTML 源码（由 `oas-code` 渲染，带复制按钮）。
+- 块内的**内联 `<script>`** 会被额外抽取成独立的脚本源码块展示在 HTML 源码下方，同时脚本本身保留在预览区照常执行（初始加载执行，SPA 离开再回来也会重新执行）；`lang="ts"` 或 `type` 含 `typescript` 时脚本标记为 `ts`。带 `src=` 的外链脚本标签保留原样不抽取。
+
+<oaspress-demo title="可交互示例：点击按钮切换提示">
+<oas-button id="authoring-tip-btn" type="primary">显示一条提示</oas-button>
+<oas-alert id="authoring-tip-alert" type="success" title="已触发" hidden>由示例块内的原生脚本切换显示状态。</oas-alert>
+<script>
+  (function () {
+    var btn = document.getElementById('authoring-tip-btn')
+    var box = document.getElementById('authoring-tip-alert')
+    if (btn && box) {
+      btn.addEventListener('click', function () {
+        box.hidden = !box.hidden
+      })
+    }
+  })()
+</script>
+</oaspress-demo>
+
+<oaspress-demo title="点击计数（纯 JS 内联脚本）">
+<p>当前计数：<strong id="authoring-count-value">0</strong></p>
+<oas-button id="authoring-count-btn">加 1</oas-button>
+<script>
+  var count = 0
+  var btn = document.getElementById('authoring-count-btn')
+  var out = document.getElementById('authoring-count-value')
+  if (btn && out) {
+    btn.addEventListener('click', function () {
+      count += 1
+      out.textContent = String(count)
+    })
+  }
+</script>
+</oaspress-demo>
+
+## 自定义 HTML 页面与页面级模块脚本
+
+在 `contentDir` 下创建 `.html` 文件（如 `custom-page.html`），内容会**原样**放入页面的 `.docs-content`，不经过 Markdown 解析，套与 Markdown 页相同的壳层并参与侧栏高亮、上下页与 SPA 路由：
+
+```html
+---
+title: 自定义页面
+description: 原生 HTML 页面示例
+---
+
+<p>直接写原生 HTML、<code>&lt;style&gt;</code> 或内联 <code>&lt;script&gt;</code>。</p>
+<script>
+  // SPA 换入或 dev 内容热更新替换本页节点时会重新执行
+</script>
+```
+
+自定义 HTML 页的规则：
+
+- `title` 取 frontmatter `title`，其次取正文 `<title>` 标签文本，再退到路由；`description` 取 frontmatter `description` 后走全局回退链。
+- **自定义 HTML 页不提取 h2 / h3 到右侧目录**（右侧目录为空），也不产出 `.md` 镜像、不进 `llms-full.txt`（但会进入 `sitemap.xml` 与 Pagefind 搜索索引）。
+
+### 页面级模块脚本
+
+除了内联 `<script>`，还可以在正文写带 `src` 的模块脚本标签引用 `contentDir` 内的 `.ts` / `.mts` / `.js` / `.mjs` 文件（采用内容根绝对路径，如 `/assets/scripts/counter.ts`）：
+
+```html
+<p><button id="my-btn" type="button">模块计数</button> <span id="my-count">0</span></p>
+<script type="module" src="/assets/scripts/page-counter.ts"></script>
+```
+
+框架在构建期（dev 下由 Vite 直接服务模块）会：
+
+1. 扫描渲染后正文中的 `<script ... src="...">`，只收集 **以 `/` 开头（非 `//`）、扩展名为 `.ts`/`.mts`/`.js`/`.mjs`、文件真实存在于 `contentDir` 内**（防目录穿越）的脚本；
+2. 把它们与 `assets/client.ts` 一起作为独立入口交给 Vite 打包，产出的脚本若有配套 CSS 会合并进该页 `<head>` 样式（与全局样式去重）；
+3. 把页面中的 `src` 改写为带 hash 的产物相对路径（只按页面内 `src="..."` / `src='...'` 原文精确替换，未匹配上的绝对路径原样保留）。
+
+::: tip 在正文里展示脚本标签源码的小细节
+在 fenced 代码块里写 `<script src="...">` 会被转义为 `&lt;script` 与 `&gt;`，不会触发脚本收集。如果是直接在 HTML 正文里用非代码标签形式展示 `<script src="...">` 字样，把属性引号写成 `&quot;`（如 `<script src=&quot;/assets/scripts/x.ts&quot;>`），避免被构建期的精确文本替换误改成产物路径。
+:::
+
+页面脚本文件同样受「禁止全量导入 `'@oas-ui/ui'`」构建门禁约束（除非开启 `allowBarrelImport`）。在脚本里可按需 `import` 依赖；因为换页时脚本会随新页面节点重新执行，写内联脚本时建议用局部变量或 IIFE 封装，避免污染全局或重复绑定 document 级监听。
+
+下一步：[构建与部署](/guide/deployment)。

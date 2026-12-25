@@ -1,0 +1,214 @@
+---
+title: Writing pages
+description: Frontmatter, internal links, containers, Shiki code block syntax, component demo blocks, and custom HTML pages
+---
+
+# Writing pages
+
+Both `.md` and `.html` files under `contentDir` become site pages. Markdown files go through the build-time Markdown pipeline and get the full shell; `.html` files are custom pages whose markup is placed directly into the content area.
+
+## Frontmatter
+
+Frontmatter at the very top of the file recognizes **only `title` and `description`** — other keys are ignored. It parses line by line as `key: value` and strips surrounding single or double quotes (it is not a full YAML parser, so write single-line values rather than folded blocks or nested structures):
+
+```md
+---
+title: Getting started
+description: Installation and first site
+---
+
+# Getting started
+```
+
+Fallback chains when omitted:
+
+- Page title: `frontmatter.title` → plain text of the first `# H1` in the body → route path.
+- Page description: `frontmatter.description` → active `locales.*.description` → `config.description` → empty string.
+
+## Markdown and internal links
+
+Markdown is rendered by `markdown-it` with `html: true` (raw HTML allowed in content) and `linkify: true` (bare URLs become links), plus default GFM tables and strikethrough.
+
+- **Headings & TOC**: h2 / h3 get an id and are collected into the right-hand "On this page" outline, with an appended `#` permalink; h1 is the page heading and does not appear in the right outline.
+- **Markdown tables**: wrapped in a scrollable `div.docs-table-scroll` container (`tabindex="0"` with a focus ring). Wide tables scroll horizontally inside the container without widening the page, and keyboard users can Tab into the container and scroll with arrow keys.
+- **Body links**: `[Configuration](/guide/configuration)` in Chinese pages, or `[Configuration](/en/guide/configuration)` in English pages, navigates via the SPA router.
+  - Routes do not end in `.md` (`guide/configuration.md` is `/guide/configuration`).
+  - **Body links are not locale-prefixed automatically**: inside English Markdown files, include `/en/...` explicitly so links stay in English.
+  - To force a full browser load instead of SPA navigation for a specific link, add `data-no-router` to the HTML `<a>` tag (supported by the template router).
+
+## Content containers
+
+Seven built-in `:::` containers map to oas-ui custom elements (register those components in `assets/client.ts`; the template registers `oas-alert` and `oas-collapsible` already):
+
+| Container syntax | Rendered element | Appearance / behavior |
+| --- | --- | --- |
+| `::: tip Title` | `oas-alert type="info"` | Info callout (info color family) |
+| `::: info Title` | `oas-alert type="info"` | Same `info` callout as `tip` |
+| `::: success Title` | `oas-alert type="success"` | Success callout |
+| `::: warning Title` | `oas-alert type="warning"` | Warning callout |
+| `::: danger Title` | `oas-alert type="error"` | Danger / error callout |
+| `::: error Title` | `oas-alert type="error"` | Same `error` callout as `danger` |
+| `::: details Title` | `oas-collapsible` | Collapsible panel, **initially open** (`default-open`), click header to collapse; omit `Title` to omit `header` |
+
+::: tip Live example
+Containers accept Markdown lists, emphasis, links, inline code, and nested containers.
+:::
+
+::: warning Heads-up
+Use this for settings that require restarting the dev server after changing them.
+:::
+
+Rules and edge cases:
+
+- Opening `::: name Optional title` (3+ colons) on its own line; closing with `:::` (no name) at line start. More colons such as `::::` also work.
+- **Nesting is stack-paired**: bare `:::` closes the innermost open container. Unclosed containers are auto-closed in reverse order at end of file, so they never swallow following sections.
+- Unknown container names (e.g. `::: unknown`) and stray `:::` lines are left as plain text.
+- **Important limitation: the container preprocessor scans raw text lines before Markdown parsing and does not skip code fences.** Writing multi-line `::: tip` lines at column 0 inside a code fence would get replaced with `<oas-alert>` strings. That's why this page shows syntax in a table with inline code — prefer `` `::: tip` `` inline code when quoting syntax.
+
+Here is a **nested container** pair rendered live:
+
+::: tip Outer container
+Outer items:
+
+- First item
+- Second item
+
+::: danger Inner warning
+The inner alert closes independently. Nested alerts use opaque equivalent backgrounds so text contrast stays above WCAG AA.
+:::
+
+Back in the outer container.
+:::
+
+## Code blocks and highlighting
+
+Code blocks are highlighted at build time by Shiki into static HTML (dual `github-light` / `github-dark` themes following the page `dark` class), with a header bar showing the language label and a Copy button. **No highlighter runs in the browser.** At build time every token's contrast ratio is checked (target `5.6:1`, above WCAG AA's `4.5:1`) and darkened or lightened if needed.
+
+Language aliases: `ts`→`typescript`, `js`/`mjs`/`cjs`→`javascript`, `sh`/`shell`/`zsh`→`bash`, `md`→`markdown`, `yml`→`yaml`, `txt`/`plain`/`plaintext`→`text`. Unknown languages fall back to plain text blocks (keeping line numbers and copy support).
+
+Line-level features can be combined and written either as fence meta or inline comment notations:
+
+| Fence meta | Line comment notation | Effect |
+| --- | --- | --- |
+| ```` ```ts {1,3-5} ```` | `// [!code highlight]` | Line highlight (commas and ranges mixable) |
+| ```` ```ts focus={2,4-5} ```` | `// [!code focus]` | Line focus (highlighted background, other lines don't fade) |
+| ```` ```ts add={1} remove={3} ```` | `// [!code ++]` / `// [!code --]` | Diff add/remove by line number or marker (markers stripped) |
+| ```` ```ts diff ```` (or fence language `diff`) | — | Lines starting with `+` / `-` get add/remove backgrounds |
+| ```` ```ts line-numbers ```` | — | Line numbers (pure CSS counter, sticky column during horizontal scroll) |
+
+A notation on its own line (ignoring leading whitespace) applies to the next line. Live examples:
+
+```ts {2} focus={5} line-numbers
+export interface SiteMeta {
+  title: string
+  lang: string
+  theme: 'light' | 'dark'
+  nav?: string[] // [!code highlight]
+  author?: string
+}
+```
+
+```diff
+- oldSetting: true
++ newSetting: true
+```
+
+## Using oas-ui components
+
+Raw HTML is enabled, so you can write `<oas-button>` and other custom elements directly in Markdown:
+
+```html
+<oas-button type="primary">Primary button</oas-button>
+```
+
+::: warning Components must be registered via subpath imports
+Writing an `<oas-*>` tag in content does not register its JavaScript definition or styles on its own. Import the subpath in `assets/client.ts` (e.g. `import '@oas-ui/ui/basic/switch'` for `<oas-switch>`). The example site's `client.ts` already registers button, alert, drawer, tabs, app-bar, anchor, breadcrumb, back-top, command, dropdown, sidenav, select, code, and collapsible; import any other component there first.
+:::
+
+## Demo blocks `<oaspress-demo>` (provided by the template)
+
+::: info A template component, not built-in core syntax
+`<oaspress-demo>` is defined in the repository template at `docs/assets/demo-element.ts` and registered by the template `client.ts` via `defineDocsDemoElement()`. It is not part of core `oaspress` Markdown parsing. Sites starting from this repository's `docs/` template can use it directly; sites with a fully custom `client.ts` can skip this section.
+:::
+
+**Opening and closing tags must each be on their own line** (content lines are unrestricted; mentioning the tag in inline code in prose is never mistaken for a block):
+
+- Supports `title="..."`; the element adds a header bar and a "View source / Hide source" toggle.
+- The source panel shows the HTML source (rendered by `oas-code` with copy support).
+- An **inline `<script>`** inside the block is extracted into a second script source block below the HTML, while the script stays in the preview and runs normally (runs on initial load and again after SPA navigation back to the page). `lang="ts"` or `type` containing `typescript` labels it `ts`; scripts with `src=` stay inline in the HTML source.
+
+<oaspress-demo title="Interactive example: toggle an alert">
+<oas-button id="en-authoring-tip-btn" type="primary">Toggle message</oas-button>
+<oas-alert id="en-authoring-tip-alert" type="success" title="Triggered" hidden>Toggled by a native script inside the demo block.</oas-alert>
+<script>
+  (function () {
+    var btn = document.getElementById('en-authoring-tip-btn')
+    var box = document.getElementById('en-authoring-tip-alert')
+    if (btn && box) {
+      btn.addEventListener('click', function () {
+        box.hidden = !box.hidden
+      })
+    }
+  })()
+</script>
+</oaspress-demo>
+
+<oaspress-demo title="Click counter (inline JS)">
+<p>Count: <strong id="en-authoring-count-value">0</strong></p>
+<oas-button id="en-authoring-count-btn">Add 1</oas-button>
+<script>
+  var count = 0
+  var btn = document.getElementById('en-authoring-count-btn')
+  var out = document.getElementById('en-authoring-count-value')
+  if (btn && out) {
+    btn.addEventListener('click', function () {
+      count += 1
+      out.textContent = String(count)
+    })
+  }
+</script>
+</oaspress-demo>
+
+## Custom HTML pages and page-level module scripts
+
+Create an `.html` file in `contentDir` (for example `custom-page.html`). Its body is placed **verbatim** into `.docs-content` without Markdown parsing, wrapped in the same shell, and participates in sidebar highlighting, pager order, and SPA routing:
+
+```html
+---
+title: Custom page
+description: A plain HTML page
+---
+
+<p>Write plain HTML, <code>&lt;style&gt;</code>, or inline <code>&lt;script&gt;</code>.</p>
+<script>
+  // Re-executes when the page nodes are swapped by SPA navigation or dev hot reload
+</script>
+```
+
+Rules for custom HTML pages:
+
+- `title` comes from frontmatter `title`, then a `<title>` tag in the body, then the route. `description` comes from frontmatter `description` then the global fallback chain.
+- **Custom HTML pages do not extract h2/h3 into the right-hand TOC** (the outline is empty), and do not get `.md` mirrors or appear in `llms-full.txt`. They are included in `sitemap.xml` and the Pagefind search index.
+
+### Page-level module scripts
+
+Instead of (or alongside) inline scripts, reference `.ts` / `.mts` / `.js` / `.mjs` files inside `contentDir` using a content-root-absolute `src`:
+
+```html
+<p><button id="my-btn" type="button">Module counter</button> <span id="my-count">0</span></p>
+<script type="module" src="/assets/scripts/page-counter.ts"></script>
+```
+
+At build time (in `dev` Vite serves them directly as modules), the framework:
+
+1. Scans rendered `<script ... src="...">` tags in body HTML and collects only those with a `/` start (not `//`), an extension of `.ts` / `.mts` / `.js` / `.mjs`, and a real file inside `contentDir` (path-traversal safe);
+2. Bundles them as additional Vite entry points alongside `assets/client.ts`, merging any extracted CSS into that page's `<head>` (deduplicated);
+3. Rewrites the page's `src` to the hashed asset's page-relative URL (matching exact `src="..."` / `src='...'` text; unmatched absolute paths are left untouched).
+
+::: tip Showing script tags as text in HTML body
+Inside fenced code blocks `<script src="...">` is escaped to `&lt;script` and never triggers script collection. If you write literal `<script src="...">` text directly in an HTML body (outside code), write quotes as `&quot;` (for example `<script src=&quot;/assets/scripts/x.ts&quot;>`) so the exact-text `src` rewrite at build time doesn't mistake it for a real script tag.
+:::
+
+Page scripts are subject to the same `'@oas-ui/ui'` barrel-import guard unless `allowBarrelImport` is enabled. Prefer local variables or an IIFE inside inline scripts because scripts re-run whenever their page nodes are inserted again.
+
+Next: [Build & deployment](/en/guide/deployment).

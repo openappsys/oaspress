@@ -1,0 +1,250 @@
+---
+title: 配置参考
+description: DocsConfig 全部字段的类型、默认值与行为说明，含骨架、间距、多语言、SEO 与构建门禁
+---
+
+# 配置参考
+
+站点配置文件默认名为 `oaspress.config.ts`，通过 `default` 导出配置对象（类型为 `DocsConfig`）。`loadConfig` 在运行时补齐默认值并校验关键字段：`sidebar` 必须是数组（缺失会抛错），`title` 缺省为 `'文档站'`，`lang` 缺省为 `'zh-CN'`，`contentDir` 缺省为 `'.'`，`outDir` 缺省为 `'dist'`。
+
+## 全字段速查
+
+下表覆盖 `DocsConfig` 的全部 25 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `title` | `string` | `'文档站'` | 站点标题，用于顶栏品牌与页面 `<title>` 后缀 |
+| `description` | `string` | — | 全局默认描述；页面无 frontmatter `description` 时回退使用 |
+| `lang` | `string` | `'zh-CN'` | 默认语言 `html lang`；多语言 root 未单独设 `lang` 时也用它 |
+| `dir` | `'ltr' \| 'rtl'` | 按 `lang` 推导 | 默认文字方向；RTL 语言主标签自动推导 `rtl`，非法值按未配置处理 |
+| `nav` | `NavItem[]` | — | 顶部导航，支持单链接与一层分组下拉 |
+| `sidebar` | `SidebarGroup[]` | 必填 | 左侧分组导航；同时决定上下页顺序与 llms 分组 |
+| `shellLayout` | `'topbar' \| 'sidebar-first'` | `'topbar'` | 页面骨架（站点级）；非法值回退 `'topbar'` |
+| `sidebarTreeLines` | `boolean` | `false` | 侧栏分组竖向连接线（站点级）；仅 `true` 开启 |
+| `spacing` | `DocsSpacing` | 各骨架默认几何 | 6 个边距与列宽键（站点级），非法长度忽略并告警 |
+| `langSwitch` | `'dropdown' \| 'icon'` | `'dropdown'` | 语言切换控件外观（站点级）；仅多语言站点渲染 |
+| `themeSwitch` | `'dropdown' \| 'icon'` | `'dropdown'` | 主题模式控件外观（站点级） |
+| `switchTrigger` | `'click' \| 'hover'` | `'click'` | `'icon'` 外观下拉的展开方式（站点级）；非法回退 `'click'` |
+| `footer` | `string \| FooterConfig` | — | 页脚文案与链接；字符串等价于 `{ text }` |
+| `locales` | `Record<string, LocaleOption>` | — | 多语言配置；显式含 `root` 键才启用多语言 |
+| `contentDir` | `string` | `'.'` | 内容目录，相对配置文件所在目录 |
+| `outDir` | `string` | `'dist'` | 输出目录，相对配置文件所在目录 |
+| `host` | `string` | `'localhost'` | dev / preview 监听地址；CLI `--host` 优先 |
+| `siteUrl` | `string` | — | 站点规范根 URL（末尾斜杠自动去除） |
+| `llms` | `boolean \| LlmsOptions` | `true` | 是否产出 llms 文件与每页 `.md` 镜像；`false` 全关 |
+| `author` | `string` | — | 作者名，写入页面 JSON-LD 的 `author` |
+| `search` | `boolean` | `true` | Pagefind 站内搜索开关；`false` 跳过索引并隐藏入口 |
+| `allowBarrelImport` | `boolean` | `false` | 是否允许客户端脚本全量导入 `'@oas-ui/ui'`（站点级） |
+| `favicon` | `string` | — | 站点图标地址，写入 `<link rel="icon">` |
+| `version` | `string \| { text, href? }` | — | 顶栏版本徽标；空字符串或空 `text` 视为未配置 |
+| `ogImage` | `string` | — | 社交分享图，写入 `og:image` 与 `twitter:image` |
+
+## 导航与侧栏
+
+### 顶栏导航 `nav` 与页脚 `footer`
+
+`NavItem` 的 `link` 与 `items` 二选一：给非空 `items` 时渲染为一层分组下拉（`oas-dropdown`），`link` 被忽略；给 `link` 时渲染为顶栏链接。
+
+```ts
+nav: [
+  { text: '首页', link: '/' },
+  {
+    text: '示例',
+    items: [
+      { text: '组件演示', link: '/components/demo' },
+      { text: '自定义页面', link: '/custom-page' },
+    ],
+  },
+  { text: 'GitHub', link: 'https://github.com/openappsys/oaspress' },
+],
+```
+
+- 链接以 `http://` 或 `https://` 开头时视为外链，渲染 `target="_blank" rel="noopener noreferrer"`。
+- 站内链接自动走客户端 SPA 路由（同源、无扩展名或 `.html`、非 hash 链接）；点击分组下拉里的子项会同步顶栏与菜单项的 `aria-current="page"`。
+
+`footer` 可以是字符串，或 `{ text?: string, links?: { text: string, link: string }[] }`：
+
+```ts
+footer: {
+  text: 'oaspress 文档站',
+  links: [
+    { text: '快速开始', link: '/guide/getting-started' },
+    { text: 'GitHub', link: 'https://github.com/openappsys/oaspress' },
+  ],
+}
+```
+
+### 左侧边栏 `sidebar`
+
+`sidebar` 由 `SidebarGroup`（`{ text, items, icon? }`）组成，子项 `SidebarLink` 为 `{ text, link, icon? }`：
+
+- **图标可选**：`icon` 填 `@oas-ui/icons` 内置图标名，构建期/运行期查注册表内联为 SVG；未注册的名字静默省略，不写图标则渲染纯文字。
+- **顺序即翻页顺序**：上一页 / 下一页（pager）按当前语言生效的 `sidebar` 扁平展开后推导，当前页不在 `sidebar` 中时不生成对应邻页链接。
+- **无 JS 可用**：侧栏由 `<oas-sidenav>` 在构建期 SSR 直出全部真实 `<a>` 链接，浏览器升级后原位接管折叠增强（无 `role="menu"`，链接保持原生 Tab 顺序）。
+- **层级**：一层分组 + 分组内链接列表，不做多级树嵌套（更深层级可用多个分组或子分组前缀表达）。
+
+## 骨架、间距与主题控件
+
+### 页面骨架 `shellLayout`（站点级）
+
+| 取值 | 布局形态 | 默认版心最大宽度 |
+| --- | --- | --- |
+| `'topbar'`（默认） | 上层通栏顶栏，下层左导航 / 中正文 / 右目录 | `1280px` |
+| `'sidebar-first'` | 左栏通高（上品牌链接、下导航树），右栏上层吸顶顶栏、下层正文与右目录 | `1440px` |
+
+移动端（`<=768px`）两种骨架都隐藏桌面侧栏，统一走顶栏汉堡钮与 `oas-drawer` 抽屉导航。
+
+### 边距与列宽 `spacing`（站点级）
+
+`spacing` 的每个键映射一个 CSS 变量，未设置的键保持当前骨架原有几何不变：
+
+| 键 | 映射 CSS 变量 | 含义 | 未设置时的默认值 |
+| --- | --- | --- | --- |
+| `pageMargin` | `--docs-page-gutter` | 整体左右页边距（顶栏内行同步对齐） | 桌面 `24px`、移动 `16px` |
+| `maxWidth` | `--docs-layout-max-width` | 整体版心最大宽度 | `'topbar'` `1280px`、`'sidebar-first'` `1440px` |
+| `sidebarMainGap` | `--docs-sidebar-main-gap` | 左栏分隔线到正文左缘间距 | `'topbar'` `28px`、`'sidebar-first'` `24px` |
+| `mainTocGap` | `--docs-main-toc-gap` | 正文右缘到右目录左缘间距 | `28px` |
+| `sidebarWidth` | `--docs-sidebar-width` | 侧栏列宽 | `244px` |
+| `tocWidth` | `--docs-toc-width` | 右目录列宽 | `220px` |
+
+合法值必须是「数字 + 单位」字符串：单位为 `px` / `rem` / `em` / `%` / `vw`，允许小数；**`0` 也必须带单位（写 `'0px'`，裸写 `'0'` 会被判非法）**。分号、括号、`var(...)` 或拼错单位都会被忽略并输出告警，白名单外的拼写错误键也会被告警提示，方便及时发现问题。
+
+```ts
+spacing: {
+  pageMargin: '32px',
+  maxWidth: '1440px',
+  sidebarMainGap: '32px',
+  mainTocGap: '24px',
+}
+```
+
+### 语言与主题控件外观（站点级）
+
+- `langSwitch` 与 `themeSwitch` 互相独立：`'dropdown'` 为无边框文字下拉（`oas-select`），`'icon'` 为图标按钮加下拉菜单（语言用内置 `translate` 字形，主题用太阳/月亮图标并在菜单里保留「跟随系统 / 浅色 / 深色」三态）。
+- `switchTrigger` 仅对 `'icon'` 外观的语言与主题下拉生效：
+  - `'click'`（默认）：仅点击展开。
+  - `'hover'`：输出 `trigger="click hover"`，鼠标悬停约 `150ms` 后自动展开、移出后约 `100ms` 关闭，点击同样可开合（悬停展开后的首次点击吸收回声不反手关闭）；触屏（`pointer: coarse`）下自动改为点按切换。
+- 图标下拉恒带 `arrow-point-at-center`，气泡箭头中心精确指向触发图标中心。
+- 版本徽标 `version` 支持字符串或 `{ text, href? }`，位于顶栏导航后、搜索入口前；`<=768px` 时自动隐藏，避免顶栏拥挤。
+
+## 多语言 `locales`
+
+多语言通过 `locales` 对象的键定义 URL 前缀段：`root` 是默认语言（无前缀，内容直接取 `contentDir` 顶层），其余键（如 `en`、`ar`）对应 `/<key>/...` 路由，内容取 `contentDir/<key>/` 同名目录。
+
+启用规则：
+
+- **必须显式声明 `root` 键才进入多语言模式**；只写 `{ 'zh-CN': { label: '简体中文' } }` 这种不含 `root` 的旧格式会按单语言处理。
+- 键必须是 URL 安全段：字母开头，只含字母、数字、下划线或连字符（`/^[A-Za-z][A-Za-z0-9_-]*$/`），非法键会抛出错误。
+- 页面 `html lang`：`option.lang` 优先；root 缺省回退顶层 `lang`，其他语言缺省取键名本身（如 `'en'`）。
+- 文字方向 `dir`：`option.dir` 显式指定优先；root 缺省回退顶层 `dir` 再按 `lang` 推导，其余语言直接按 `lang` 推导。RTL 语言主标签为 `ar / he / fa / ur / ps / sd / ug / yi / dv / ckb / ks`（其余为 `ltr`）。
+
+每个 `LocaleOption` 可配置：
+
+| 字段 | 类型 | 回退规则 |
+| --- | --- | --- |
+| `label` | `string`（必填） | 语言切换控件中显示的名称 |
+| `lang` | `string` | 见上面的回退链 |
+| `dir` | `'ltr' \| 'rtl'` | 见上面的回退链 |
+| `title` | `string` | 缺省回退顶层 `title` |
+| `description` | `string` | 缺省回退顶层 `description` |
+| `nav` | `NavItem[]` | 缺省回退顶层 `nav`（建议各语言显式配置） |
+| `sidebar` | `SidebarGroup[]` | 缺省回退顶层 `sidebar`（链接加语言前缀） |
+| `footer` | `string \| FooterConfig` | 缺省回退顶层 `footer` |
+| `ui` | `Partial<UiStrings>` | 在内置词表上逐键覆盖（内置 zh / en，未知语言回退英文） |
+
+::: warning 链接前缀：配置里自动加，Markdown 正文里不自动加
+- 在 `nav`、`sidebar`、`footer` 配置里写内部相对路由（如 `/guide/getting-started`），非 root 语言会自动补上语言前缀（例如英文站补成 `/en/guide/getting-started`；`'/'` 补成 `'/en'`）。已带该语言前缀的链接、`http(s):`、`//` 外链、`#` 锚点、`mailto:`、`tel:` 保持不变。
+- **Markdown 正文里的链接由 markdown-it 原样渲染，不会自动加语言前缀**。因此英文页面 `docs/en/guide/...` 正文里要链到英文页时，应写 `/en/guide/getting-started`（或显式使用英文路由），避免链回中文页面。
+- **侧栏避免死链**：如果某个语言只翻译了部分页面，请在该语言的 `sidebar` 和 `nav` 中只列出**真实存在翻译的页面**；若省略 `sidebar` 而回退顶层，未翻译的路由加上前缀后会变成死链。语言切换时若目标语言没有当前页的翻译，会跳转到目标语言首页。
+:::
+
+`ui` 覆写示例（`UiStrings` 的常用键）：
+
+```ts
+locales: {
+  root: { label: '简体中文', lang: 'zh-CN' },
+  en: {
+    label: 'English',
+    lang: 'en',
+    ui: {
+      tocHeading: 'Table of contents',
+      searchNoResults: 'No results for "{query}"', // 支持 {query} 占位符
+      backHome: 'Back to home',
+    },
+  },
+}
+```
+
+内置词表共 30 个键，完整清单（`keyof UiStrings`）：
+
+```text
+tocHeading, pagerPrev, pagerNext, themeLabel, themeAuto, themeLight, themeDark,
+versionRelease, headingAnchorLabel, backTop, notFoundTitle, notFoundText, backHome,
+home, breadcrumbLabel, footerLinksLabel, skipToContent, sidebarNavLabel, pagerNavLabel,
+copy, copyCodeLabel, langSwitchLabel, searchLabel, searchTooltip, searchPrompt,
+searchNoResults, searchPreparing, searchUnavailable, searchLoadFailed, otherGroup
+```
+
+## 完整配置示例（含多语言与站点级外观）
+
+```ts
+import type { DocsConfig } from 'oaspress'
+
+export default {
+  title: 'OASPress',
+  description: '原生、框架无关的文档站框架',
+  lang: 'zh-CN',
+  siteUrl: 'https://oaspress.dev',
+  favicon: '/favicon.svg',
+  ogImage: '/og-image.png',
+  author: 'OpenAppSys',
+  search: true,
+  shellLayout: 'sidebar-first',
+  sidebarTreeLines: false,
+  langSwitch: 'icon',
+  themeSwitch: 'icon',
+  switchTrigger: 'hover',
+  version: { text: 'v0.1.0', href: 'https://github.com/openappsys/oaspress/releases' },
+  nav: [
+    { text: '首页', link: '/' },
+    { text: '快速开始', link: '/guide/getting-started' },
+  ],
+  sidebar: [
+    {
+      text: '指南',
+      items: [
+        { text: '介绍', link: '/' },
+        { text: '快速开始', link: '/guide/getting-started' },
+        { text: '配置参考', link: '/guide/configuration' },
+      ],
+    },
+  ],
+  footer: { text: 'oaspress', links: [{ text: '快速开始', link: '/guide/getting-started' }] },
+  locales: {
+    root: { label: '简体中文', lang: 'zh-CN' },
+    en: {
+      label: 'English',
+      lang: 'en',
+      description: 'A native, framework-agnostic documentation site framework',
+      nav: [{ text: 'Guide', link: '/guide/getting-started' }],
+      sidebar: [
+        {
+          text: 'Guide',
+          items: [
+            { text: 'Getting started', link: '/guide/getting-started' },
+            { text: 'Configuration reference', link: '/guide/configuration' },
+          ],
+        },
+      ],
+    },
+    ar: {
+      label: 'العربية',
+      lang: 'ar', // dir 自动推导为 rtl
+      nav: [{ text: 'الرئيسية', link: '/' }],
+      sidebar: [{ text: 'الدليل', items: [{ text: 'مقدمة', link: '/' }] }],
+    },
+  },
+} satisfies DocsConfig
+```
+
+继续阅读：[页面编写](/guide/authoring) 或 [构建与部署](/guide/deployment)。

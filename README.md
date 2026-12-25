@@ -76,7 +76,8 @@
 要求 Node >= 26、pnpm >= 12。
 
 框架包 peer 依赖：`@oas-ui/ui`、`@oas-ui/theme`、`@oas-ui/icons`（>= 2.7.0，
-侧栏 SSR 渲染与图标解析用）与可选的 `typescript`。
+侧栏 SSR 渲染与图标解析用）与可选的 `typescript`；采用本仓库 `docs/` 模板自带的
+`assets/search.ts` 时还需 `@oas-ui/i18n`（组件内置文案语言同步用，见站点「快速开始」页）。
 
 > 依赖说明：框架 npm 包名为 **`oaspress`**（CLI 命令名仍是 `oaspress`，配置文件仍是
 > `oaspress.config.ts`）。当前示例站通过 pnpm `link:` 链接相邻目录 `oas-ui` 的 `@oas-ui/ui`
@@ -99,7 +100,7 @@ pnpm test:a11y  # axe 全页无障碍门禁（light / dark 等）
 仓库结构：
 
 ```
-packages/oaspress/   框架包（npm 包名 oaspress，bin: oaspress）
+packages/oaspress/   框架包（npm 包名 oaspress，bin 命令: oaspress）
   src/cli.ts         CLI 入口（dev / build / preview）
   src/config.ts      加载 oaspress.config.ts（Node 原生 TypeScript）
   src/markdown.ts    markdown-it + 容器插件 + 标题锚点 + Shiki 构建期高亮
@@ -109,7 +110,7 @@ packages/oaspress/   框架包（npm 包名 oaspress，bin: oaspress）
   src/ssg.ts         扫描内容 → 渲染 → Vite 产出客户端资源 → 写 dist
   src/dev.ts         Vite dev server + markdown 路由中间件
   src/preview.ts     内置静态 preview 服务器
-docs/                自托管示例站（消费者）：oaspress.config.ts + markdown + assets/client.ts
+docs/                自托管示例站与框架指南站：oaspress.config.ts + guide/ 指南（中英）+ 示例页 + assets/client.ts
 ```
 
 配置示例（`docs/oaspress.config.ts`）：
@@ -776,12 +777,15 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 
 - **规则集**：`wcag2a` / `wcag2aa` / `wcag21a` / `wcag21aa` / `wcag22aa`；
 - **扫描范围**：
-  - **桌面（1280×720）**：`/`、`/components/demo`、`/custom-page`、`/en`、
-    `/en/components/demo`、`/ar` 与未知路由（404 页），每页 light / dark
+  - **桌面（1280×720）**：`/`、`/guide/getting-started`、`/guide/configuration`、
+    `/guide/authoring`、`/guide/deployment`、`/components/demo`、`/custom-page`、`/en`、
+    `/en/guide/getting-started`、`/en/guide/configuration`、`/en/guide/authoring`、
+    `/en/guide/deployment`、`/en/components/demo`、`/ar` 与未知路由（404 页），每页 light / dark
     （根元素 `dark` 类，与站点主题约定一致）各一遍；另扫 `/components/demo`
     上搜索弹层打开态（light + dark），以及 `/` 上**顶栏导航分组下拉打开态**
     （light + dark，扫描展开后的菜单面板）；
-  - **移动端（390×844）**：`/` 与 `/components/demo` light / dark 各一遍，附带
+  - **移动端（390×844）**：`/`、4 个中文指南页（`/guide/getting-started`、`/guide/configuration`、
+    `/guide/authoring`、`/guide/deployment`）与 `/components/demo` light / dark 各一遍，附带
     **横向溢出门禁**（全页 `scrollWidth` 不得超过视口宽，顶栏拥挤即失败）；并扫描
     移动抽屉打开态（面板 + 遮罩，light）与关闭验证（Esc）；
   - **主题 auto 态**：独立 context（`colorScheme: dark`、不注入 localStorage）验证
