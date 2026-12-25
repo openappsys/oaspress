@@ -82,9 +82,12 @@ export interface LoadedConfig {
 }
 
 /** 解析并校验配置，补齐默认值。 */
+let loadConfigSeq = 0
+
 export async function loadConfig(
   configPath?: string,
   cwd: string = process.cwd(),
+  options?: { cacheBust?: boolean },
 ): Promise<LoadedConfig> {
   const resolved = path.resolve(cwd, configPath ?? 'oaspress.config.ts')
   if (!existsSync(resolved)) {
@@ -92,7 +95,11 @@ export async function loadConfig(
   }
   let mod: { default?: unknown }
   try {
-    mod = (await import(pathToFileURL(resolved).href)) as { default?: unknown }
+    // Node ESM 按完整 URL（含 query）缓存模块：cacheBust 时追加递增查询串触发重新执行，
+    // 同时保留 file:// 协议与原始目录基准（相对 import 与类型擦除行为不变）。
+    const baseUrl = pathToFileURL(resolved).href
+    const url = options?.cacheBust ? `${baseUrl}?oaspress-reload=${Date.now()}-${++loadConfigSeq}` : baseUrl
+    mod = (await import(url)) as { default?: unknown }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     throw new Error(

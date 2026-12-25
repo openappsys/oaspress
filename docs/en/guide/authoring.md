@@ -55,7 +55,7 @@ Containers accept Markdown lists, emphasis, links, inline code, and nested conta
 :::
 
 ::: warning Heads-up
-Use this for settings that require restarting the dev server after changing them.
+Use this for release checks that must be verified before going live.
 :::
 
 Rules and edge cases:

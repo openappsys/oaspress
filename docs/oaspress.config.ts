@@ -14,7 +14,7 @@ export default {
   favicon: '/favicon.svg',
   // 站内搜索（Pagefind 静态索引）：默认开启，显式写出以便演示；false 则跳过索引并隐藏搜索入口
   search: true,
-  // 监听地址：开放局域网 IP 访问（默认仅本机可删去此行；修改后需重启 dev / preview）
+  // 监听地址：开放局域网 IP 访问（默认仅本机可删去此行；host 监听绑定修改需重启 dev 进程生效，其余配置热重载）
   host: '0.0.0.0',
   // 版本标识：顶栏导航后、搜索前渲染版本徽标；外链自动 target=_blank rel=noopener
   version: { text: 'v0.1.0', href: 'https://github.com/openappsys/oaspress/releases' },

@@ -7,6 +7,8 @@ description: Types, defaults, and behavior for every DocsConfig field, including
 
 The config file defaults to `oaspress.config.ts` and must default-export a `DocsConfig` object. `loadConfig` applies runtime defaults and validates key fields: `sidebar` must be an array (otherwise loading throws), `title` defaults to `'文档站'`, `lang` to `'zh-CN'`, `contentDir` to `'.'`, and `outDir` to `'dist'`.
 
+In `dev`, editing the config file automatically hot-reloads it and refreshes the browser page (sidebar, navigation, appearance, spacing, etc. update immediately; only `contentDir` switching and `host` listener binding require a process restart. If the config has a syntax error, the last valid config keeps serving with a terminal warning and recovers once fixed).
+
 ## Field reference
 
 This table covers all 25 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.

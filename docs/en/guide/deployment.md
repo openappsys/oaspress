@@ -168,7 +168,12 @@ server {
 | Search | Lightweight background index at startup, debounced rebuild on edits ("preparing" message until ready) | Official Pagefind index built at build time |
 | `llms` / `sitemap` / `.md` mirrors | Generated dynamically per request | Written as static files in `outDir` |
 
-Changes that **require restarting `dev`**: editing `oaspress.config.ts` (`host`, `shellLayout`, `switchTrigger`, `sidebar`, etc.) and introducing a new code-fence language that wasn't present at startup (the dev highlighter preloads its language list once). Dev-only hot-reload code (`import.meta.hot`) is statically eliminated from production bundles.
+How config and highlighting updates apply in `dev`:
+
+- **Config edits apply automatically**: editing `oaspress.config.ts` (adding/removing sidebar links, `nav`, `shellLayout`, `switchTrigger`, `spacing`, etc.) reloads after a short debounce and triggers a browser full reload — no manual process restart. Highlight languages are also rescanned and rebuilt on config reload.
+- **Broken config never crashes dev**: syntax errors keep serving the last valid config with a terminal warning and recover automatically once fixed and saved.
+- **Only two settings require a process restart**: switching the `contentDir` directory and changing the `host` listener bind (an explicit CLI `--host` always wins over config).
+- Adding a brand-new highlight language only inside content files without touching config still needs a dev restart to colorize (plain-text fallback until then). Dev hot-reload code (`import.meta.hot`) is statically eliminated from production bundles.
 
 ## Pre-launch checklist
 

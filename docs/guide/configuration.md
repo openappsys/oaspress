@@ -7,6 +7,8 @@ description: DocsConfig 全部字段的类型、默认值与行为说明，含�
 
 站点配置文件默认名为 `oaspress.config.ts`，通过 `default` 导出配置对象（类型为 `DocsConfig`）。`loadConfig` 在运行时补齐默认值并校验关键字段：`sidebar` 必须是数组（缺失会抛错），`title` 缺省为 `'文档站'`，`lang` 缺省为 `'zh-CN'`，`contentDir` 缺省为 `'.'`，`outDir` 缺省为 `'dist'`。
 
+dev 模式下修改配置文件会自动热重载并刷新浏览器页面（侧栏、导航、外观、间距等即时更新；仅 `contentDir` 目录切换与 `host` 监听绑定需重启进程改变；配置写坏时沿用上一份有效配置并在终端告警，修好后自动恢复）。
+
 ## 全字段速查
 
 下表覆盖 `DocsConfig` 的全部 25 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。

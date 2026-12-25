@@ -241,8 +241,8 @@ export interface DocsConfig {
    *
    * 仅作用于 `'icon'` 外观的 `langSwitch` / `themeSwitch` 下拉菜单（`oas-dropdown`）；
    * 文字 `'dropdown'` 外观的 `oas-select` 下拉不受影响（始终点击展开）。站点级配置，
-   * 不按语言分别覆写；非法值构建期静默回退 `'click'`；配置在启动时加载，改后需重启
-   * dev / preview 生效。
+   * 不按语言分别覆写；非法值构建期静默回退 `'click'`；dev 下修改自动热重载并刷新页面，
+   * build / preview 产物需重新 build 后查看。
    */
   switchTrigger?: 'click' | 'hover'
   /** 页脚：字符串或 { text, links }。渲染为每页底部的静态页脚。 */
@@ -301,7 +301,8 @@ export interface DocsConfig {
    * dev / preview 服务器监听地址。缺省沿用 Vite 默认 `'localhost'`（仅本机访问，
    * 安全默认）；需要局域网 / 手机 / 其他机器访问时设为 `'0.0.0.0'`（或 `'::'`）；
    * 也可指定具体 IP（如 `'192.0.2.10'` 或 `'127.0.0.1'`）。
-   * CLI `--host` 优先级高于配置；配置在启动时读取，修改后需重启 dev / preview 生效。
+   * CLI `--host` 优先级高于配置；监听绑定在启动时建立——dev 下改 host 时其余页面配置
+   * 照常热重载，但监听地址需重启进程才改变（preview 需重启生效）。
    * 局域网其他机器访问不通时，还需检查系统防火墙是否放行对应端口的入站连接。
    */
   host?: string

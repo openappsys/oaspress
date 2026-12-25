@@ -17,7 +17,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import * as pagefind from 'pagefind'
-import { createServer, type Connect, type ViteDevServer } from 'vite'
+import { createServer, type Connect, type PluginOption, type ViteDevServer } from 'vite'
 import {
   collectLanguages,
   createHighlighterFor,
@@ -37,6 +37,7 @@ import {
   stripFrontmatter,
   type LlmsLocaleSection,
 } from './seo.js'
+import { loadConfig } from './config.js'
 import type { DocsConfig, RenderedPage } from './types.js'
 
 /** 路由 → 内容文件；不存在返回 null。 */
@@ -89,417 +90,577 @@ function isViteInternalRequest(rawUrl: string): boolean {
   return /[?&](import|direct|raw|url|worker|inline|t=[^&]*)/.test(search)
 }
 
-/** 启动 dev server（长驻进程，启动即返回）。 */
+
 export async function startDevServer(options: {
   config: DocsConfig
   configDir: string
   port?: number
   host?: string
+  /** 配置文件绝对路径（登记为 Vite 配置依赖监听热重载用） */
+  configPath?: string
+  /** CLI --host 原始值（显式传入时始终优先于配置 host） */
+  cliHost?: string
 }): Promise<ViteDevServer> {
-  const { config, configDir } = options
-  const { contentDir } = resolvePaths(config, configDir)
+  const initialConfig = options.config
+  const { configDir } = options
+  const contentDir = resolvePaths(initialConfig, configDir).contentDir
   const port = options.port ?? 4180
-  // 监听地址：CLI 已把 --host 与 config.host 合并传入；缺省不写入 server.host（沿用默认仅本机）
-  const host = options.host ?? config.host
-  const { locales, localeDirKeys } = resolveLocales(config)
+  const host = options.host ?? initialConfig.host
+  const configFilePath = path.resolve(options.configPath ?? path.join(configDir, 'oaspress.config.ts'))
+  const cliHostOverride = options.cliHost
 
-  // 预加载高亮器（首扫内容目录全部围栏语言；新增语言需重启 dev）
-  const files = await scanContentFiles(contentDir)
-  const mdSources = await Promise.all(
-    files.filter((file) => file.endsWith('.md')).map((file) => readFile(file, 'utf8')),
-  )
-  const highlighter = await createHighlighterFor(collectLanguages(mdSources))
-  const pipeline = new MarkdownPipeline(highlighter, config)
+  // 跨重启代际共享的最小状态：仅最近一次有效配置（供配置写坏回退）与日志去重；
+  // 渲染与中间件闭包只读各自代内的 const 配置，绝不跨代共享可变渲染状态。
+  let lastGoodConfig = initialConfig
+  let lastWarnedHost: string | undefined
+  let lastWarnedContentDir: string | undefined
+  let generation = 0
+  const activeSearchDirs = new Set<string>()
 
-  // dev 首帧样式：/docs.css = @oas-ui/theme token css + 可选皮肤层（fallback /
-  // skins / glass，theme 包提供则依次拼接，缺省跳过）+ 站点 assets/site.css。
-  // client.ts 里仍保留 CSS import（build 由 Vite 抽取为 stylesheet link；
-  // dev 下 Vite 会再注入一份 style，与 /docs.css 重复但无害）。
-  const require = createRequire(path.join(contentDir, 'package.json'))
-  let themeCssPath: string
-  try {
-    themeCssPath = require.resolve('@oas-ui/theme')
-  } catch {
-    throw new Error(
-      `无法解析 @oas-ui/theme 的 CSS（contentDir: ${contentDir}），请在内容目录安装 @oas-ui/theme 依赖`,
-    )
-  }
-  // 皮肤层样式：可选（theme 包未导出该子路径时跳过，对未用皮肤的站点无副作用）
-  const optionalThemeCssPaths: string[] = []
-  for (const subpath of ['fallback.css', 'skins.css', 'glass.css']) {
-    try {
-      optionalThemeCssPaths.push(require.resolve(`@oas-ui/theme/${subpath}`))
-    } catch {
-      // theme 包无此子路径导出：跳过
-    }
-  }
-  const siteCssPath = path.join(contentDir, 'assets', 'site.css')
-
-  // 当前内容文件清单 → 路由 → 按 locale 分组（语言切换 / hreflang 数据源）
-  const currentLocaleRoutes = async (): Promise<Record<string, string[]>> => {
-    const currentFiles = await scanContentFiles(contentDir)
-    return groupRoutesByLocale(
-      currentFiles.map((file) => routeFromPath(contentDir, file, localeDirKeys)),
-      localeDirKeys,
-    )
-  }
-
-  // 渲染单个路由：md 走 markdown 管线，.html 自定义页原样放正文；
-  // `.md` 后缀请求返回剥离 frontmatter 的 markdown 原文（对应 build 的每页镜像）
-  const renderRoute = async (
-    pathname: string,
-  ): Promise<{ body: string; contentType: 'text/html' | 'text/markdown'; notFound: boolean } | null> => {
-    const wantsMarkdown = pathname.endsWith('.md')
-    // `.md` 镜像请求先剥后缀再解析内容文件（resolveRouteFile 只剥 .html/.htm）
-    const file = resolveRouteFile(
-      contentDir,
-      wantsMarkdown ? pathname.replace(/\.md$/, '') : pathname,
-    )
-    if (!file) return null
-    const route = routeFromPath(contentDir, file, localeDirKeys)
-    const locale = localeForRoute(locales, route)
-    if (wantsMarkdown && file.endsWith('.md')) {
-      return {
-        body: parseFrontmatter(await readFile(file, 'utf8')).body,
-        contentType: 'text/markdown',
-        notFound: false,
+  // 进程退出时统一清理所有尚未随 restart 回收的 dev 搜索临时目录（不阻断退出）
+  process.once('exit', () => {
+    for (const dir of activeSearchDirs) {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {
+        // 退出路径尽力而为
       }
     }
-    let page: RenderedPage
-    if (file.endsWith('.html')) {
-      page = renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
-    } else {
-      page = pipeline.render(await readFile(file, 'utf8'), route, locale)
-    }
-    const assets: PageAssets = { scripts: ['/assets/client.ts'], styles: ['/docs.css'] }
-    const html = renderLayout({
-      ...page,
-      config,
-      assets,
-      pager: buildPager(effectiveSidebar(locale, config), route),
-      localeRoutes: await currentLocaleRoutes(),
-      // markdown 镜像 href 按真实源文件路径给出，与 build 落盘位置 / head alternate 一致
-      markdownHref: file.endsWith('.md')
-        ? `/${path.relative(contentDir, file).replace(/\\/g, '/')}`
-        : undefined,
-      // dev 搜索：入口可加载（索引由后台建，dev 中间件服务 /pagefind/*），
-      // data-search-dev 让客户端在索引未就绪时不作永久失败
-      searchReady: config.search !== false,
-      searchDev: config.search !== false,
-    })
-    return { body: html, contentType: 'text/html', notFound: false }
-  }
+    activeSearchDirs.clear()
+  })
 
-  // 404 布局（与 build 的 dist/404.html 同构：根路由、默认语言文案、无上下页、无面包屑）
-  const notFoundHtml = async (): Promise<string> => {
-    const t = effectiveUiStrings(locales[0]!)
-    const assets: PageAssets = { scripts: ['/assets/client.ts'], styles: ['/docs.css'] }
-    return renderLayout({
-      route: '/',
-      title: t.notFoundTitle,
-      description: '',
-      headings: [],
-      bodyHtml: '',
-      config,
-      assets,
-      pager: { prev: null, next: null },
-      localeRoutes: await currentLocaleRoutes(),
-      // 与 build 的 404 同构：robots noindex
-      noindex: true,
-      // 404 页不存在于侧栏：不传激活值，任何侧栏条目都不高亮
-      sidebarActive: '',
-      // dev 404 同样给可用的搜索入口（索引随 dev 中间件可用）
-      searchReady: config.search !== false,
-      searchDev: config.search !== false,
-      bodyOverride: [
-        `<h1>404</h1>`,
-        `<p class="docs-404-text">${t.notFoundText}</p>`,
-        `<p><a href="/">${t.backHome}</a></p>`,
-      ].join('\n'),
-    })
-  }
+  const sitePlugin: PluginOption = {
+    name: 'oaspress:site-middlewares',
+    async configureServer(devServer) {
+      const gen = ++generation
+      devServer.config.logger.info(
+        gen === 1 ? 'oaspress: 初始化站点中间件与渲染管线' : 'oaspress: 配置变更触发 Vite 重启，重新加载配置与渲染管线',
+        { timestamp: true },
+      )
 
-  /* ── dev 站内搜索：后台轻量索引（临时目录）+ /pagefind/* 中间件 ──────────
-   *
-   * 启动（不阻塞 dev server 监听）把全部路由渲染成不带脚本资源的 HTML 写入
-   * os.tmpdir() 下的临时目录，再用 Pagefind Node API 建索引到 `<临时目录>/pagefind`；
-   * 中间件按请求从磁盘读文件返回（no-store，保证重建后客户端拿到新索引）。
-   * 内容变更（md / html）→ 防抖 500ms 重建（重建串行排队，不并发跑 Pagefind）。
-   * 重建未完成窗口期内客户端加载失败不置永久失败（data-search-dev + 「准备中」提示，
-   * 见 assets/search.ts）。索引不落 dist、不污染 git；进程退出时清理临时目录。
-   */
-
-  const searchEnabled = config.search !== false
-  const devSearchRoot = searchEnabled
-    ? await mkdtemp(path.join(tmpdir(), 'oaspress-search-'))
-    : null
-
-  const renderAllPagesForIndex = async (dir: string): Promise<void> => {
-    await rm(dir, { recursive: true, force: true })
-    await mkdir(dir, { recursive: true })
-    const currentFiles = await scanContentFiles(contentDir)
-    const localeRoutes = await currentLocaleRoutes()
-    for (const file of currentFiles) {
-      const route = routeFromPath(contentDir, file, localeDirKeys)
-      const locale = localeForRoute(locales, route)
-      const page = file.endsWith('.html')
-        ? renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
-        : pipeline.render(await readFile(file, 'utf8'), route, locale)
-      // 索引副本不带脚本资源（爬虫只读 HTML 正文与声明式属性）
-      const html = renderLayout({
-        ...page,
-        config,
-        assets: { scripts: [], styles: [] },
-        pager: buildPager(effectiveSidebar(locale, config), route),
-        localeRoutes,
-        searchReady: false,
-      })
-      const outFile =
-        route === '/' ? path.join(dir, 'index.html') : path.join(dir, route, 'index.html')
-      await mkdir(path.dirname(outFile), { recursive: true })
-      await writeFile(outFile, html, 'utf8')
-    }
-  }
-
-  const rebuildDevSearchIndex = async (): Promise<void> => {
-    if (!devSearchRoot) return
-    const started = Date.now()
-    await renderAllPagesForIndex(devSearchRoot)
-    const created = await pagefind.createIndex()
-    if (created.errors.length > 0 || !created.index) {
-      throw new Error(created.errors.join('；') || '未知原因（未返回索引实例）')
-    }
-    const added = await created.index.addDirectory({ path: devSearchRoot })
-    if (added.errors.length > 0) throw new Error(added.errors.join('；'))
-    const written = await created.index.writeFiles({
-      outputPath: path.join(devSearchRoot, 'pagefind'),
-    })
-    if (written.errors.length > 0) throw new Error(written.errors.join('；'))
-    await pagefind.close().catch(() => {})
-    server.config.logger.info(
-      `oaspress dev search: indexed ${added.page_count} pages（${Date.now() - started}ms）`,
-      { timestamp: true },
-    )
-  }
-
-  // 重建队列：串行执行（Pagefind 服务不并发跑）；失败只警告不中断 dev
-  let searchQueue: Promise<void> = Promise.resolve()
-  const enqueueSearchRebuild = (): void => {
-    if (!devSearchRoot) return
-    searchQueue = searchQueue
-      .then(() => rebuildDevSearchIndex())
-      .catch((error) => {
-        server.config.logger.warn(
-          `dev 搜索索引重建失败（将在下次内容变更后重试）：${error instanceof Error ? error.message : String(error)}`,
+      // 每代重新读盘加载配置（cacheBust 绕过 Node ESM URL 缓存）；
+      // 配置写坏时回退到上一份有效配置并告警，保证重启后服务正常可用。
+      let config: DocsConfig
+      try {
+        config = (await loadConfig(configFilePath, configDir, { cacheBust: true })).config
+        lastGoodConfig = config
+      } catch (error) {
+        config = lastGoodConfig
+        devServer.config.logger.warn(
+          `oaspress: 配置有误，沿用上一份有效配置（修正保存后会自动重启生效）：${error instanceof Error ? error.message : String(error)}`,
           { timestamp: true },
         )
-      })
-  }
+      }
 
-  let searchDebounceTimer: NodeJS.Timeout | null = null
-  const scheduleSearchRebuild = (): void => {
-    if (!devSearchRoot) return
-    if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
-    searchDebounceTimer = setTimeout(() => {
-      searchDebounceTimer = null
-      enqueueSearchRebuild()
-    }, 500)
-  }
-
-  // /pagefind/* 静态服务（临时目录里的索引产物；no-store 保证重建后客户端拿到新索引）
-  const PAGEFIND_MIME: Record<string, string> = {
-    '.js': 'text/javascript; charset=utf-8',
-    '.mjs': 'text/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
-    '.wasm': 'application/wasm',
-    '.pf_meta': 'application/octet-stream',
-    '.pf_index': 'application/octet-stream',
-    '.pf_fragment': 'application/octet-stream',
-  }
-  const searchIndexMiddleware: Connect.NextHandleFunction = (req, res, next) => {
-    if (req.method !== 'GET' || devSearchRoot === null) {
-      next()
-      return
-    }
-    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
-    if (!pathname.startsWith('/pagefind/')) {
-      next()
-      return
-    }
-    void (async () => {
-      const rel = decodeURIComponent(pathname.slice('/pagefind/'.length))
-      const base = path.join(devSearchRoot, 'pagefind')
-      const filePath = path.resolve(base, rel)
-      // 防目录穿越：解析结果必须落在索引目录内
-      if (filePath !== base && !filePath.startsWith(base + path.sep)) {
-        res.statusCode = 403
-        res.end('Forbidden')
-        return
-      }
-      try {
-        const data = await readFile(filePath)
-        const ext = path.extname(filePath).toLowerCase()
-        res.setHeader('Content-Type', PAGEFIND_MIME[ext] ?? 'application/octet-stream')
-        res.setHeader('Cache-Control', 'no-store')
-        res.end(data)
-      } catch {
-        res.statusCode = 404
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-        res.end('pagefind index not ready')
-      }
-    })()
-  }
-
-  // dev 首帧样式（先于 markdown 路由处理）
-  const docsCssMiddleware: Connect.NextHandleFunction = (req, res, next) => {
-    if (req.method !== 'GET') {
-      next()
-      return
-    }
-    const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
-    if (pathname !== '/docs.css') {
-      next()
-      return
-    }
-    void (async () => {
-      const themeCss = await readFile(themeCssPath, 'utf8')
-      const siteCss = await readFile(siteCssPath, 'utf8')
-      const optionalCss = await Promise.all(
-        optionalThemeCssPaths.map(async (file) => await readFile(file, 'utf8')),
-      )
-      res.setHeader('Content-Type', 'text/css; charset=utf-8')
-      res.setHeader('Cache-Control', 'no-store')
-      res.end([themeCss, ...optionalCss, siteCss].join('\n'))
-    })().catch((error) => {
-      res.statusCode = 500
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-      res.end(`样式合成失败：${error instanceof Error ? error.message : String(error)}`)
-    })
-  }
-
-  // llms / SEO 发现文件：dev 按请求动态生成（与 build 写入 dist 的静态产出一致）；
-  // robots.txt 始终可取；sitemap.xml 依赖 config.siteUrl，缺省返回 404
-  const discoveryMiddleware: Connect.NextHandleFunction = (req, res, next) => {
-    void (async () => {
-      if (req.method !== 'GET') {
-        next()
-        return
-      }
-      const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
-      const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
-      const notFound = (text: string): void => {
-        res.statusCode = 404
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-        res.end(text)
-      }
-      if (pathname === '/robots.txt') {
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-        res.setHeader('Cache-Control', 'no-store')
-        res.end(buildRobotsTxt(siteUrl))
-        return
-      }
-      if (pathname === '/sitemap.xml') {
-        if (!siteUrl) {
-          notFound('sitemap.xml 需要 config.siteUrl（构建期才会产出该文件）')
-          return
-        }
-        const routes = (await scanContentFiles(contentDir)).map((file) =>
-          routeFromPath(contentDir, file, localeDirKeys),
+      // contentDir 与监听 host 绑定由进程/Vite root 在启动时建立：这两项改动提示需手动重启，其余配置全部随本代生效
+      const nextContentDir = resolvePaths(config, configDir).contentDir
+      if (nextContentDir !== contentDir && lastWarnedContentDir !== nextContentDir) {
+        lastWarnedContentDir = nextContentDir
+        devServer.config.logger.warn(
+          `oaspress: contentDir 目录切换需重启 dev 生效（当前继续使用 ${contentDir}；其余配置已生效）`,
+          { timestamp: true },
         )
-        res.setHeader('Content-Type', 'application/xml; charset=utf-8')
-        res.setHeader('Cache-Control', 'no-store')
-        res.end(buildSitemapXml(routes, siteUrl))
-        return
       }
-      if (pathname === '/llms.txt' || pathname === '/llms-full.txt') {
+      const nextRequestedHost = cliHostOverride ?? config.host
+      if (nextRequestedHost !== host && lastWarnedHost !== nextRequestedHost) {
+        lastWarnedHost = nextRequestedHost
+        devServer.config.logger.warn(
+          `oaspress: host 监听地址变更需重启 dev 进程改变绑定（当前仍监听 ${host ?? 'localhost'}；其余配置已生效）`,
+          { timestamp: true },
+        )
+      }
+
+      // 将站点配置文件登记为 Vite 原生配置依赖：Vite 自带 handleHMRUpdate 的 isConfigDependency
+      // 分支会在文件变更时自动走 restartServerWithUrls → devServer.restart()（官方串行重启管线）。
+      const normalizedCfgPath = configFilePath.replace(/\\/g, '/')
+      if (!devServer.config.configFileDependencies.includes(normalizedCfgPath)) {
+        devServer.config.configFileDependencies.push(normalizedCfgPath)
+      }
+      devServer.watcher.add(configFilePath)
+
+      // —— 以下为本代独立的配置、语言表、高亮器、Markdown 管线与中间件（全部当代局部变量） ——
+      const { locales, localeDirKeys } = resolveLocales(config)
+
+      // 预加载高亮器（首扫内容目录全部围栏语言；新增语言需重启 dev）
+      const files = await scanContentFiles(contentDir)
+      const mdSources = await Promise.all(
+        files.filter((file) => file.endsWith('.md')).map((file) => readFile(file, 'utf8')),
+      )
+      const highlighter = await createHighlighterFor(collectLanguages(mdSources))
+      const pipeline = new MarkdownPipeline(highlighter, config)
+
+      // dev 首帧样式：/docs.css = @oas-ui/theme token css + 可选皮肤层（fallback /
+      // skins / glass，theme 包提供则依次拼接，缺省跳过）+ 站点 assets/site.css。
+      // client.ts 里仍保留 CSS import（build 由 Vite 抽取为 stylesheet link；
+      // dev 下 Vite 会再注入一份 style，与 /docs.css 重复但无害）。
+      const require = createRequire(path.join(contentDir, 'package.json'))
+      let themeCssPath: string
+      try {
+        themeCssPath = require.resolve('@oas-ui/theme')
+      } catch {
+        throw new Error(
+          `无法解析 @oas-ui/theme 的 CSS（contentDir: ${contentDir}），请在内容目录安装 @oas-ui/theme 依赖`,
+        )
+      }
+      // 皮肤层样式：可选（theme 包未导出该子路径时跳过，对未用皮肤的站点无副作用）
+      const optionalThemeCssPaths: string[] = []
+      for (const subpath of ['fallback.css', 'skins.css', 'glass.css']) {
+        try {
+          optionalThemeCssPaths.push(require.resolve(`@oas-ui/theme/${subpath}`))
+        } catch {
+          // theme 包无此子路径导出：跳过
+        }
+      }
+      const siteCssPath = path.join(contentDir, 'assets', 'site.css')
+
+      // 当前内容文件清单 → 路由 → 按 locale 分组（语言切换 / hreflang 数据源）
+      const currentLocaleRoutes = async (): Promise<Record<string, string[]>> => {
         const currentFiles = await scanContentFiles(contentDir)
-        const listEntries: Array<{ route: string; title: string; description: string }> = []
-        const fullEntries: Array<{
-          route: string
-          title: string
-          description: string
-          markdown: string
-        }> = []
+        return groupRoutesByLocale(
+          currentFiles.map((file) => routeFromPath(contentDir, file, localeDirKeys)),
+          localeDirKeys,
+        )
+      }
+
+      // 渲染单个路由：md 走 markdown 管线，.html 自定义页原样放正文；
+      // `.md` 后缀请求返回剥离 frontmatter 的 markdown 原文（对应 build 的每页镜像）
+      const renderRoute = async (
+        pathname: string,
+      ): Promise<{ body: string; contentType: 'text/html' | 'text/markdown'; notFound: boolean } | null> => {
+        const wantsMarkdown = pathname.endsWith('.md')
+        // `.md` 镜像请求先剥后缀再解析内容文件（resolveRouteFile 只剥 .html/.htm）
+        const file = resolveRouteFile(
+          contentDir,
+          wantsMarkdown ? pathname.replace(/\.md$/, '') : pathname,
+        )
+        if (!file) return null
+        const route = routeFromPath(contentDir, file, localeDirKeys)
+        const locale = localeForRoute(locales, route)
+        if (wantsMarkdown && file.endsWith('.md')) {
+          return {
+            body: parseFrontmatter(await readFile(file, 'utf8')).body,
+            contentType: 'text/markdown',
+            notFound: false,
+          }
+        }
+        let page: RenderedPage
+        if (file.endsWith('.html')) {
+          page = renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
+        } else {
+          page = pipeline.render(await readFile(file, 'utf8'), route, locale)
+        }
+        const assets: PageAssets = { scripts: ['/assets/client.ts'], styles: ['/docs.css'] }
+        const html = renderLayout({
+          ...page,
+          config,
+          assets,
+          pager: buildPager(effectiveSidebar(locale, config), route),
+          localeRoutes: await currentLocaleRoutes(),
+          // markdown 镜像 href 按真实源文件路径给出，与 build 落盘位置 / head alternate 一致
+          markdownHref: file.endsWith('.md')
+            ? `/${path.relative(contentDir, file).replace(/\\/g, '/')}`
+            : undefined,
+          // dev 搜索：入口可加载（索引由后台建，dev 中间件服务 /pagefind/*），
+          // data-search-dev 让客户端在索引未就绪时不作永久失败
+          searchReady: config.search !== false,
+          searchDev: config.search !== false,
+        })
+        return { body: html, contentType: 'text/html', notFound: false }
+      }
+
+      // 404 布局（与 build 的 dist/404.html 同构：根路由、默认语言文案、无上下页、无面包屑）
+      const notFoundHtml = async (): Promise<string> => {
+        const t = effectiveUiStrings(locales[0]!)
+        const assets: PageAssets = { scripts: ['/assets/client.ts'], styles: ['/docs.css'] }
+        return renderLayout({
+          route: '/',
+          title: t.notFoundTitle,
+          description: '',
+          headings: [],
+          bodyHtml: '',
+          config,
+          assets,
+          pager: { prev: null, next: null },
+          localeRoutes: await currentLocaleRoutes(),
+          // 与 build 的 404 同构：robots noindex
+          noindex: true,
+          // 404 页不存在于侧栏：不传激活值，任何侧栏条目都不高亮
+          sidebarActive: '',
+          // dev 404 同样给可用的搜索入口（索引随 dev 中间件可用）
+          searchReady: config.search !== false,
+          searchDev: config.search !== false,
+          bodyOverride: [
+            `<h1>404</h1>`,
+            `<p class="docs-404-text">${t.notFoundText}</p>`,
+            `<p><a href="/">${t.backHome}</a></p>`,
+          ].join('\n'),
+        })
+      }
+
+      /* ── dev 站内搜索：后台轻量索引（临时目录）+ /pagefind/* 中间件 ──────────
+       *
+       * 启动（不阻塞 dev server 监听）把全部路由渲染成不带脚本资源的 HTML 写入
+       * os.tmpdir() 下的临时目录，再用 Pagefind Node API 建索引到 `<临时目录>/pagefind`；
+       * 中间件按请求从磁盘读文件返回（no-store，保证重建后客户端拿到新索引）。
+       * 内容变更（md / html）→ 防抖 500ms 重建（重建串行排队，不并发跑 Pagefind）。
+       * 重建未完成窗口期内客户端加载失败不置永久失败（data-search-dev + 「准备中」提示，
+       * 见 assets/search.ts）。索引不落 dist、不污染 git；进程退出时清理临时目录。
+       */
+
+      const searchEnabled = config.search !== false
+      const devSearchRoot = searchEnabled
+        ? await mkdtemp(path.join(tmpdir(), 'oaspress-search-'))
+        : null
+      if (devSearchRoot !== null) activeSearchDirs.add(devSearchRoot)
+
+      const renderAllPagesForIndex = async (dir: string): Promise<void> => {
+        await rm(dir, { recursive: true, force: true })
+        await mkdir(dir, { recursive: true })
+        const currentFiles = await scanContentFiles(contentDir)
+        const localeRoutes = await currentLocaleRoutes()
         for (const file of currentFiles) {
           const route = routeFromPath(contentDir, file, localeDirKeys)
           const locale = localeForRoute(locales, route)
-          const source = await readFile(file, 'utf8')
-          if (file.endsWith('.html')) {
-            const page = renderCustomHtmlPage(source, route, config, locale)
-            listEntries.push({ route, title: page.title, description: page.description })
-          } else {
-            const page = pipeline.render(source, route, locale)
-            listEntries.push({ route, title: page.title, description: page.description })
-            fullEntries.push({
-              route,
-              title: page.title,
-              description: page.description,
-              markdown: stripFrontmatter(source),
-            })
+          const page = file.endsWith('.html')
+            ? renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
+            : pipeline.render(await readFile(file, 'utf8'), route, locale)
+          // 索引副本不带脚本资源（爬虫只读 HTML 正文与声明式属性）
+          const html = renderLayout({
+            ...page,
+            config,
+            assets: { scripts: [], styles: [] },
+            pager: buildPager(effectiveSidebar(locale, config), route),
+            localeRoutes,
+            searchReady: false,
+          })
+          const outFile =
+            route === '/' ? path.join(dir, 'index.html') : path.join(dir, route, 'index.html')
+          await mkdir(path.dirname(outFile), { recursive: true })
+          await writeFile(outFile, html, 'utf8')
+        }
+      }
+
+      let genClosed = false
+      const rebuildDevSearchIndex = async (): Promise<void> => {
+        if (genClosed || !devSearchRoot) return
+        const started = Date.now()
+        await renderAllPagesForIndex(devSearchRoot)
+        const created = await pagefind.createIndex()
+        if (created.errors.length > 0 || !created.index) {
+          throw new Error(created.errors.join('；') || '未知原因（未返回索引实例）')
+        }
+        const added = await created.index.addDirectory({ path: devSearchRoot })
+        if (added.errors.length > 0) throw new Error(added.errors.join('；'))
+        const written = await created.index.writeFiles({
+          outputPath: path.join(devSearchRoot, 'pagefind'),
+        })
+        if (written.errors.length > 0) throw new Error(written.errors.join('；'))
+        await pagefind.close().catch(() => {})
+        devServer.config.logger.info(
+          `oaspress dev search: indexed ${added.page_count} pages（${Date.now() - started}ms）`,
+          { timestamp: true },
+        )
+      }
+
+      // 重建队列：串行执行（Pagefind 服务不并发跑）；失败只警告不中断 dev
+      let searchQueue: Promise<void> = Promise.resolve()
+      const enqueueSearchRebuild = (): void => {
+        if (!devSearchRoot) return
+        searchQueue = searchQueue
+          .then(() => rebuildDevSearchIndex())
+          .catch((error) => {
+            if (!genClosed) devServer.config.logger.warn(
+              `dev 搜索索引重建失败（将在下次内容变更后重试）：${error instanceof Error ? error.message : String(error)}`,
+              { timestamp: true },
+            )
+          })
+      }
+
+      let searchDebounceTimer: NodeJS.Timeout | null = null
+      const scheduleSearchRebuild = (): void => {
+        if (!devSearchRoot) return
+        if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
+        searchDebounceTimer = setTimeout(() => {
+          searchDebounceTimer = null
+          enqueueSearchRebuild()
+        }, 500)
+      }
+
+      // /pagefind/* 静态服务（临时目录里的索引产物；no-store 保证重建后客户端拿到新索引）
+      const PAGEFIND_MIME: Record<string, string> = {
+        '.js': 'text/javascript; charset=utf-8',
+        '.mjs': 'text/javascript; charset=utf-8',
+        '.css': 'text/css; charset=utf-8',
+        '.json': 'application/json; charset=utf-8',
+        '.wasm': 'application/wasm',
+        '.pf_meta': 'application/octet-stream',
+        '.pf_index': 'application/octet-stream',
+        '.pf_fragment': 'application/octet-stream',
+      }
+      const searchIndexMiddleware: Connect.NextHandleFunction = (req, res, next) => {
+        if (req.method !== 'GET' || devSearchRoot === null) {
+          next()
+          return
+        }
+        const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+        if (!pathname.startsWith('/pagefind/')) {
+          next()
+          return
+        }
+        void (async () => {
+          const rel = decodeURIComponent(pathname.slice('/pagefind/'.length))
+          const base = path.join(devSearchRoot, 'pagefind')
+          const filePath = path.resolve(base, rel)
+          // 防目录穿越：解析结果必须落在索引目录内
+          if (filePath !== base && !filePath.startsWith(base + path.sep)) {
+            res.statusCode = 403
+            res.end('Forbidden')
+            return
+          }
+          try {
+            const data = await readFile(filePath)
+            const ext = path.extname(filePath).toLowerCase()
+            res.setHeader('Content-Type', PAGEFIND_MIME[ext] ?? 'application/octet-stream')
+            res.setHeader('Cache-Control', 'no-store')
+            res.end(data)
+          } catch {
+            res.statusCode = 404
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+            res.end('pagefind index not ready')
+          }
+        })()
+      }
+
+      // dev 首帧样式（先于 markdown 路由处理）
+      const docsCssMiddleware: Connect.NextHandleFunction = (req, res, next) => {
+        if (req.method !== 'GET') {
+          next()
+          return
+        }
+        const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+        if (pathname !== '/docs.css') {
+          next()
+          return
+        }
+        void (async () => {
+          const themeCss = await readFile(themeCssPath, 'utf8')
+          const siteCss = await readFile(siteCssPath, 'utf8')
+          const optionalCss = await Promise.all(
+            optionalThemeCssPaths.map(async (file) => await readFile(file, 'utf8')),
+          )
+          res.setHeader('Content-Type', 'text/css; charset=utf-8')
+          res.setHeader('Cache-Control', 'no-store')
+          res.end([themeCss, ...optionalCss, siteCss].join('\n'))
+        })().catch((error) => {
+          res.statusCode = 500
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+          res.end(`样式合成失败：${error instanceof Error ? error.message : String(error)}`)
+        })
+      }
+
+      // llms / SEO 发现文件：dev 按请求动态生成（与 build 写入 dist 的静态产出一致）；
+      // robots.txt 始终可取；sitemap.xml 依赖 config.siteUrl，缺省返回 404
+      const discoveryMiddleware: Connect.NextHandleFunction = (req, res, next) => {
+        void (async () => {
+          if (req.method !== 'GET') {
+            next()
+            return
+          }
+          const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+          const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
+          const notFound = (text: string): void => {
+            res.statusCode = 404
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+            res.end(text)
+          }
+          if (pathname === '/robots.txt') {
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+            res.setHeader('Cache-Control', 'no-store')
+            res.end(buildRobotsTxt(siteUrl))
+            return
+          }
+          if (pathname === '/sitemap.xml') {
+            if (!siteUrl) {
+              notFound('sitemap.xml 需要 config.siteUrl（构建期才会产出该文件）')
+              return
+            }
+            const routes = (await scanContentFiles(contentDir)).map((file) =>
+              routeFromPath(contentDir, file, localeDirKeys),
+            )
+            res.setHeader('Content-Type', 'application/xml; charset=utf-8')
+            res.setHeader('Cache-Control', 'no-store')
+            res.end(buildSitemapXml(routes, siteUrl))
+            return
+          }
+          if (pathname === '/llms.txt' || pathname === '/llms-full.txt') {
+            const currentFiles = await scanContentFiles(contentDir)
+            const listEntries: Array<{ route: string; title: string; description: string }> = []
+            const fullEntries: Array<{
+              route: string
+              title: string
+              description: string
+              markdown: string
+            }> = []
+            for (const file of currentFiles) {
+              const route = routeFromPath(contentDir, file, localeDirKeys)
+              const locale = localeForRoute(locales, route)
+              const source = await readFile(file, 'utf8')
+              if (file.endsWith('.html')) {
+                const page = renderCustomHtmlPage(source, route, config, locale)
+                listEntries.push({ route, title: page.title, description: page.description })
+              } else {
+                const page = pipeline.render(source, route, locale)
+                listEntries.push({ route, title: page.title, description: page.description })
+                fullEntries.push({
+                  route,
+                  title: page.title,
+                  description: page.description,
+                  markdown: stripFrontmatter(source),
+                })
+              }
+            }
+            const sections: LlmsLocaleSection[] | undefined = localeDirKeys.length > 0
+              ? locales.map((locale) => ({
+                  label: `${locale.label} (${locale.lang})`,
+                  sidebar: effectiveSidebar(locale, config),
+                  otherLabel: effectiveUiStrings(locale).otherGroup,
+                  owns:
+                    locale.key === 'root'
+                      ? (route: string) => {
+                          const first = route.split('/').filter(Boolean)[0] ?? ''
+                          return first === '' || !localeDirKeys.includes(first)
+                        }
+                      : (route: string) =>
+                          route === locale.prefix || route.startsWith(locale.prefix + '/'),
+                }))
+              : undefined
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+            res.setHeader('Cache-Control', 'no-store')
+            res.end(
+              pathname === '/llms.txt'
+                ? buildLlmsTxt(config, listEntries, sections)
+                : buildLlmsFullTxt(config, fullEntries, sections),
+            )
+            return
+          }
+          next()
+        })().catch((error) => {
+          res.statusCode = 500
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+          res.end(`发现文件生成失败：${error instanceof Error ? error.message : String(error)}`)
+        })
+      }
+
+      // 路由渲染：页面请求未命中返回 404 页，
+      // 资源请求（带扩展名且非 .html）交给后续中间件
+      const routeMiddleware: Connect.NextHandleFunction = (req, res, next) => {
+        // Vite 内部 / 模块请求直接放行，交还 Vite 内部中间件（避免白跑渲染或误返 404）
+        if (req.method === 'GET' && isViteInternalRequest(req.url ?? '/')) {
+          next()
+          return
+        }
+        void (async () => {
+          const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+          const page = await renderRoute(pathname)
+          if (page) {
+            res.setHeader('Content-Type', `${page.contentType}; charset=utf-8`)
+            res.setHeader('Cache-Control', 'no-store')
+            res.end(page.body)
+            return
+          }
+          if (!isPageRequest(pathname)) {
+            next()
+            return
+          }
+          res.statusCode = 404
+          res.setHeader('Content-Type', 'text/html; charset=utf-8')
+          res.end(await notFoundHtml())
+        })().catch((error) => {
+          res.statusCode = 500
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+          res.end(`页面渲染失败：${error instanceof Error ? error.message : String(error)}`)
+        })
+      }
+
+
+      // 内容变更（md / 自定义 HTML）→ 自定义 HMR 事件：客户端对当前路由原地换内容
+      // （保留滚动位置与焦点），不整页刷新；同一瞬间的多文件变更合并为一次通知（120ms）。
+      // 站点样式 / 配置等结构性变更仍走整页刷新（Vite 对 client.ts import 的 site.css
+      // 有原生 CSS 热替换，此处 full-reload 兜底覆盖 /docs.css 合成样式路径）。
+      const contentChangedPaths = new Set<string>()
+      let contentNotifyTimer: NodeJS.Timeout | null = null
+      const notifyContentChanged = (): void => {
+        if (contentNotifyTimer !== null) clearTimeout(contentNotifyTimer)
+        contentNotifyTimer = setTimeout(() => {
+          if (genClosed) return
+          contentNotifyTimer = null
+          contentChangedPaths.clear()
+          devServer.ws.send({ type: 'custom', event: 'oaspress:content-changed', data: {} })
+          scheduleSearchRebuild()
+        }, 120)
+      }
+
+      // markdown / 自定义页内容变更 → 内容热更新事件 + 防抖重建搜索索引；
+      // 站点样式变更 → 整页刷新（构建产物目录里的变更忽略）
+      const onWatch = (changed: string): void => {
+        const normalized = path.normalize(changed)
+        if (normalized.includes(`${path.sep}dist${path.sep}`) || normalized.includes(`${path.sep}node_modules${path.sep}`)) {
+          return
+        }
+        if (normalized === siteCssPath) {
+          devServer.ws.send({ type: 'full-reload' })
+          return
+        }
+        if (changed.endsWith('.md') || changed.endsWith('.html')) {
+          contentChangedPaths.add(changed)
+          notifyContentChanged()
+        }
+      }
+      devServer.watcher.on('change', onWatch)
+      // chokidar 初始扫描会对既有文件补发一轮 'add'：就绪前的 'add' 不算「新增内容页」
+      //（否则 dev 启动即多发一次热更新事件 + 多跑一次索引重建）；'ready' 事件兜底定时器双保险
+      let watcherReady = false
+      const markWatcherReady = (): void => {
+        watcherReady = true
+      }
+      devServer.watcher.once('ready', markWatcherReady)
+      setTimeout(markWatcherReady, 3000).unref?.()
+      const onAdd = (changed: string): void => {
+        if (!watcherReady) return
+        onWatch(changed)
+      }
+      devServer.watcher.on('add', onAdd)
+      // 删除内容文件同样通知（当前路由可能已不存在 → 客户端回退整页刷新）
+      devServer.watcher.on('unlink', onWatch)
+
+
+      // 启动本代后台搜索索引构建；本代 watcher 关闭（restart 或 devServer.close）时清理本代定时器与临时目录
+      if (devSearchRoot !== null) enqueueSearchRebuild()
+
+      const cleanupGeneration = (): void => {
+        if (genClosed) return
+        genClosed = true
+        if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
+        if (contentNotifyTimer !== null) clearTimeout(contentNotifyTimer)
+        if (devSearchRoot !== null) {
+          activeSearchDirs.delete(devSearchRoot)
+          try {
+            rmSync(devSearchRoot, { recursive: true, force: true })
+          } catch {
+            // 清理失败不阻塞关闭
           }
         }
-        const sections: LlmsLocaleSection[] | undefined = localeDirKeys.length > 0
-          ? locales.map((locale) => ({
-              label: `${locale.label} (${locale.lang})`,
-              sidebar: effectiveSidebar(locale, config),
-              otherLabel: effectiveUiStrings(locale).otherGroup,
-              owns:
-                locale.key === 'root'
-                  ? (route: string) => {
-                      const first = route.split('/').filter(Boolean)[0] ?? ''
-                      return first === '' || !localeDirKeys.includes(first)
-                    }
-                  : (route: string) =>
-                      route === locale.prefix || route.startsWith(locale.prefix + '/'),
-            }))
-          : undefined
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-        res.setHeader('Cache-Control', 'no-store')
-        res.end(
-          pathname === '/llms.txt'
-            ? buildLlmsTxt(config, listEntries, sections)
-            : buildLlmsFullTxt(config, fullEntries, sections),
-        )
-        return
+        void Promise.resolve(highlighter.dispose()).catch(() => {})
       }
-      next()
-    })().catch((error) => {
-      res.statusCode = 500
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-      res.end(`发现文件生成失败：${error instanceof Error ? error.message : String(error)}`)
-    })
-  }
+      devServer.watcher.once('close', cleanupGeneration)
 
-  // 路由渲染：页面请求未命中返回 404 页，
-  // 资源请求（带扩展名且非 .html）交给后续中间件
-  const routeMiddleware: Connect.NextHandleFunction = (req, res, next) => {
-    // Vite 内部 / 模块请求直接放行，交还 Vite 内部中间件（避免白跑渲染或误返 404）
-    if (req.method === 'GET' && isViteInternalRequest(req.url ?? '/')) {
-      next()
-      return
-    }
-    void (async () => {
-      const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
-      const page = await renderRoute(pathname)
-      if (page) {
-        res.setHeader('Content-Type', `${page.contentType}; charset=utf-8`)
-        if (page.contentType === 'text/markdown') res.setHeader('Cache-Control', 'no-store')
-        res.end(page.body)
-        return
-      }
-      if (!isPageRequest(pathname)) {
-        next()
-        return
-      }
-      res.statusCode = 404
-      res.setHeader('Content-Type', 'text/html; charset=utf-8')
-      res.end(await notFoundHtml())
-    })().catch((error) => {
-      res.statusCode = 500
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-      res.end(`页面渲染失败：${error instanceof Error ? error.message : String(error)}`)
-    })
+      // configureServer 体内注册 = 前置中间件：抢在 Vite 内部静态文件服务之前。
+      // Vite restart() 会用新一代 middleware stack 整体替换旧栈，中间件闭包互不复用。
+      devServer.middlewares.use(docsCssMiddleware)
+      devServer.middlewares.use(discoveryMiddleware)
+      devServer.middlewares.use(searchIndexMiddleware)
+      devServer.middlewares.use(routeMiddleware)
+    },
   }
 
   const server = await createServer({
@@ -507,84 +668,8 @@ export async function startDevServer(options: {
     appType: 'custom',
     // 未提供 host 时不写入 host 键（保持原有配置对象形状与默认行为）
     server: { port, strictPort: true, ...(host ? { host } : {}) },
-    plugins: [
-      {
-        name: 'oaspress:site-middlewares',
-        // configureServer 函数体内注册 = 前置中间件：抢在 Vite 内部静态文件服务之前。
-        // 否则 contentDir 下真实存在的 .md 文件（如 components/demo.md）会被 Vite 原样
-        // 返回（带 frontmatter），遮蔽页面路由与 markdown 镜像 / 发现文件。
-        configureServer(devServer) {
-          devServer.middlewares.use(docsCssMiddleware)
-          devServer.middlewares.use(discoveryMiddleware)
-          devServer.middlewares.use(searchIndexMiddleware)
-          devServer.middlewares.use(routeMiddleware)
-        },
-      },
-    ],
+    plugins: [sitePlugin],
   })
-
-  // 内容变更（md / 自定义 HTML）→ 自定义 HMR 事件：客户端对当前路由原地换内容
-  // （保留滚动位置与焦点），不整页刷新；同一瞬间的多文件变更合并为一次通知（120ms）。
-  // 站点样式 / 配置等结构性变更仍走整页刷新（Vite 对 client.ts import 的 site.css
-  // 有原生 CSS 热替换，此处 full-reload 兜底覆盖 /docs.css 合成样式路径）。
-  const contentChangedPaths = new Set<string>()
-  let contentNotifyTimer: NodeJS.Timeout | null = null
-  const notifyContentChanged = (): void => {
-    if (contentNotifyTimer !== null) clearTimeout(contentNotifyTimer)
-    contentNotifyTimer = setTimeout(() => {
-      contentNotifyTimer = null
-      contentChangedPaths.clear()
-      server.ws.send({ type: 'custom', event: 'oaspress:content-changed', data: {} })
-      scheduleSearchRebuild()
-    }, 120)
-  }
-
-  // markdown / 自定义页内容变更 → 内容热更新事件 + 防抖重建搜索索引；
-  // 站点样式变更 → 整页刷新（构建产物目录里的变更忽略）
-  const onWatch = (changed: string): void => {
-    const normalized = path.normalize(changed)
-    if (normalized.includes(`${path.sep}dist${path.sep}`) || normalized.includes(`${path.sep}node_modules${path.sep}`)) {
-      return
-    }
-    if (normalized === siteCssPath) {
-      server.ws.send({ type: 'full-reload' })
-      return
-    }
-    if (changed.endsWith('.md') || changed.endsWith('.html')) {
-      contentChangedPaths.add(changed)
-      notifyContentChanged()
-    }
-  }
-  server.watcher.on('change', onWatch)
-  // chokidar 初始扫描会对既有文件补发一轮 'add'：就绪前的 'add' 不算「新增内容页」
-  //（否则 dev 启动即多发一次热更新事件 + 多跑一次索引重建）；'ready' 事件兜底定时器双保险
-  let watcherReady = false
-  const markWatcherReady = (): void => {
-    watcherReady = true
-  }
-  server.watcher.once('ready', markWatcherReady)
-  setTimeout(markWatcherReady, 3000).unref?.()
-  const onAdd = (changed: string): void => {
-    if (!watcherReady) return
-    onWatch(changed)
-  }
-  server.watcher.on('add', onAdd)
-  // 删除内容文件同样通知（当前路由可能已不存在 → 客户端回退整页刷新）
-  server.watcher.on('unlink', onWatch)
-
-  // dev 搜索：启动即后台建一次索引（不阻塞 dev server 可用性；就绪前客户端
-  // 打开搜索给「准备中」提示并允许重试）
-  if (devSearchRoot !== null) {
-    enqueueSearchRebuild()
-    // 进程退出清理临时目录（索引不落 dist / 内容目录）
-    process.on('exit', () => {
-      try {
-        rmSync(devSearchRoot, { recursive: true, force: true })
-      } catch {
-        // 退出路径上尽力而为；os.tmpdir 残留由系统清理
-      }
-    })
-  }
 
   await server.listen()
   server.config.logger.info(`oaspress dev → http://localhost:${port}/`, { timestamp: true })

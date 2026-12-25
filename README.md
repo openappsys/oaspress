@@ -92,7 +92,7 @@ pnpm build      # 构建框架包 + 示例站（产出 docs/dist）
 pnpm preview    # http://localhost:4181 预览构建产物
 pnpm dev        # http://localhost:4180 开发模式（md 改动原地热更新，dev 搜索可用）
 pnpm typecheck
-pnpm test       # 构建 + 类型检查 + dev 热更新 / host 绑定 / preview 交互回归
+pnpm test       # 构建 + 类型检查 + dev 内容/配置热重载 / host 绑定 / preview 交互回归
 pnpm test:a11y  # axe 全页无障碍门禁（light / dark 等）
 ```
 
@@ -158,12 +158,12 @@ export default {
 | `spacing` | `DocsSpacing` | 页面边距与栏间距自定义：`pageMargin`（整体左右页边距）/ `maxWidth`（整体版心最大宽度）/ `sidebarMainGap`（正文左侧边距）/ `mainTocGap`（正文右侧边距）/ `sidebarWidth`（侧栏列宽）/ `tocWidth`（右目录列宽）。值写「数字 + 单位」（如 `'24px'` / `'2rem'` / `'5%'`），非法值构建期忽略并告警；未配置时保持各骨架原有默认几何。站点级配置、不按语言分别覆写；两种骨架均适用。详见「页面边距与栏间距自定义（spacing）」。 |
 | `langSwitch` | `'dropdown' \| 'icon'` | 顶栏语言切换控件外观，默认 `'dropdown'`（无边框文字下拉 `oas-select`）；`'icon'` 为语言图标按钮 + 下拉菜单（`oas-dropdown`）。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；与 `themeSwitch` 独立配置。多语言站点才渲染该控件。详见「顶栏切换控件外观（langSwitch / themeSwitch）」。 |
 | `themeSwitch` | `'dropdown' \| 'icon'` | 顶栏主题模式控件外观，默认 `'dropdown'`（无边框文字下拉 `oas-select`）；`'icon'` 为太阳 / 月亮图标按钮 + 下拉菜单（`oas-dropdown`），点开仍是「跟随系统 / 浅色 / 深色」三态菜单。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；与 `langSwitch` 独立配置。示例站设为 `'icon'`。详见「顶栏切换控件外观（langSwitch / themeSwitch）」。 |
-| `switchTrigger` | `'click' \| 'hover'` | 顶栏图标下拉菜单的展开触发方式，默认 `'click'`（仅点击开合）。`'hover'` 为悬停 + 点击混合：鼠标移入触发图标按内置 `hover-delay`（默认 150ms）自动展开，移出触发区与面板后按 `hover-hide-delay`（默认 100ms）关闭，点击同样可开合（悬停展开后首次点击被组件吸收回声、不反手关闭）；触屏（`pointer: coarse`）下自动改为点按切换，键盘聚焦 + Enter / Escape 可达。仅作用于 `'icon'` 外观的 `langSwitch` / `themeSwitch` 下拉菜单，文字 `'dropdown'` 外观的 `oas-select` 下拉不受影响（始终点击展开）。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'click'`；配置启动时加载，改后需重启 dev / preview。详见「顶栏切换控件外观（langSwitch / themeSwitch）」。 |
+| `switchTrigger` | `'click' \| 'hover'` | 顶栏图标下拉菜单的展开触发方式，默认 `'click'`（仅点击开合）。`'hover'` 为悬停 + 点击混合：鼠标移入触发图标按内置 `hover-delay`（默认 150ms）自动展开，移出触发区与面板后按 `hover-hide-delay`（默认 100ms）关闭，点击同样可开合（悬停展开后首次点击被组件吸收回声、不反手关闭）；触屏（`pointer: coarse`）下自动改为点按切换，键盘聚焦 + Enter / Escape 可达。仅作用于 `'icon'` 外观的 `langSwitch` / `themeSwitch` 下拉菜单，文字 `'dropdown'` 外观的 `oas-select` 下拉不受影响（始终点击展开）。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'click'`；dev 下修改自动热重载并刷新页面，build / preview 产物需重新 build 后查看。详见「顶栏切换控件外观（langSwitch / themeSwitch）」。 |
 | `footer` | `string \| FooterConfig` | 页脚文案与链接（渲染为每页底部静态页脚）。 |
 | `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `dir` / `title` / `description` / `nav` / `sidebar` / `footer` / `ui`（界面文案覆写），缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
 | `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
 | `outDir` | `string` | 输出目录（相对配置文件目录），默认 `dist`。 |
-| `host` | `string` | dev / preview 服务器监听地址，默认 `'localhost'`（Vite 默认，仅本机访问）；局域网 / 手机 / 其他机器访问设为 `'0.0.0.0'`（或 `'::'`）；也可指定具体 IP。CLI `--host` 优先级高于配置；仅 dev / preview 生效，改后需重启。详见「局域网访问（`host` / `--host`）」。 |
+| `host` | `string` | dev / preview 服务器监听地址，默认 `'localhost'`（Vite 默认，仅本机访问）；局域网 / 手机 / 其他机器访问设为 `'0.0.0.0'`（或 `'::'`）；也可指定具体 IP。CLI `--host` 优先级高于配置；监听绑定在启动时建立，dev 下改 host 时页面其余配置热生效、监听地址需重启进程才改变。详见「局域网访问（`host` / `--host`）」。 |
 | `siteUrl` | `string` | 站点规范根 URL（如 `https://docs.example.com`），末尾斜杠自动归一化。存在时产出 canonical / `og:url` / `sitemap.xml` / robots.txt Sitemap 行与 llms 绝对链接；缺省时跳过依赖绝对 URL 的输出。 |
 | `llms` | `boolean \| { title?, description? }` | llms 产出开关，默认开启；`false` 关闭全部 llms 输出；对象可覆盖 `llms.txt` / `llms-full.txt` 头部的标题与描述。 |
 | `author` | `string` | 作者（可选，写入页面 JSON-LD 的 `author` 字段）。 |
@@ -341,7 +341,7 @@ oaspress preview --port 4181 --host 0.0.0.0
 - `'0.0.0.0'`（或 `'::'`）为通配监听：dev 会额外打印 Vite 的 Local + Network 地址
   列表（含 `Network: http://<本机局域网IP>:4180/`），preview 会打印本机局域网 IPv4
   地址提示；也可指定具体 IP（如 `'127.0.0.1'`）只绑该网卡。
-- **配置在启动时读取，修改后需重启 dev / preview 生效**（热更新只管内容与站点样式）。
+- **host 监听绑定在启动时建立**：dev 下改配置文件 `host` 会自动热重载页面其余配置，但监听地址本身需重启进程才改变（CLI `--host` 始终优先）；preview 修改后需重启，影响构建的配置还需先重新 `build`。
 - 其他机器访问不通时，除确认已开放 `host` 外，还需检查**系统防火墙**是否放行对应
   端口（如 4180 / 4181）的入站连接。
 - 默认行为不变：不写 `host`、不传 `--host` 时仍是仅本机监听。
@@ -436,7 +436,7 @@ locale 生效配置重建），当前页在组内时触发器与面板内对应�
   与 `shellLayout`、`sidebarTreeLines`、`switchTrigger` 自由组合。
 - 示例站 `docs/oaspress.config.ts` 当前两项都设为 `'icon'` 并设 `switchTrigger: 'hover'`
   便于查看图标外观与悬停展开；想恢复文字下拉把对应项改回 `'dropdown'` 即可，想改为
-  纯点击展开把 `switchTrigger` 设为 `'click'` 或删除该行（需重启 dev / preview 生效）。
+  纯点击展开把 `switchTrigger` 设为 `'click'` 或删除该行（dev 下自动热重载并刷新页面；preview 需重新 build 后查看）。
 - 页面 `<body>` 带 `data-lang-switch` / `data-theme-switch` 标记当前外观模式。
 
 ## 多语言
@@ -646,7 +646,8 @@ dev 下 markdown / 自定义 HTML 内容变更**不整页刷新**：
   上下页 / 壳层文案——不滚动、不移动焦点、不写 history，阅读位置完整保留；
   内容里的内联脚本与页面级模块脚本照常重新执行（页内计数器等状态会复位）；
 - 当前路由已不存在（文件被删除）或加载失败 → 回退整页刷新兜底；
-- 站点样式（`assets/site.css`）变更仍走整页刷新；配置文件变更需重启 dev；
+- 站点样式（`assets/site.css`）变更仍走整页刷新；
+- **配置文件自动热重载**：修改 `oaspress.config.ts`（或 `--config` 指定的文件）后防抖重新加载并重建 Markdown 管线与高亮语言集合，走 Vite 原生 `configFileDependencies` 触发官方 `server.restart()` 重建站点中间件栈并自动刷新浏览器，侧栏、导航、骨架、外观、间距立即更新，无需手动重启进程；配置存在语法错误时保留上一份有效配置继续服务并在终端告警，修正保存后自动恢复；
 - TOC / 侧栏 active / title / head SEO 元信息随热更新一并同步（复用 SPA 换页
   的同一套替换逻辑）。
 
@@ -834,8 +835,8 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 - 顶栏汉堡钮不再携带 `aria-controls`（多语言 + 移动抽屉架构下 `menu-controls`
   指向的宿主在抽屉打开时面板经 portal 搬空，会被 axe 判 aria-controls 无效）；
   开合状态由 `aria-expanded` 表达；
-- dev 模式高亮语言在启动时收集，新增未用过的语言需重启 dev；
-- 配置文件变更需重启 dev；
+- dev 模式启动时收集高亮语言；配置热重载时会按当前内容重扫并重建高亮器（改配置时新语言随之生效），若只在内容文件里新增未用过的新语言而不改配置，需重启 dev 才会着色（此前按纯文本显示）；
+- 配置文件中 `contentDir` 目录切换与 `host` 监听绑定变更需重启 dev 进程改变底层绑定（其余配置项热重载）；
 - dev 搜索索引在启动时后台构建（秒级窗口期，就绪前弹层给「准备中」提示并允许
   重试）；搜索入口的快捷键标注按根元素 `data-platform` 呈现（macOS 显示 ⌘K），
   由站点客户端启动时检测；
