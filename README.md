@@ -361,9 +361,10 @@ oaspress preview --port 4181 --host 0.0.0.0
   `target="_blank" rel="noopener noreferrer"`；当前页命中 `link` 时带
   `aria-current="page"`；
 - **分组项** `{ text, items }`（`items` 为非空数组时生效，此时忽略 `link`）：
-  渲染为 `oas-dropdown` 分组下拉（oas-ui 真实组件），触发器为原生按钮。子项
-  `{ text, link }` 沿用 nav 语义：链接写相对路由即自动加语言前缀（root 不加），
-  外链 http(s) 新窗口打开（`noopener`）。
+  渲染为 `oas-dropdown` 分组下拉（oas-ui 真实组件），触发器为原生按钮；气泡箭头
+  恒带 `arrow-point-at-center`，精确指向触发按钮中心。子项 `{ text, link }` 沿用
+  nav 语义：链接写相对路由即自动加语言前缀（root 不加），外链 http(s) 新窗口打开
+  （`noopener`）。
 
 ```ts
 nav: [

@@ -591,7 +591,7 @@ export function renderLayout(input: LayoutInput): string {
           : ''
         return (
           `<oas-dropdown class="docs-nav-dropdown" slot="trailing" placement="bottom-end"` +
-          ` items='${jsonAttr(menuItems)}'>` +
+          ` arrow-point-at-center items='${jsonAttr(menuItems)}'>` +
           `<button type="button" class="docs-nav-link docs-nav-trigger"${current}>${escapeHtml(item.text)}</button>` +
           `</oas-dropdown>`
         )

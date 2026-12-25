@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * preview 实测脚本（自起 preview 服务器，只杀自己启动的进程）：
- *  1. 导航分组下拉：鼠标开合、键盘（Enter 开 / ↑↓ 移动 / 选中跳转）、Esc 关闭回焦、
+ *  1. 导航分组下拉：鼠标开合、气泡箭头指向触发按钮中心（arrow-point-at-center）、
+ *     GitHub 链接与版本徽标指向本仓库、键盘（Enter 开 / ↑↓ 移动 / 选中跳转）、Esc 关闭回焦、
  *     点击外部关闭、SPA 换页 aria-current 同步、语言切换后分组结构同步、移动端隐藏；
  *  2. /ar 壳层阿拉伯语文案（ui 覆写生效）；
  *  3. 嵌套容器渲染（alert 套 alert，两层均正确闭合）；
@@ -331,6 +332,36 @@ async function main() {
       return host !== null && host.shadowRoot !== null && host.shadowRoot.querySelector('oas-menu') !== null
     })
     check('菜单面板渲染（portal 宿主 shadow 内）', panelVisible)
+
+    // 气泡箭头指向分组触发器中心（bottom-end 右对齐时弹层中心比按钮中心偏左，须 arrow-point-at-center）
+    await waitIconMenuSettled(page, '.docs-nav-dropdown')
+    const navArrow = await measureIconArrow(page, '.docs-nav-dropdown', '.docs-nav-dropdown button.docs-nav-trigger')
+    await captureIconMenuShot(page, '.docs-nav-dropdown', '.docs-nav-dropdown button.docs-nav-trigger', 'nav-dropdown-arrow-light.png')
+    check(
+      '导航分组下拉气泡箭头指向触发按钮中心（arrow-point-at-center，偏差 ≤2px）',
+      navArrow.open === true &&
+        navArrow.found === true &&
+        navArrow.arrowPointAtCenter === true &&
+        (navArrow.hasPopperArrow === true || navArrow.arrowPart.includes('arrow')) &&
+        typeof navArrow.diff === 'number' &&
+        navArrow.diff <= 2,
+      JSON.stringify(navArrow),
+    )
+
+    // 顶栏 GitHub 导航链接与版本徽标必须指向本仓库 openappsys/oaspress（不得残留 oas-ui 仓库地址）
+    const repoLinks = await page.evaluate(() => ({
+      navGithub: [...document.querySelectorAll('a.docs-nav-link')]
+        .filter((a) => a.textContent?.trim() === 'GitHub')
+        .map((a) => a.getAttribute('href')),
+      versionHref: document.querySelector('a.docs-version')?.getAttribute('href') ?? null,
+    }))
+    check(
+      '顶栏 GitHub 链接与版本徽标指向 openappsys/oaspress',
+      repoLinks.navGithub.length === 1 &&
+        repoLinks.navGithub[0] === 'https://github.com/openappsys/oaspress' &&
+        repoLinks.versionHref === 'https://github.com/openappsys/oaspress/releases',
+      JSON.stringify(repoLinks),
+    )
 
     // 面板内子项 aria-current（当前页不在组内 → 无 page；跳到组内页后应有）
     await page.keyboard.press('Escape')

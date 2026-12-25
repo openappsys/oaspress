@@ -17,7 +17,7 @@ export default {
   // 监听地址：开放局域网 IP 访问（默认仅本机可删去此行；修改后需重启 dev / preview）
   host: '0.0.0.0',
   // 版本标识：顶栏导航后、搜索前渲染版本徽标；外链自动 target=_blank rel=noopener
-  version: { text: 'v0.1.0', href: 'https://github.com/openappsys/oas-ui/releases' },
+  version: { text: 'v0.1.0', href: 'https://github.com/openappsys/oaspress/releases' },
   // 社交分享图（public/ 下的静态资源）：写入每页 og:image / twitter:image，
   // twitter:card 升级 summary_large_image；有 siteUrl 时站内相对路径转绝对 URL
   ogImage: '/og-image.png',
@@ -31,7 +31,7 @@ export default {
         { text: '自定义页面', link: '/custom-page' },
       ],
     },
-    { text: 'GitHub', link: 'https://github.com/openappsys/oas-ui' },
+    { text: 'GitHub', link: 'https://github.com/openappsys/oaspress' },
   ],
   sidebar: [
     // icon：可选，分组 / 子项前导图标（@oas-ui/icons 内置图标名），文档目录示例默认纯文字标题
@@ -78,7 +78,7 @@ export default {
           text: 'Examples',
           items: [{ text: 'Component demo', link: '/components/demo' }],
         },
-        { text: 'GitHub', link: 'https://github.com/openappsys/oas-ui' },
+        { text: 'GitHub', link: 'https://github.com/openappsys/oaspress' },
       ],
       sidebar: [
         { text: 'Guide', items: [{ text: 'Introduction', link: '/' }] },
