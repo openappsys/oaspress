@@ -38,6 +38,15 @@
  *     window.scrollY 大幅前进（非只滚几像素）、active / aria-current / location.hash
  *     同步、落稳后 3 帧不回跳；再点第二个远端项与暗色主题回顶部复测同样成立，
  *     并留 light / dark 截图留证。
+ * 11. 图标下拉箭头指向（arrow-point-at-center）与展开方式（switchTrigger）：按
+ *     `.docs-lang-icon-dropdown` 的 trigger 属性自适应模式——两种模式都验气泡箭头
+ *     中心与触发图标中心差 ≤2px（语言 / 主题 × 浅 / 暗，留高清局部截图）；
+ *     'click hover' 验悬停自动展开（不点击）、悬停展开后原地点击吸收回声（连续采样
+ *     保持打开）、鼠标移入弹层面板保持展开、移出到远处按延时自动关闭无 portal 残留、
+ *     可重复悬停展开；纯 click 验悬停超过 hover-delay 不展开、点击开合。
+ * 12. 触屏 tap 降级（pointer: coarse，390×844 移动仿真）：coarse 断言防仿真失效
+ *     假绿、语言图标可见可点，tap 一次打开 / 再 tap 一次关闭（不反手关死）；
+ *     switchTrigger 为纯 click 的配置下无悬停通道，本项标记不适用跳过。
  * 环境变量：
  *  - OASPRESS_TEST_CONFIG：临时配置文件路径（preview 追加 `--config`，用于另一套骨架）；
  *  - OASPRESS_EXPECT_LAYOUT：期望的 body[data-shell-layout]（默认 'sidebar-first'），
@@ -157,6 +166,124 @@ async function readThemeIconMenu(page) {
       checked: el.getAttribute('aria-checked') === 'true',
     }))
   })
+}
+
+/**
+ * 等图标下拉的菜单面板可见且位置落定：连续 3 次条件轮询（50ms 间隔）面板矩形
+ * left/top 完全一致（开合动画只动内层 oas-menu 的 transform，面板定位壳不参与动画）。
+ */
+async function waitIconMenuSettled(page, dropdownSel) {
+  await page.waitForFunction(
+    (sel) => {
+      const dd = document.querySelector(sel)
+      const anchor =
+        [...document.querySelectorAll('[data-oas-dropdown-portal]')]
+          .map((host) => host.shadowRoot?.querySelector('.menu-anchor') ?? null)
+          .find((el) => el !== null && !el.hasAttribute('hidden') && el.getBoundingClientRect().width > 0) ??
+        dd?.shadowRoot?.querySelector('.menu-anchor') ??
+        null
+      const arrow = anchor?.querySelector('.arrow') ?? null
+      if (!dd?.hasAttribute('open') || !anchor || anchor.hasAttribute('hidden') || !arrow) {
+        window.__docsArrowSettle = null
+        return false
+      }
+      const pr = anchor.getBoundingClientRect()
+      const ar = arrow.getBoundingClientRect()
+      if (pr.width <= 0 || pr.height <= 0 || ar.width <= 0) {
+        window.__docsArrowSettle = null
+        return false
+      }
+      const left = Math.round(pr.left * 10) / 10
+      const top = Math.round(pr.top * 10) / 10
+      const prev = window.__docsArrowSettle
+      if (prev && prev.sel === sel && prev.left === left && prev.top === top) {
+        prev.count += 1
+        return prev.count >= 2
+      }
+      window.__docsArrowSettle = { sel, left, top, count: 1 }
+      return false
+    },
+    dropdownSel,
+    { polling: 50, timeout: 5000 },
+  )
+}
+
+/**
+ * 量测已展开图标下拉：箭头元素与触发图标（button）的 getBoundingClientRect 中心 X
+ * 及差值；箭头带 part="arrow" / data-popper-arrow 佐证命中的是气泡小三角。
+ */
+async function measureIconArrow(page, dropdownSel, triggerSel) {
+  return page.evaluate(
+    ({ ddSel, triggerSel }) => {
+      const dd = document.querySelector(ddSel)
+      const btn = document.querySelector(triggerSel)
+      if (!dd || !btn) return { found: false, open: false, reason: 'missing-host-or-trigger' }
+      const visible = (el) => {
+        if (!el || el.hasAttribute('hidden')) return false
+        const r = el.getBoundingClientRect()
+        return r.width > 0 && r.height > 0
+      }
+      let arrow = dd.shadowRoot?.querySelector('.arrow') ?? null
+      if (!visible(arrow)) {
+        const portalArrow = [...document.querySelectorAll('[data-oas-dropdown-portal]')]
+          .map((host) => host.shadowRoot?.querySelector('.arrow') ?? null)
+          .find((el) => visible(el))
+        arrow = portalArrow ?? (dd.shadowRoot?.querySelector('[part="arrow"]') ?? null)
+      }
+      const triggerRect = btn.getBoundingClientRect()
+      const triggerCenterX = triggerRect.left + triggerRect.width / 2
+      const base = {
+        open: dd.hasAttribute('open'),
+        arrowPointAtCenter: dd.hasAttribute('arrow-point-at-center'),
+        triggerAttr: dd.getAttribute('trigger') ?? '',
+        triggerCenterX,
+      }
+      if (!visible(arrow)) return { ...base, found: false }
+      const arrowRect = arrow.getBoundingClientRect()
+      const arrowCenterX = arrowRect.left + arrowRect.width / 2
+      return {
+        ...base,
+        found: true,
+        arrowPart: arrow.getAttribute('part') ?? '',
+        hasPopperArrow: arrow.hasAttribute('data-popper-arrow'),
+        arrowWidth: arrowRect.width,
+        arrowCenterX,
+        diff: Math.abs(arrowCenterX - triggerCenterX),
+      }
+    },
+    { ddSel: dropdownSel, triggerSel },
+  )
+}
+
+/** 图标菜单展开态高清局部截图：裁剪含触发按钮与整个弹层区域（含 14px 留白）。 */
+async function captureIconMenuShot(page, dropdownSel, triggerSel, fileName) {
+  const clip = await page.evaluate(
+    ({ ddSel, triggerSel }) => {
+      const btn = document.querySelector(triggerSel)
+      const dd = document.querySelector(ddSel)
+      const anchor =
+        [...document.querySelectorAll('[data-oas-dropdown-portal]')]
+          .map((host) => host.shadowRoot?.querySelector('.menu-anchor') ?? null)
+          .find((el) => el !== null && !el.hasAttribute('hidden') && el.getBoundingClientRect().width > 0) ??
+        dd?.shadowRoot?.querySelector('.menu-anchor') ??
+        null
+      if (!btn || !anchor) return null
+      const a = btn.getBoundingClientRect()
+      const b = anchor.getBoundingClientRect()
+      if (b.width <= 0 || b.height <= 0) return null
+      const pad = 14
+      const x = Math.max(0, Math.min(a.left, b.left) - pad)
+      const y = Math.max(0, Math.min(a.top, b.top) - pad)
+      const right = Math.min(window.innerWidth, Math.max(a.right, b.right) + pad)
+      const bottom = Math.min(window.innerHeight, Math.max(a.bottom, b.bottom) + pad)
+      return { x: Math.round(x), y: Math.round(y), width: Math.round(right - x), height: Math.round(bottom - y) }
+    },
+    { ddSel: dropdownSel, triggerSel },
+  )
+  if (!clip) return null
+  const file = path.join(SHOTS, fileName)
+  await page.screenshot({ path: file, clip })
+  return file
 }
 
 async function main() {
@@ -1650,7 +1777,11 @@ async function main() {
             JSON.stringify(before),
           )
 
-          // 键盘可达：focus 触发器 → Enter 打开菜单（可见菜单项出现）→ Escape 关闭
+          // 键盘可达：focus 触发器 → Enter 打开菜单（可见菜单项出现）→ Escape 关闭。
+          // 先把鼠标移到正文空白处：上一步主题菜单点击后指针停在弹出面板原坐标附近，
+          // hover 触发模式下 Escape 收起时面板判入宿主会使静止指针收到 mouseenter，
+          // 150ms 后按悬停重新展开；鼠标离开后本用例只验证键盘通道（断言强度不变）。
+          await ap.mouse.move(600, 500)
           await ap.focus('.docs-lang-icon-trigger')
           await ap.keyboard.press('Enter')
           await ap.waitForFunction(
@@ -2027,6 +2158,459 @@ async function main() {
         }
       } finally {
         await tocCtx.close()
+      }
+    }
+
+    /* ── 11. 图标下拉箭头指向（arrow-point-at-center）与展开方式（switchTrigger） ───
+       icon 外观的 oas-dropdown 恒带 arrow-point-at-center：气泡箭头中心精确指向触发图标
+       中心（容差 ≤2px；旧模板默认居中时偏约 69px → 本断言必红）。展开方式按宿主实际
+       trigger 属性自适应（不依赖额外环境变量）：'click hover' 走悬停展开 + 点击回声
+       吸收 + 移出延时关闭；纯 click 走悬停不展开、点击开合。浅 / 暗各验语言与主题
+       两个图标菜单并留高清局部截图。 */
+    let iconSwitchHybrid = false
+    {
+      const trigCtx = await browser.newContext({
+        viewport: { width: 1280, height: 900 },
+        deviceScaleFactor: 2,
+      })
+      try {
+        const tg = await trigCtx.newPage()
+        tg.on('console', (message) => {
+          if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`trigger ${message.type()}: ${message.text()}`)
+        })
+        tg.on('pageerror', (error) => consoleMessages.push(`trigger pageerror: ${error.message}`))
+        await tg.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+        const trigReady = await tg
+          .waitForFunction(
+            () => {
+              const lang = document.querySelector('.docs-lang-icon-dropdown')
+              const theme = document.querySelector('.docs-theme-icon-dropdown')
+              return (
+                lang !== null && theme !== null &&
+                lang.shadowRoot?.querySelector('.menu-anchor') != null &&
+                theme.shadowRoot?.querySelector('.menu-anchor') != null &&
+                document.querySelector('.docs-lang-icon-trigger') !== null &&
+                document.querySelector('.docs-theme-icon-trigger') !== null
+              )
+            },
+            null,
+            { polling: 50, timeout: 10_000 },
+          )
+          .then(() => true)
+          .catch(() => false)
+        check('图标下拉专项前置：语言与主题 oas-dropdown 均已升级可交互', trigReady)
+
+        const iconMeta = await tg.evaluate(() => {
+          const lang = document.querySelector('.docs-lang-icon-dropdown')
+          const theme = document.querySelector('.docs-theme-icon-dropdown')
+          return {
+            langSwitchMode: document.body.dataset.langSwitch ?? '',
+            themeSwitchMode: document.body.dataset.themeSwitch ?? '',
+            langTrigger: lang?.getAttribute('trigger') ?? '',
+            themeTrigger: theme?.getAttribute('trigger') ?? '',
+            langArrowPointAtCenter: lang?.hasAttribute('arrow-point-at-center') ?? false,
+            themeArrowPointAtCenter: theme?.hasAttribute('arrow-point-at-center') ?? false,
+          }
+        })
+        iconSwitchHybrid = iconMeta.langTrigger === 'click hover'
+        check(
+          '图标下拉属性约定：语言与主题下拉恒带 arrow-point-at-center；trigger 属性两侧一致（"click hover" 混合或未设置纯点击）',
+          iconMeta.langArrowPointAtCenter === true &&
+            iconMeta.themeArrowPointAtCenter === true &&
+            iconMeta.langTrigger === iconMeta.themeTrigger &&
+            (iconMeta.langTrigger === 'click hover' || iconMeta.langTrigger === ''),
+          JSON.stringify(iconMeta),
+        )
+
+        const arrowCond = (info) =>
+          info.open === true &&
+          info.found === true &&
+          info.arrowPointAtCenter === true &&
+          (info.hasPopperArrow === true || info.arrowPart.includes('arrow')) &&
+          typeof info.diff === 'number' &&
+          info.diff <= 2
+
+        // —— 浅色 · 语言图标菜单（点击展开）——
+        await tg.click('.docs-lang-icon-trigger')
+        await waitIconMenuSettled(tg, '.docs-lang-icon-dropdown')
+        const langLight = await measureIconArrow(tg, '.docs-lang-icon-dropdown', '.docs-lang-icon-trigger')
+        const langLightShot = await captureIconMenuShot(tg, '.docs-lang-icon-dropdown', '.docs-lang-icon-trigger', 'icon-arrow-light-lang.png')
+        await tg.keyboard.press('Escape')
+        await tg.waitForFunction(
+          () =>
+            document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === false &&
+            document.querySelectorAll('[data-oas-dropdown-portal]').length === 0,
+          null,
+          { polling: 50, timeout: 5000 },
+        )
+        check(
+          '图标下拉箭头指向（浅色 · 语言「文A」）：箭头中心与触发图标中心差 ≤2px、弹层已打开',
+          arrowCond(langLight),
+          JSON.stringify({ measured: langLight, shot: langLightShot }),
+        )
+
+        // —— 浅色 · 主题图标菜单（点击展开）——
+        await tg.click('.docs-theme-icon-trigger')
+        await waitIconMenuSettled(tg, '.docs-theme-icon-dropdown')
+        const themeLight = await measureIconArrow(tg, '.docs-theme-icon-dropdown', '.docs-theme-icon-trigger')
+        const themeLightShot = await captureIconMenuShot(tg, '.docs-theme-icon-dropdown', '.docs-theme-icon-trigger', 'icon-arrow-light-theme.png')
+        await tg.keyboard.press('Escape')
+        await tg.waitForFunction(
+          () =>
+            document.querySelector('.docs-theme-icon-dropdown')?.hasAttribute('open') === false &&
+            document.querySelectorAll('[data-oas-dropdown-portal]').length === 0,
+          null,
+          { polling: 50, timeout: 5000 },
+        )
+        check(
+          '图标下拉箭头指向（浅色 · 主题太阳图标）：箭头中心与触发图标中心差 ≤2px、弹层已打开',
+          arrowCond(themeLight),
+          JSON.stringify({ measured: themeLight, shot: themeLightShot }),
+        )
+
+        // —— 展开方式：按实际 trigger 属性分支 ——
+        const langBox = await tg.locator('.docs-lang-icon-trigger').boundingBox()
+        const tx = langBox.x + langBox.width / 2
+        const ty = langBox.y + langBox.height / 2
+        await tg.mouse.move(900, 500)
+        await tg.waitForFunction(
+          () =>
+            document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === false &&
+            document.querySelectorAll('[data-oas-dropdown-portal]').length === 0,
+          null,
+          { polling: 50, timeout: 3000 },
+        )
+
+        const langOpenState = () => {
+          const dd = document.querySelector('.docs-lang-icon-dropdown')
+          return {
+            open: dd?.hasAttribute('open') === true,
+            portals: document.querySelectorAll('[data-oas-dropdown-portal]').length,
+          }
+        }
+
+        if (iconSwitchHybrid) {
+          // 悬停展开（不点击）
+          await tg.mouse.move(tx, ty, { steps: 6 })
+          const hoverOpened = await tg
+            .waitForFunction(() => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true, null, { polling: 50, timeout: 3000 })
+            .then(() => true)
+            .catch(() => false)
+          check(
+            'switchTrigger=hover：鼠标仅悬停触发图标（未点击）→ 内置 hover-delay 后自动展开',
+            hoverOpened,
+            JSON.stringify({ tx, ty, hoverOpened }),
+          )
+
+          // 悬停展开后原地点击：组件吸收点击回声，不反手关闭
+          if (hoverOpened) await tg.mouse.click(tx, ty)
+          const echoSamples = hoverOpened
+            ? await tg.evaluate(async () => {
+                const isOpen = () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true
+                const samples = []
+                for (let i = 0; i < 3; i += 1) {
+                  await new Promise((resolve) => setTimeout(resolve, 50))
+                  samples.push(isOpen())
+                }
+                return { samples, stable: samples.length === 3 && samples.every(Boolean) }
+              })
+            : { samples: [], stable: false }
+          check(
+            'switchTrigger=hover：悬停展开后原地点击吸收回声，连续 3 次采样（50ms 间隔）保持打开',
+            echoSamples.stable === true,
+            JSON.stringify(echoSamples),
+          )
+
+          // 鼠标移入弹层面板：悬停区域 = 触发区 + 面板，跨 8px 间隙不闪关（等过 hover-hide-delay 仍打开）
+          const langMenuBox = await tg.evaluate(() => {
+            const menu = [...document.querySelectorAll('[data-oas-dropdown-portal]')]
+              .map((host) => host.shadowRoot?.querySelector('oas-menu') ?? null)
+              .find((el) => el !== null)
+            const ul = menu?.shadowRoot?.querySelector('[part="menu"]')
+            if (!ul) return null
+            const r = ul.getBoundingClientRect()
+            return { x: r.x, y: r.y, width: r.width, height: r.height }
+          })
+          let panelHoverKept = false
+          if (langMenuBox) {
+            await tg.mouse.move(langMenuBox.x + langMenuBox.width / 2, langMenuBox.y + Math.min(langMenuBox.height / 2, 24), { steps: 4 })
+            panelHoverKept = await tg.evaluate(async () => {
+              await new Promise((resolve) => setTimeout(resolve, 260))
+              return document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true
+            })
+          }
+          check(
+            'switchTrigger=hover：鼠标移入弹层面板保持展开（等过 hover-hide-delay 仍打开）',
+            panelHoverKept,
+            JSON.stringify({ langMenuBox, panelHoverKept }),
+          )
+
+          // 鼠标停在面板内按 Escape 关闭：指针保持静止（不移动鼠标）不得被 hover-hide-delay 重新触发打开
+          await tg.keyboard.press('Escape')
+          const escClosed = await tg
+            .waitForFunction(
+              () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === false,
+              null,
+              { polling: 50, timeout: 3000 },
+            )
+            .then(() => true)
+            .catch(() => false)
+          const escStillClosed = await tg.evaluate(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 200))
+            const samples = []
+            for (let i = 0; i < 4; i += 1) {
+              const dd = document.querySelector('.docs-lang-icon-dropdown')
+              samples.push({
+                open: dd?.hasAttribute('open') === true,
+                portals: document.querySelectorAll('[data-oas-dropdown-portal]').length,
+              })
+              if (i < 3) await new Promise((resolve) => setTimeout(resolve, 100))
+            }
+            return {
+              samples,
+              stableClosed: samples.length === 4 && samples.every((s) => s.open === false && s.portals === 0),
+            }
+          })
+          check(
+            'switchTrigger=hover：鼠标停在面板内按 Escape 关闭后指针不动，跨 hover-delay 保持关闭不重开',
+            escClosed === true && escStillClosed.stableClosed === true,
+            JSON.stringify({ escClosed, ...escStillClosed }),
+          )
+
+          // 移到远处空白：按 hover-hide-delay 延时自动关闭、portal 无残留
+          await tg.mouse.move(900, 500, { steps: 4 })
+          const autoClosed = await tg
+            .waitForFunction(
+              () => {
+                const dd = document.querySelector('.docs-lang-icon-dropdown')
+                return dd?.hasAttribute('open') === false && document.querySelectorAll('[data-oas-dropdown-portal]').length === 0
+              },
+              null,
+              { polling: 50, timeout: 3000 },
+            )
+            .then(() => true)
+            .catch(() => false)
+          check(
+            'switchTrigger=hover：鼠标移出触发区与面板到远处空白 → 按延时自动关闭、portal 无残留',
+            autoClosed,
+            JSON.stringify({ autoClosed }),
+          )
+
+          // 再悬停一次验证可重复展开，随后移出自动关闭（不点语言菜单项，避免跳转干扰后续）
+          await tg.mouse.move(tx, ty, { steps: 6 })
+          const reopen = await tg
+            .waitForFunction(() => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true, null, { polling: 50, timeout: 3000 })
+            .then(() => true)
+            .catch(() => false)
+          let reclose = false
+          if (reopen) {
+            await tg.mouse.move(900, 500, { steps: 4 })
+            reclose = await tg
+              .waitForFunction(
+                () => {
+                  const dd = document.querySelector('.docs-lang-icon-dropdown')
+                  return dd?.hasAttribute('open') === false && document.querySelectorAll('[data-oas-dropdown-portal]').length === 0
+                },
+                null,
+                { polling: 50, timeout: 3000 },
+              )
+              .then(() => true)
+              .catch(() => false)
+          }
+          check(
+            'switchTrigger=hover：再次悬停可重复展开，移出后自动关闭',
+            reopen && reclose,
+            JSON.stringify({ reopen, reclose }),
+          )
+          const finalState = await tg.evaluate(langOpenState)
+          check('switchTrigger=hover：专项收尾状态干净（菜单关闭无 portal 残留）', finalState.open === false && finalState.portals === 0, JSON.stringify(finalState))
+        } else {
+          // 纯 click：悬停不展开（两次采样间隔 220ms 均 closed，总停留远超 hover-delay）
+          await tg.mouse.move(tx, ty, { steps: 6 })
+          const hoverStay = await tg.evaluate(async () => {
+            const isOpen = () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true
+            await new Promise((resolve) => setTimeout(resolve, 220))
+            const first = isOpen()
+            await new Promise((resolve) => setTimeout(resolve, 220))
+            const second = isOpen()
+            return { first, second, stayedClosed: !first && !second }
+          })
+          check(
+            'switchTrigger=click：鼠标悬停触发图标超过 hover-delay（两次采样间隔 220ms）不展开',
+            hoverStay.stayedClosed === true && iconMeta.langTrigger === '',
+            JSON.stringify({ hoverStay, triggerAttr: iconMeta.langTrigger }),
+          )
+          // 点击展开 → 再点击一次关闭
+          await tg.mouse.click(tx, ty)
+          const clickOpened = await tg
+            .waitForFunction(() => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true, null, { polling: 50, timeout: 3000 })
+            .then(() => true)
+            .catch(() => false)
+          await tg.mouse.click(tx, ty)
+          const clickClosed = clickOpened
+            ? await tg
+                .waitForFunction(
+                  () => {
+                    const dd = document.querySelector('.docs-lang-icon-dropdown')
+                    return dd?.hasAttribute('open') === false && document.querySelectorAll('[data-oas-dropdown-portal]').length === 0
+                  },
+                  null,
+                  { polling: 50, timeout: 3000 },
+                )
+                .then(() => true)
+                .catch(() => false)
+            : false
+          check(
+            'switchTrigger=click：点击图标展开，再点击一次关闭（纯点击开合）',
+            clickOpened && clickClosed,
+            JSON.stringify({ clickOpened, clickClosed }),
+          )
+        }
+
+        // —— 暗色复测：重新加载后 html.dark 生效，语言 / 主题图标菜单箭头同样指向触发图标中心 ——
+        await tg.mouse.move(900, 500)
+        await tg.evaluate(() => localStorage.setItem('oaspress:theme', 'dark'))
+        await tg.reload({ waitUntil: 'load', timeout: 20_000 })
+        const darkReady = await tg
+          .waitForFunction(
+            () =>
+              document.documentElement.classList.contains('dark') &&
+              document.querySelector('.docs-lang-icon-dropdown')?.shadowRoot?.querySelector('.menu-anchor') != null &&
+              document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === false,
+            null,
+            { polling: 50, timeout: 10_000 },
+          )
+          .then(() => true)
+          .catch(() => false)
+        check('图标下拉暗色复测前置：html.dark 生效、下拉已升级且初始关闭', darkReady, JSON.stringify({ darkReady }))
+        if (darkReady) {
+          await tg.click('.docs-lang-icon-trigger')
+          await waitIconMenuSettled(tg, '.docs-lang-icon-dropdown')
+          const langDark = await measureIconArrow(tg, '.docs-lang-icon-dropdown', '.docs-lang-icon-trigger')
+          const langDarkShot = await captureIconMenuShot(tg, '.docs-lang-icon-dropdown', '.docs-lang-icon-trigger', 'icon-arrow-dark-lang.png')
+          await tg.keyboard.press('Escape')
+          await tg.waitForFunction(
+            () =>
+              document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === false &&
+              document.querySelectorAll('[data-oas-dropdown-portal]').length === 0,
+            null,
+            { polling: 50, timeout: 5000 },
+          )
+          check(
+            '图标下拉箭头指向（暗色 · 语言「文A」）：箭头中心与触发图标中心差 ≤2px、弹层已打开',
+            arrowCond(langDark),
+            JSON.stringify({ measured: langDark, shot: langDarkShot }),
+          )
+
+          await tg.click('.docs-theme-icon-trigger')
+          await waitIconMenuSettled(tg, '.docs-theme-icon-dropdown')
+          const themeDark = await measureIconArrow(tg, '.docs-theme-icon-dropdown', '.docs-theme-icon-trigger')
+          const themeDarkShot = await captureIconMenuShot(tg, '.docs-theme-icon-dropdown', '.docs-theme-icon-trigger', 'icon-arrow-dark-theme.png')
+          await tg.keyboard.press('Escape')
+          await tg.waitForFunction(
+            () =>
+              document.querySelector('.docs-theme-icon-dropdown')?.hasAttribute('open') === false &&
+              document.querySelectorAll('[data-oas-dropdown-portal]').length === 0,
+            null,
+            { polling: 50, timeout: 5000 },
+          )
+          check(
+            '图标下拉箭头指向（暗色 · 主题月亮图标）：箭头中心与触发图标中心差 ≤2px、弹层已打开',
+            arrowCond(themeDark),
+            JSON.stringify({ measured: themeDark, shot: themeDarkShot }),
+          )
+        }
+      } finally {
+        await trigCtx.close()
+      }
+    }
+
+    /* ── 12. 图标下拉触屏 tap 降级（pointer: coarse，390×844 移动仿真） ──────────
+       switchTrigger: 'hover' 在触屏（pointer: coarse）下组件自动停用悬停通道、改 tap
+       切换开合：tap 一次打开，再 tap 一次关闭（不因 tap 合成 mouseenter/click 双事件
+       反手关死）。配置为纯 click 时无悬停通道，本项不适用，按跳过记录。 */
+    if (!iconSwitchHybrid) {
+      check('触屏 tap 降级：当前配置 switchTrigger=click（无悬停通道），本项不适用（跳过）', true, 'switchTrigger=click 跳过')
+    } else {
+      const touchCtx = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+      })
+      try {
+        const tpTouch = await touchCtx.newPage()
+        tpTouch.on('console', (message) => {
+          if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`touch ${message.type()}: ${message.text()}`)
+        })
+        tpTouch.on('pageerror', (error) => consoleMessages.push(`touch pageerror: ${error.message}`))
+        await tpTouch.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+        const touchReady = await tpTouch
+          .waitForFunction(
+            () =>
+              document.querySelector('.docs-lang-icon-dropdown')?.shadowRoot?.querySelector('.menu-anchor') != null &&
+              document.querySelector('.docs-lang-icon-trigger') !== null,
+            null,
+            { polling: 50, timeout: 10_000 },
+          )
+          .then(() => true)
+          .catch(() => false)
+        const coarse = await tpTouch.evaluate(() => matchMedia('(pointer: coarse)').matches)
+        check(
+          '触屏仿真有效：matchMedia(pointer: coarse) === true（防仿真失效假绿）',
+          touchReady && coarse === true,
+          JSON.stringify({ touchReady, coarse }),
+        )
+        const touchBox = await tpTouch.evaluate(() => {
+          const btn = document.querySelector('.docs-lang-icon-trigger')
+          if (!btn) return null
+          const r = btn.getBoundingClientRect()
+          const cx = r.left + r.width / 2
+          const cy = r.top + r.height / 2
+          const hit = document.elementFromPoint(cx, cy)
+          return {
+            cx,
+            cy,
+            width: r.width,
+            height: r.height,
+            visible: r.width > 0 && r.height > 0,
+            hitSelf: hit === btn || (hit !== null && btn.contains(hit)),
+          }
+        })
+        check(
+          '移动端 390px 视口：语言图标触发器可见且可点中（顶栏未隐藏图标切换器）',
+          touchBox !== null && touchBox.visible && touchBox.hitSelf,
+          JSON.stringify(touchBox),
+        )
+        if (touchBox && touchBox.visible && touchBox.hitSelf) {
+          await tpTouch.touchscreen.tap(touchBox.cx, touchBox.cy)
+          const openAfterTap = await tpTouch
+            .waitForFunction(() => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true, null, { polling: 50, timeout: 3000 })
+            .then(() => true)
+            .catch(() => false)
+          await tpTouch.touchscreen.tap(touchBox.cx, touchBox.cy)
+          const closedAfterTap = openAfterTap
+            ? await tpTouch
+                .waitForFunction(
+                  () => {
+                    const dd = document.querySelector('.docs-lang-icon-dropdown')
+                    return dd?.hasAttribute('open') === false && document.querySelectorAll('[data-oas-dropdown-portal]').length === 0
+                  },
+                  null,
+                  { polling: 50, timeout: 3000 },
+                )
+                .then(() => true)
+                .catch(() => false)
+            : false
+          check(
+            '触屏 tap 降级：tap 一次打开菜单（悬停通道停用），再 tap 一次关闭（不反手关死）',
+            openAfterTap && closedAfterTap,
+            JSON.stringify({ openAfterTap, closedAfterTap }),
+          )
+        } else {
+          check('触屏 tap 降级：语言图标在 390px 视口不可点，未能执行', false, JSON.stringify(touchBox))
+        }
+      } finally {
+        await touchCtx.close()
       }
     }
 

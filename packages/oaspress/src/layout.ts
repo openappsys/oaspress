@@ -20,10 +20,13 @@
  * 多语言：按路由所属 locale 取生效的 title / nav / sidebar / footer（链接自动
  * 加前缀）与界面文案词表；多语言时顶栏渲染语言切换控件（外观由 `langSwitch`
  * 配置：'dropdown' 无边框文字下拉 oas-select，'icon' 图标按钮 + oas-dropdown
- * 菜单；data-routes 携带各语言路由清单供客户端做 SPA 换页存在性判定）。
+ * 菜单，气泡箭头带 arrow-point-at-center 精确指向触发图标中心，展开方式由
+ * switchTrigger 控制：'click' 仅点击（默认），'hover' 悬停 + 点击混合；
+ * data-routes 携带各语言路由清单供客户端做 SPA 换页存在性判定）。
  *
  * 主题三态：顶栏渲染主题模式控件（外观由 `themeSwitch` 配置：'dropdown'
- * 无边框文字下拉，'icon' 太阳/月亮图标按钮 + oas-dropdown 三态菜单；选项
+ * 无边框文字下拉，'icon' 太阳/月亮图标按钮 + oas-dropdown 三态菜单，同样带
+ * arrow-point-at-center 指向触发图标中心并跟随 switchTrigger 的展开方式；选项
  * 词表：跟随系统 / 浅色 / 深色），
  * 持久化 localStorage `oaspress:theme`（值 auto | light | dark，历史 'dark' /
  * 'light' 存储值自然兼容）；THEME_BOOT 内联脚本按「存储值 + 系统偏好」在首帧
@@ -360,7 +363,10 @@ export function renderFooter(
  * 语言切换控件（多语言时渲染），外观按 `mode` 二选一：
  * - `'dropdown'`（默认）：oas-select 无边框文字下拉承载选项与当前值；
  * - `'icon'`：语言图标按钮（「文A」翻译字形）+ oas-dropdown 菜单，菜单项复用同一份
- *   `{ label, value }` 选项数组。
+ *   `{ label, value }` 选项数组；气泡箭头恒带 `arrow-point-at-center` 精确指向触发
+ *   图标中心，展开触发方式由 `switchTrigger` 控制（`'click'` 仅点击，缺省不设
+ *   trigger 属性；`'hover'` 设 `trigger="click hover"` 悬停 + 点击混合，触屏自动
+ *   改 tap 切换）。
  * 两种外观都在宿主上带 `data-lang-switcher` 与 `data-routes`（各语言路由清单），
  * 客户端据此判定目标翻译页是否存在（存在 → 前缀互换 SPA 换页；不存在 → 跳目标语言首页）。
  */
@@ -370,6 +376,7 @@ function renderLangSwitch(
   localeRoutes: Record<string, string[]> | undefined,
   switchLabel: string,
   mode: 'dropdown' | 'icon' = 'dropdown',
+  switchTrigger: 'click' | 'hover' = 'click',
 ): string {
   if (!locales.multiLocale) return ''
   const options = locales.locales.map((locale) => ({ label: locale.label, value: locale.key }))
@@ -378,9 +385,10 @@ function renderLangSwitch(
     routes[locale.key] = localeRoutes?.[locale.key] ?? []
   }
   if (mode === 'icon') {
+    const triggerAttr = switchTrigger === 'hover' ? ' trigger="click hover"' : ''
     return (
       `<oas-dropdown class="docs-lang-icon-dropdown" slot="trailing" placement="bottom-end"` +
-      ` value="${escapeHtml(currentKey)}" items='${jsonAttr(options)}'` +
+      ` arrow-point-at-center${triggerAttr} value="${escapeHtml(currentKey)}" items='${jsonAttr(options)}'` +
       ` data-lang-switcher data-routes='${jsonAttr(routes)}'` +
       ` aria-label="${escapeHtml(switchLabel)}">` +
       `<button type="button" class="docs-icon-trigger docs-lang-icon-trigger"` +
@@ -424,20 +432,28 @@ function renderVersionBadge(
  * 主题模式控件（三态，跟随系统 / 浅色 / 深色），外观按 `mode` 二选一：
  * - `'dropdown'`（默认）：三态 oas-select 无边框文字下拉；
  * - `'icon'`：太阳 / 月亮图标按钮 + oas-dropdown 三态菜单（保留 auto 入口，
- *   当前项按 value 打勾；图标与模式由客户端同步）。
+ *   当前项按 value 打勾；图标与模式由客户端同步）；气泡箭头恒带
+ *   `arrow-point-at-center` 精确指向触发图标中心，展开触发方式由 `switchTrigger`
+ *   控制（`'click'` 仅点击，缺省不设 trigger 属性；`'hover'` 设
+ *   `trigger="click hover"` 悬停 + 点击混合，触屏自动改 tap 切换）。
  * 持久化与 dark 类应用由客户端承担；静态 HTML 只给选项词表与缺省值 auto，
  * 客户端启动与 SPA 换页后按存储值回填当前模式（构建期不预知客户端主题偏好）。
  */
-function renderThemeSelect(t: UiStrings, mode: 'dropdown' | 'icon' = 'dropdown'): string {
+function renderThemeSelect(
+  t: UiStrings,
+  mode: 'dropdown' | 'icon' = 'dropdown',
+  switchTrigger: 'click' | 'hover' = 'click',
+): string {
   const options = [
     { label: t.themeAuto, value: 'auto' },
     { label: t.themeLight, value: 'light' },
     { label: t.themeDark, value: 'dark' },
   ]
   if (mode === 'icon') {
+    const triggerAttr = switchTrigger === 'hover' ? ' trigger="click hover"' : ''
     return (
       `<oas-dropdown class="docs-theme-icon-dropdown" slot="trailing" placement="bottom-end"` +
-      ` value="auto" items='${jsonAttr(options)}'` +
+      ` arrow-point-at-center${triggerAttr} value="auto" items='${jsonAttr(options)}'` +
       ` aria-label="${escapeHtml(t.themeLabel)}" data-base-label="${escapeHtml(t.themeLabel)}">` +
       `<button type="button" class="docs-icon-trigger docs-theme-icon-trigger"` +
       ` aria-label="${escapeHtml(t.themeLabel)}" title="${escapeHtml(t.themeLabel)}">${SUN_ICON_SVG}</button>` +
@@ -655,12 +671,15 @@ export function renderLayout(input: LayoutInput): string {
   // 顶栏切换控件外观（langSwitch / themeSwitch）：站点级配置，非法值静默回退 'dropdown'
   const langSwitchMode: 'dropdown' | 'icon' = config.langSwitch === 'icon' ? 'icon' : 'dropdown'
   const themeSwitchMode: 'dropdown' | 'icon' = config.themeSwitch === 'icon' ? 'icon' : 'dropdown'
+  // 图标下拉展开触发方式（switchTrigger）：只作用于 'icon' 外观下拉，非法值回退 'click'
+  const switchTrigger: 'click' | 'hover' = config.switchTrigger === 'hover' ? 'hover' : 'click'
   const langSwitchHtml = renderLangSwitch(
     locales,
     locale.key,
     input.localeRoutes,
     t.langSwitchLabel,
     langSwitchMode,
+    switchTrigger,
   )
 
   // 版本徽标（配置了 version 才渲染）：导航之后、搜索入口之前
@@ -700,7 +719,7 @@ export function renderLayout(input: LayoutInput): string {
     config.shellLayout === 'sidebar-first' ? 'sidebar-first' : 'topbar'
   const sidebarTreeLines = config.sidebarTreeLines === true
   const desktopNavHtml = renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'ds', sidebarTreeLines)
-  const topbarInner = [navHtml, versionBadgeHtml, searchTriggerHtml, langSwitchHtml, renderThemeSelect(t, themeSwitchMode)].join('\n    ')
+  const topbarInner = [navHtml, versionBadgeHtml, searchTriggerHtml, langSwitchHtml, renderThemeSelect(t, themeSwitchMode, switchTrigger)].join('\n    ')
   const mainColHtml = `    <div class="docs-main-col">
       <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
 ${breadcrumbHtml}${bodyHtml}

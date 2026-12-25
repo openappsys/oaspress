@@ -125,6 +125,8 @@ export async function loadConfig(
     // 顶栏切换控件外观：只接受 'icon'，其余（含缺省 / 非法值）静默回退 'dropdown'
     langSwitch: user.langSwitch === 'icon' ? 'icon' : 'dropdown',
     themeSwitch: user.themeSwitch === 'icon' ? 'icon' : 'dropdown',
+    // 图标下拉展开触发方式：只接受 'hover'，其余（含缺省 / 非法值）静默回退 'click'
+    switchTrigger: user.switchTrigger === 'hover' ? 'hover' : 'click',
     footer: user.footer,
     locales: user.locales,
     contentDir: user.contentDir ?? '.',

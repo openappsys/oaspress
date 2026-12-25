@@ -54,6 +54,9 @@ export default {
   // 想单独用下拉把对应项改回 'dropdown' 即可（两项互相独立，可自由组合）
   langSwitch: 'icon',
   themeSwitch: 'icon',
+  // 图标下拉菜单展开方式（只对上面 'icon' 外观生效）：'click' 仅点击（框架默认）；
+  // 'hover' 悬停展开 + 点击混合（触屏自动改为点按切换）。示例站启用 'hover' 便于体验。
+  switchTrigger: 'hover',
   footer: {
     text: 'oaspress 示例站 · 客户端零框架',
     links: [{ text: '组件演示', link: '/components/demo' }],
