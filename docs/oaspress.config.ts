@@ -32,11 +32,10 @@ export default {
     { text: 'GitHub', link: 'https://github.com/openappsys/oas-ui' },
   ],
   sidebar: [
-    // icon：内置图标名（@oas-ui/icons 注册表），作为分组 / 子项的前导图标
-    { text: '指南', icon: 'edit', items: [{ text: '介绍', link: '/' }] },
+    // icon：可选，分组 / 子项前导图标（@oas-ui/icons 内置图标名），文档目录示例默认纯文字标题
+    { text: '指南', items: [{ text: '介绍', link: '/' }] },
     {
       text: '示例',
-      icon: 'star',
       items: [
         { text: '组件演示', link: '/components/demo' },
         { text: '自定义页面', link: '/custom-page' },
@@ -67,8 +66,8 @@ export default {
         { text: 'GitHub', link: 'https://github.com/openappsys/oas-ui' },
       ],
       sidebar: [
-        { text: 'Guide', icon: 'edit', items: [{ text: 'Introduction', link: '/' }] },
-        { text: 'Examples', icon: 'star', items: [{ text: 'Component demo', link: '/components/demo' }] },
+        { text: 'Guide', items: [{ text: 'Introduction', link: '/' }] },
+        { text: 'Examples', items: [{ text: 'Component demo', link: '/components/demo' }] },
       ],
       footer: {
         text: 'OASPress example · zero framework runtime',

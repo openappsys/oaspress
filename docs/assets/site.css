@@ -5,7 +5,7 @@
 
 :root {
   --docs-topbar-height: 56px;
-  --docs-sidebar-width: 236px;
+  --docs-sidebar-width: 244px;
   --docs-toc-width: 220px;
   --docs-max-width: 1280px;
   --docs-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Cascadia Mono', monospace;
@@ -72,7 +72,25 @@ body {
   inset-block-start: 0;
   inset-inline: 0;
   height: var(--docs-topbar-height);
+  /* 外层宿主规则覆盖组件 :host 的 elevated 底色：与页面底色一致（浅色白 / 暗色页面底） */
+  background: var(--oas-color-bg);
+  border-bottom: 1px solid var(--oas-color-border);
+  box-sizing: border-box;
+  /* 内行高 = 56 - 1px 底边框，总高仍为 56 不溢出 */
+  --oas-app-bar-height: calc(var(--docs-topbar-height) - 1px);
   z-index: 100;
+}
+
+/* 顶栏内行与 .docs-shell 共用 max-width 与左右内距：Logo 左缘对齐侧栏列左缘、右侧控件右缘对齐目录列右缘 */
+.docs-topbar::part(row) {
+  max-width: var(--docs-max-width);
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+
+/* 桌面不显示菜单钮区域：lead 空区仍是行内 flex 项，会吃掉 row gap 8px 使标题右移 */
+.docs-topbar::part(leading) {
+  display: none;
 }
 
 /* 锚点组件升级前稳定占位（自定义元素默认 inline） */
@@ -326,6 +344,10 @@ oas-command.docs-search-command:not(:defined) {
   height: calc(100vh - var(--docs-topbar-height) - 24px);
   box-sizing: border-box;
   padding-bottom: 12px;
+  /* 逻辑属性：LTR 右侧竖线（靠正文一侧）、RTL 自动镜像到左侧；
+     1px 边框计入 border-box，留给内距 16px 让分隔线与导航文本不贴边 */
+  padding-inline-end: 16px;
+  border-inline-end: 1px solid var(--oas-color-border);
   display: flex;
   flex-direction: column;
 }
@@ -859,6 +881,12 @@ oaspress-demo .demo-source oas-code + oas-code {
     padding-bottom: 16px;
   }
 
+  /* 移动端顶栏：汉堡钮左侧 8px（图标中心 ~24px），trailing 右缘落在视口宽 - 16，
+     与 .docs-shell 内容右缘对齐 */
+  .docs-topbar::part(row) {
+    padding-inline: 8px 16px;
+  }
+
   /* 页脚底部呼吸充足（≥16px），随内容列落在文档底部 */
   .docs-footer {
     padding-bottom: 16px;
@@ -870,6 +898,10 @@ oaspress-demo .demo-source oas-code + oas-code {
   }
 
   /* 汉堡钮显示：点击派发 oas-menu-toggle，client 切 oas-drawer 的 visible */
+  .docs-topbar::part(leading) {
+    display: flex;
+  }
+
   .docs-topbar::part(menu-button) {
     display: inline-flex;
   }

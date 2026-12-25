@@ -342,7 +342,7 @@ function renderLangSwitch(
     routes[locale.key] = localeRoutes?.[locale.key] ?? []
   }
   return (
-    `<oas-select id="docs-lang-switch" slot="trailing" size="small" auto-width` +
+    `<oas-select id="docs-lang-switch" slot="trailing" size="small" auto-width variant="borderless"` +
     ` options='${jsonAttr(options)}' value="${escapeHtml(currentKey)}"` +
     ` data-routes='${jsonAttr(routes)}' aria-label="${escapeHtml(switchLabel)}"></oas-select>`
   )
@@ -385,7 +385,7 @@ function renderThemeSelect(t: UiStrings): string {
     { label: t.themeDark, value: 'dark' },
   ]
   return (
-    `<oas-select id="docs-theme-select" slot="trailing" size="small" auto-width` +
+    `<oas-select id="docs-theme-select" slot="trailing" size="small" auto-width variant="borderless"` +
     ` options='${jsonAttr(options)}' value="auto"` +
     ` aria-label="${escapeHtml(t.themeLabel)}"></oas-select>`
   )

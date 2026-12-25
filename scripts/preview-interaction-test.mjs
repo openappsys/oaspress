@@ -14,7 +14,12 @@
  *     SPA 侧栏节点身份保持、分组独立开合与列宽恒定（无全收起总开关）、
  *     无 JS SSR 完整可用（样式/可见/字号/整页跳转）、原始 HTTP HTML 即组件 SSR 输出、
  *     移动抽屉（汉堡开合 / menu-open 同步 / 分组开合 / 链接点击关闭 / Esc 关闭）、
- *     语言切换后侧栏英文同步（含可读名称）、/ar RTL。
+ *     语言切换后侧栏英文同步（含可读名称）、/ar RTL；
+ *  7. 壳层 / 顶栏 / 侧栏骨架实测（1440×900 与 390×844）：顶栏内行与 .docs-shell
+ *     共网格对齐（Logo 左缘 = 侧栏左缘、trailing 右缘 = 目录右缘、组名左缘贴近
+ *     Logo 左缘）、顶栏底边框与侧栏侧分隔线 1px（/ar RTL 镜像到左边）、浅 / 暗
+ *     顶栏背景 = 页面底色（非 elevated 灰带）、语言 / 主题 select variant=borderless
+ *     且触发器无可见边框、示例纯文字组无图标 DOM、移动端汉堡钮可见且无横向溢出。
  * 截图输出到 scripts/tmp-preview-shots/。
  */
 import { spawn } from 'node:child_process'
@@ -562,7 +567,14 @@ async function main() {
         bothClosed.g0 === 'false' && bothClosed.g1 === 'false' && bothClosed.labelsVisible,
       JSON.stringify({ onlyG1Open, bothClosed }),
     )
-    check('分组独立开合中侧栏列宽恒定（236px ±1）', widths.every((width) => Math.abs(width - 236) <= 1), `widths=${widths.join(',')}`)
+    const sidebarWidthVar = await page.evaluate(() =>
+      parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--docs-sidebar-width')),
+    )
+    check(
+      '分组独立开合中侧栏列宽恒定（等于 --docs-sidebar-width ±1）',
+      sidebarWidthVar > 0 && widths.every((width) => Math.abs(width - sidebarWidthVar) <= 1),
+      `var=${sidebarWidthVar} widths=${widths.join(',')}`,
+    )
 
     // 6.6 语言切换 zh → en：侧栏分组英文、aria-current 指向 en 路由、可读名称英文
     await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/components/demo"]')
@@ -736,6 +748,177 @@ async function main() {
     } finally {
       await noJsContext.close().catch(() => {})
     }
+
+    /* ── 6.11 壳层 / 顶栏 / 侧栏骨架几何与样式实测（桌面 1440×900 + 移动 390×844） ── */
+    const geoPage = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    geoPage.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`geo ${message.type()}: ${message.text()}`)
+    })
+    geoPage.on('pageerror', (error) => consoleMessages.push(`geo pageerror: ${error.message}`))
+    await geoPage.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+    await geoPage.waitForTimeout(900)
+    const desktopGeo = await geoPage.evaluate(() => {
+      const bar = document.querySelector('.docs-topbar')
+      const title = bar?.shadowRoot?.querySelector('[part="title"]')
+      const trailing = bar?.shadowRoot?.querySelector('[part="trailing"]')
+      const nav = document.getElementById('docs-nav-desktop')
+      const toc = document.querySelector('.docs-toc')
+      const sideCol = document.querySelector('.docs-sidebar-col')
+      const firstLabel = nav?.querySelector('.oas-sidenav-group-label')
+      const rect = (el) => (el ? el.getBoundingClientRect() : { left: -1, right: -1, width: -1 })
+      const barStyle = bar ? getComputedStyle(bar) : null
+      const sideStyle = sideCol ? getComputedStyle(sideCol) : null
+      const triggerInfo = (select) => {
+        const trigger = select?.shadowRoot?.querySelector('[part="trigger"]')
+        if (!trigger) return null
+        const style = getComputedStyle(trigger)
+        return {
+          variant: select.getAttribute('variant'),
+          borderTopWidth: style.borderTopWidth,
+          borderTopColor: style.borderTopColor,
+          borderRightWidth: style.borderRightWidth,
+          borderRightColor: style.borderRightColor,
+          borderBottomWidth: style.borderBottomWidth,
+          borderBottomColor: style.borderBottomColor,
+          borderLeftWidth: style.borderLeftWidth,
+          borderLeftColor: style.borderLeftColor,
+        }
+      }
+      return {
+        logoLeft: rect(title).left,
+        sidebarLeft: rect(nav).left,
+        labelLeft: rect(firstLabel).left,
+        trailingRight: rect(trailing).right,
+        tocRight: rect(toc).right,
+        topbarBorderBottom: barStyle?.borderBottomWidth ?? '',
+        topbarBg: barStyle?.backgroundColor ?? '',
+        bodyBg: getComputedStyle(document.body).backgroundColor,
+        sidebarBorderRight: sideStyle?.borderRightWidth ?? '',
+        sidebarBorderLeft: sideStyle?.borderLeftWidth ?? '',
+        groupIconCount: nav?.querySelectorAll('.oas-sidenav-group-icon').length ?? -1,
+        lang: triggerInfo(document.getElementById('docs-lang-switch')),
+        theme: triggerInfo(document.getElementById('docs-theme-select')),
+      }
+    })
+    check(
+      '桌面顶栏与正文网格对齐：Logo 左缘 = 侧栏左缘、trailing 右缘 = 目录右缘、组名左缘贴近 Logo 左缘',
+      Math.abs(desktopGeo.logoLeft - desktopGeo.sidebarLeft) <= 2 &&
+        Math.abs(desktopGeo.trailingRight - desktopGeo.tocRight) <= 2 &&
+        Math.abs(desktopGeo.labelLeft - desktopGeo.logoLeft) <= 12,
+      JSON.stringify({
+        logoLeft: desktopGeo.logoLeft,
+        sidebarLeft: desktopGeo.sidebarLeft,
+        labelLeft: desktopGeo.labelLeft,
+        trailingRight: desktopGeo.trailingRight,
+        tocRight: desktopGeo.tocRight,
+      }),
+    )
+    const borderlessOk = (info) =>
+      info !== null &&
+      info.variant === 'borderless' &&
+      ['Top', 'Right', 'Bottom', 'Left'].every(
+        (side) =>
+          info[`border${side}Width`] === '0px' ||
+          /rgba\(\s*0,\s*0,\s*0,\s*0\s*\)|transparent/.test(info[`border${side}Color`]),
+      )
+    check(
+      '顶栏减重：语言 / 主题控件 variant=borderless 且触发器渲染无可见边框',
+      borderlessOk(desktopGeo.lang) && borderlessOk(desktopGeo.theme),
+      JSON.stringify({ lang: desktopGeo.lang, theme: desktopGeo.theme }),
+    )
+    check(
+      '示例侧栏纯文字组：无分组图标 DOM',
+      desktopGeo.groupIconCount === 0,
+      `groupIconCount=${desktopGeo.groupIconCount}`,
+    )
+    check(
+      '骨架线：桌面顶栏底边框 1px、侧栏 LTR 右分隔线 1px',
+      desktopGeo.topbarBorderBottom === '1px' &&
+        desktopGeo.sidebarBorderRight === '1px' &&
+        desktopGeo.sidebarBorderLeft === '0px',
+      `topbarBottom=${desktopGeo.topbarBorderBottom} sidebarRight=${desktopGeo.sidebarBorderRight} sidebarLeft=${desktopGeo.sidebarBorderLeft}`,
+    )
+    check(
+      '浅色顶栏背景 = 页面底色（token --oas-color-bg）',
+      desktopGeo.topbarBg === desktopGeo.bodyBg,
+      `topbar=${desktopGeo.topbarBg} body=${desktopGeo.bodyBg}`,
+    )
+
+    // 暗色顶栏色阶：localStorage 设 dark 后 reload（避免切换伪影）
+    await geoPage.evaluate(() => localStorage.setItem('oaspress:theme', 'dark'))
+    await geoPage.reload({ waitUntil: 'load' })
+    await geoPage.waitForTimeout(700)
+    const darkGeo = await geoPage.evaluate(() => {
+      const bar = document.querySelector('.docs-topbar')
+      return {
+        darkClass: document.documentElement.classList.contains('dark'),
+        topbarBg: bar ? getComputedStyle(bar).backgroundColor : '',
+        bodyBg: getComputedStyle(document.body).backgroundColor,
+      }
+    })
+    check(
+      '暗色顶栏背景 = 页面底色且不再是 elevated 灰带（非 rgb(63, 63, 70)）',
+      darkGeo.darkClass && darkGeo.topbarBg === darkGeo.bodyBg && darkGeo.topbarBg !== 'rgb(63, 63, 70)',
+      JSON.stringify(darkGeo),
+    )
+    // 复位主题为浅色，避免影响后续 /ar 与移动页
+    await geoPage.evaluate(() => localStorage.setItem('oaspress:theme', 'light'))
+    await geoPage.reload({ waitUntil: 'load' })
+    await geoPage.waitForTimeout(500)
+
+    /* /ar RTL：侧栏在右、分隔线镜像到左（靠正文一侧） */
+    await geoPage.goto(`${base}/ar`, { waitUntil: 'load', timeout: 20_000 })
+    await geoPage.waitForTimeout(800)
+    const arGeo = await geoPage.evaluate(() => {
+      const sideCol = document.querySelector('.docs-sidebar-col')
+      const style = sideCol ? getComputedStyle(sideCol) : null
+      return {
+        dir: document.documentElement.getAttribute('dir'),
+        borderLeft: style?.borderLeftWidth ?? '',
+        borderRight: style?.borderRightWidth ?? '',
+      }
+    })
+    check(
+      '/ar RTL 侧栏分隔线镜像：左边框 1px、右边框 0px',
+      arGeo.dir === 'rtl' && arGeo.borderLeft === '1px' && arGeo.borderRight === '0px',
+      JSON.stringify(arGeo),
+    )
+    await geoPage.close()
+
+    /* 移动端 390×844：顶栏底边框、汉堡钮可见、无横向溢出 */
+    const geoMobile = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    geoMobile.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`geo-mobile ${message.type()}: ${message.text()}`)
+    })
+    geoMobile.on('pageerror', (error) => consoleMessages.push(`geo-mobile pageerror: ${error.message}`))
+    await geoMobile.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+    await geoMobile.waitForTimeout(800)
+    const mobileGeo = await geoMobile.evaluate(() => {
+      const bar = document.querySelector('.docs-topbar')
+      const menuBtn = bar?.shadowRoot?.querySelector('[part="menu-button"]')
+      const title = bar?.shadowRoot?.querySelector('[part="title"]')
+      const trailing = bar?.shadowRoot?.querySelector('[part="trailing"]')
+      const rect = (el) => (el ? el.getBoundingClientRect() : { left: -1, right: -1, width: -1 })
+      return {
+        topbarBorderBottom: bar ? getComputedStyle(bar).borderBottomWidth : '',
+        menuDisplay: menuBtn ? getComputedStyle(menuBtn).display : '',
+        menuRect: rect(menuBtn),
+        titleLeft: rect(title).left,
+        trailingRight: rect(trailing).right,
+        topbarOverflow: bar ? bar.scrollWidth - bar.clientWidth : -1,
+        docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      }
+    })
+    check(
+      '移动端：顶栏底边框 1px、汉堡钮可见、无横向溢出',
+      mobileGeo.topbarBorderBottom === '1px' &&
+        mobileGeo.menuDisplay !== 'none' &&
+        mobileGeo.menuRect.width > 0 &&
+        mobileGeo.topbarOverflow <= 0 &&
+        mobileGeo.docOverflow <= 0,
+      JSON.stringify(mobileGeo),
+    )
+    await geoMobile.close()
 
     const realErrors = consoleMessages.filter((entry) => !entry.includes('Failed to load resource'))
     check('console 零告警', realErrors.length === 0, realErrors.slice(0, 3).join(' | '))

@@ -169,7 +169,7 @@ export default {
   不重建子树），升级类 `.is-enhanced` 启用折叠动画与 chevron 旋转，收起面板以
   `inert` 收敛焦点（不可聚焦、不进读屏树）。
 - **交互与语义**：链接留在原生 Tab 顺序内；当前页 `<a>` 带 `aria-current="page"`
-  （至多一个），且不只靠颜色区分（字重加重 + 主色导轨指示条）；分组由各自标题
+  （至多一个），且不只靠颜色区分（字重加重 + 淡底胶囊与胶囊内左侧短指示条）；分组由各自标题
   按钮**独立开合**（无全收起总开关）；叶子链接鼠标点击由站点路由接管走 SPA，
   键盘 Enter / 中键 / 新标签是原生锚点行为；外链自动
   `target="_blank" rel="noopener noreferrer"`。分组 / 子项图标为组件查图标运行时
@@ -184,17 +184,17 @@ export default {
   （RTL 站点抽屉从右滑出），Esc / 遮罩 / ✕ 关闭由组件内置，SPA 换页前自动收起
   （`oaspress:before-leave`）；抽屉内触控目标与字号经组件公开定制变量
   `--oas-sidenav-link-min-height: 36px` / `--oas-sidenav-link-font-size: 14px`
+  / `--oas-sidenav-group-font-size: 14px` / `--oas-sidenav-group-pad-block: 8px`
   加大到移动端舒适档。站点样式不写组件内部类名，只给宿主设公开 CSS 变量。
 - `sidebar[].icon` / `sidebar[].items[].icon`（可选）：`@oas-ui/icons` 内置
   图标名，作为分组 / 子项的前导图标（构建期与运行期均查注册表渲染内联 SVG；
-  未知名字静默省略）。
+  未知名字静默省略；不配置时渲染纯文字标题）。
 
 ```ts
 sidebar: [
-  { text: '指南', icon: 'edit', items: [{ text: '介绍', link: '/' }] },
+  { text: '指南', items: [{ text: '介绍', link: '/' }] },
   {
     text: '示例',
-    icon: 'star',
     items: [
       { text: '组件演示', link: '/components/demo' },
       { text: '自定义页面', link: '/custom-page' },
