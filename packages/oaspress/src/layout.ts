@@ -359,7 +359,7 @@ export function renderFooter(
 /**
  * 语言切换控件（多语言时渲染），外观按 `mode` 二选一：
  * - `'dropdown'`（默认）：oas-select 无边框文字下拉承载选项与当前值；
- * - `'icon'`：语言图标按钮（地球）+ oas-dropdown 菜单，菜单项复用同一份
+ * - `'icon'`：语言图标按钮（「文A」翻译字形）+ oas-dropdown 菜单，菜单项复用同一份
  *   `{ label, value }` 选项数组。
  * 两种外观都在宿主上带 `data-lang-switcher` 与 `data-routes`（各语言路由清单），
  * 客户端据此判定目标翻译页是否存在（存在 → 前缀互换 SPA 换页；不存在 → 跳目标语言首页）。

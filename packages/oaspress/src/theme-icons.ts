@@ -1,5 +1,5 @@
 /**
- * 顶栏图标外观（主题太阳 / 月亮、语言地球）的内联 SVG 纯常量。
+ * 顶栏图标外观（主题太阳 / 月亮、语言「文A」翻译字形）的内联 SVG 纯常量。
  * 构建期（layout.ts）与浏览器（client.ts）共用；不碰 DOM、不依赖运行时查表，
  * SSR 首帧即稳定显示、无图标闪烁。颜色走 currentColor，随主题 token 自动适配暗色。
  */
@@ -17,10 +17,16 @@ export const MOON_ICON_SVG =
   '<path d="M12.8 8.6A5 5 0 1 1 7.3 3.1A3.9 3.9 0 1 0 12.8 8.6Z" fill="currentColor" stroke="none"/>' +
   '</svg>'
 
-/** 语言（地球经线）：外圆 + 纵向经线椭圆 + 横赤道线。 */
+/**
+ * 语言（「文A」翻译字形）：直接采用图标库内置 `translate` 图标的路径原画——
+ * 「文」在上左、「A」在下右，语义直指语言文字切换；18px 小尺寸下笔画块面清晰。
+ * 纯静态路径常量（不运行时查表、不向客户端打包整套图标集），内部 path 自带描边属性。
+ */
 export const LANG_ICON_SVG =
-  '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
-  '<circle cx="8" cy="8" r="5.5"/>' +
-  '<ellipse cx="8" cy="8" rx="2.4" ry="5.5"/>' +
-  '<path d="M2.5 8h11"/>' +
+  '<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false">' +
+  '<path d="M4.5 1.2 V2.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
+  '<path d="M1.5 3.6 H8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
+  '<path d="M5.9 4.9 L1.7 10.3 M3.1 4.9 L7.3 10.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
+  '<path d="M9.8 14.5 L11.8 8.5 L13.8 14.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<path d="M10.7 12.4 H12.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
   '</svg>'

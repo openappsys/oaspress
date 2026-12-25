@@ -1621,7 +1621,7 @@ async function main() {
                 svgCount: btn?.querySelectorAll('svg').length ?? 0,
                 label: btn?.getAttribute('aria-label') ?? '',
                 title: btn?.getAttribute('title') ?? '',
-                iconKind: btn?.querySelector('svg ellipse') ? 'globe' : '',
+                iconKind: (btn?.querySelectorAll('svg path').length ?? 0) >= 4 ? 'translate' : '',
               }
             })
           const readLangMenu = () =>
@@ -1637,9 +1637,9 @@ async function main() {
             })
           const before = await langState()
           check(
-            'icon 语言外观初始态：地球图标、value=root、中文可访问名称（切换语言）、菜单未打开无 portal 残留',
+            'icon 语言外观初始态：文A 翻译字形图标、value=root、中文可访问名称（切换语言）、菜单未打开无 portal 残留',
             before.path === '/components/demo' && before.value === 'root' && before.open === false &&
-              before.svgCount === 1 && before.iconKind === 'globe' &&
+              before.svgCount === 1 && before.iconKind === 'translate' &&
               before.label === '切换语言' && before.title === '切换语言' && before.portalCount === 0,
             JSON.stringify(before),
           )

@@ -214,7 +214,7 @@ export interface DocsConfig {
   /**
    * 顶栏语言切换控件外观，默认 `'dropdown'`：
    * - `'dropdown'`：无边框文字下拉（`oas-select`，直接显示当前语言名称）；
-   * - `'icon'`：语言图标按钮（地球图标）+ 下拉菜单（`oas-dropdown`，菜单列出各语言名称）。
+   * - `'icon'`：语言图标按钮（「文A」翻译字形，内置 translate 图标）+ 下拉菜单（`oas-dropdown`，菜单列出各语言名称）。
    *
    * 站点级配置，不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；
    * 与 `themeSwitch`、`shellLayout`、`sidebarTreeLines` 自由组合。多语言站点才渲染该控件。
