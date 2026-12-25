@@ -26,6 +26,7 @@ import './site.css'
 import { defineDocsDemoElement } from './demo-element.js'
 import { bootRouter, localeKeyFromPathname, navigateTo, refreshCurrentPageAsync } from './router.js'
 import { bootSearch, resetSearchIndex } from './search.js'
+import { MOON_ICON_SVG, SUN_ICON_SVG } from '../../packages/oaspress/src/theme-icons.js'
 
 defineDocsDemoElement()
 
@@ -67,11 +68,63 @@ function applyThemeMode(mode: ThemeMode): void {
   } catch {
     // 存储不可用时静默降级（仅本次会话生效）
   }
+  syncThemeIconControl()
 }
 
 /** 顶栏主题控件回填当前模式（客户端启动与 SPA 换页后调用；构建期 HTML 只给缺省值）。 */
 function syncThemeControl(): void {
   document.getElementById('docs-theme-select')?.setAttribute('value', themeMode())
+  syncThemeIconControl()
+}
+
+/**
+ * 主题图标控件同步（`themeSwitch: 'icon'` 外观；非 icon 外观找不到节点时安全空跑）：
+ * - 宿主 oas-dropdown 的 value 回填当前模式（打开菜单即勾选当前项）；
+ * - 触发器按钮内 SVG 按当前深浅换成太阳 / 月亮（内容变化才写入，避免无意义重排）；
+ * - 触发器 title 带当前模式名称（`基础标签（当前模式）`），基础标签取 data-base-label。
+ */
+function syncThemeIconControl(): void {
+  const mode = themeMode()
+  const dark = document.documentElement.classList.contains('dark')
+  const icon = dark ? MOON_ICON_SVG : SUN_ICON_SVG
+  const iconKey = dark ? 'dark' : 'light'
+  for (const dropdown of document.querySelectorAll('.docs-theme-icon-dropdown')) {
+    dropdown.setAttribute('value', mode)
+    const trigger = dropdown.querySelector('.docs-theme-icon-trigger')
+    if (!(trigger instanceof HTMLElement)) continue
+    if (trigger.dataset.themeIcon !== iconKey) {
+      trigger.dataset.themeIcon = iconKey
+      trigger.innerHTML = icon
+    }
+    let currentLabel = ''
+    try {
+      const items = JSON.parse(dropdown.getAttribute('items') ?? '[]') as Array<{ label?: unknown; value?: unknown }>
+      const hit = Array.isArray(items) ? items.find((item) => item?.value === mode) : undefined
+      if (typeof hit?.label === 'string') currentLabel = hit.label
+    } catch {
+      currentLabel = ''
+    }
+    const baseLabel = dropdown.getAttribute('data-base-label') ?? trigger.getAttribute('aria-label') ?? ''
+    if (baseLabel !== '') {
+      trigger.setAttribute('title', currentLabel !== '' ? `${baseLabel} · ${currentLabel}` : baseLabel)
+    }
+  }
+}
+
+/**
+ * 语言图标控件同步（`langSwitch: 'icon'` 外观；非 icon 外观安全空跑）：
+ * 按当前路由与宿主 data-routes 回填下拉 value（打开菜单即勾选当前语言）。
+ */
+function syncLangIconControl(): void {
+  for (const dropdown of document.querySelectorAll('.docs-lang-icon-dropdown')) {
+    let keys: string[] = []
+    try {
+      keys = Object.keys(JSON.parse(dropdown.getAttribute('data-routes') ?? '{}') as object)
+    } catch {
+      keys = []
+    }
+    dropdown.setAttribute('value', localeKeyFromPathname(location.pathname, keys))
+  }
 }
 
 /** 当前 html lang → 界面文案（与框架 layout 词表口径一致；未知语言回落英文）。 */
@@ -96,10 +149,11 @@ function clientStrings(): ClientStrings {
 
 /** 语言切换：目标语言存在当前页的翻译则前缀互换 SPA 换页，否则跳目标语言首页。 */
 function switchLocale(targetKey: string): void {
-  const select = document.getElementById('docs-lang-switch')
+  // 两种外观（文字下拉 oas-select / 图标下拉 oas-dropdown）宿主都带 data-lang-switcher
+  const host = document.querySelector('[data-lang-switcher]')
   let routes: Record<string, string[]> = {}
   try {
-    routes = JSON.parse(select?.getAttribute('data-routes') ?? '{}') as Record<string, string[]>
+    routes = JSON.parse(host?.getAttribute('data-routes') ?? '{}') as Record<string, string[]>
   } catch {
     routes = {}
   }
@@ -144,11 +198,33 @@ function bootShellControls(): void {
       if (key !== '') switchLocale(key)
     }
   })
-  // 初始主题模式回填（静态 HTML 不预知客户端主题偏好）
+  // 图标外观（oas-dropdown）的选中同样走 oas-select（composed），按宿主类名分发；
+  // 与导航分组下拉（.docs-nav-dropdown）类名互不重叠
+  document.addEventListener('oas-select', (event) => {
+    const target = event.target
+    if (!(target instanceof Element)) return
+    const value = (event as CustomEvent<{ value?: unknown }>).detail?.value
+    if (target.matches('oas-dropdown.docs-theme-icon-dropdown')) {
+      if (value === 'auto' || value === 'light' || value === 'dark') applyThemeMode(value)
+    } else if (target.matches('oas-dropdown.docs-lang-icon-dropdown')) {
+      if (typeof value === 'string' && value !== '') switchLocale(value)
+    }
+  })
+  // SPA 换页（含语言切换）整体替换顶栏子节点：新换入的控件按当前状态回填
+  //（新文档 HTML 里主题值恒为构建期缺省 auto，语言控件值由路由推出）
+  document.addEventListener('oaspress:after-swap', () => {
+    syncThemeControl()
+    syncLangIconControl()
+  })
+  // 初始主题模式与语言控件回填（静态 HTML 不预知客户端主题偏好）
   syncThemeControl()
+  syncLangIconControl()
   // auto 态跟随系统偏好变化（dark / light 固定态不响应）；监听常驻，回调按当前存储值判定
   darkQuery.addEventListener('change', () => {
-    if (themeMode() === 'auto') applyDarkClass('auto')
+    if (themeMode() === 'auto') {
+      applyDarkClass('auto')
+      syncThemeIconControl()
+    }
   })
 }
 

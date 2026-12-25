@@ -50,6 +50,9 @@ export async function loadConfig(
     shellLayout: user.shellLayout === 'sidebar-first' ? 'sidebar-first' : 'topbar',
     // 仅接受 true 显式开启（缺省 / 其他 truthy 一律视为 false）
     sidebarTreeLines: user.sidebarTreeLines === true,
+    // 顶栏切换控件外观：只接受 'icon'，其余（含缺省 / 非法值）静默回退 'dropdown'
+    langSwitch: user.langSwitch === 'icon' ? 'icon' : 'dropdown',
+    themeSwitch: user.themeSwitch === 'icon' ? 'icon' : 'dropdown',
     footer: user.footer,
     locales: user.locales,
     contentDir: user.contentDir ?? '.',

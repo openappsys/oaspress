@@ -145,6 +145,8 @@ export default {
 | `sidebar` | `SidebarGroup[]`（必填） | 左侧边栏分组（决定页面顺序、上下页与 llms 分组）。分组与子项均可选 `icon`（内置图标名），见「左侧边栏」。 |
 | `shellLayout` | `'topbar' \| 'sidebar-first'` | 页面骨架结构，默认 `'topbar'`（通栏顶栏：上层顶栏，下层左导航 / 中正文 / 右目录）；`'sidebar-first'` 为通高侧栏（左栏通高：上品牌链接、下导航树；右栏：上吸顶顶栏、下正文与右目录）。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'topbar'`；移动端两种骨架都隐藏桌面侧栏、统一走顶栏汉堡钮 + 抽屉导航。详见「页面骨架（shellLayout）」。 |
 | `sidebarTreeLines` | `boolean` | 侧栏分组竖向连接线，默认 `false`（分组子项纯缩进、无竖线）；设 `true` 时桌面与移动抽屉里的 `<oas-sidenav>` 均输出 `tree-lines` 属性开启竖向连接线（纯样式驱动、无 JS 时同样生效）。两种 `shellLayout` 骨架均适用；站点级配置、不按语言分别覆写。示例站默认关闭。 |
+| `langSwitch` | `'dropdown' \| 'icon'` | 顶栏语言切换控件外观，默认 `'dropdown'`（无边框文字下拉 `oas-select`）；`'icon'` 为语言图标按钮 + 下拉菜单（`oas-dropdown`）。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；与 `themeSwitch` 独立配置。多语言站点才渲染该控件。详见「顶栏切换控件外观（langSwitch / themeSwitch）」。 |
+| `themeSwitch` | `'dropdown' \| 'icon'` | 顶栏主题模式控件外观，默认 `'dropdown'`（无边框文字下拉 `oas-select`）；`'icon'` 为太阳 / 月亮图标按钮 + 下拉菜单（`oas-dropdown`），点开仍是「跟随系统 / 浅色 / 深色」三态菜单。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；与 `langSwitch` 独立配置。示例站设为 `'icon'`。详见「顶栏切换控件外观（langSwitch / themeSwitch）」。 |
 | `footer` | `string \| FooterConfig` | 页脚文案与链接（渲染为每页底部静态页脚）。 |
 | `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `dir` / `title` / `description` / `nav` / `sidebar` / `footer` / `ui`（界面文案覆写），缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
 | `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
@@ -291,7 +293,7 @@ locale 生效配置重建），当前页在组内时触发器与面板内对应�
 
 ## 主题（跟随系统 / 浅色 / 深色）
 
-顶栏渲染主题三态控件（`oas-select`，紧凑 small 档，选项按界面语言出「跟随系统 / 浅色 / 深色」或「Auto / Light / Dark」），模式持久化在 localStorage `oaspress:theme`：
+顶栏渲染主题三态控件（默认 `oas-select` 紧凑 small 档无边框文字下拉，选项按界面语言出「跟随系统 / 浅色 / 深色」或「Auto / Light / Dark」；外观可用 `themeSwitch: 'icon'` 切为太阳 / 月亮图标按钮 + 菜单，见「顶栏切换控件外观（langSwitch / themeSwitch）」），模式持久化在 localStorage `oaspress:theme`：
 
 - **`auto`（缺省）**：跟随系统偏好 `prefers-color-scheme`，系统切换深浅色时实时响应；
 - **`light` / `dark`**：固定浅色 / 深色。
@@ -303,6 +305,24 @@ locale 生效配置重建），当前页在组内时触发器与面板内对应�
 颜色覆写：站点样式引用 `@oas-ui/theme` 的 CSS 变量 token（含 `html.dark` 暗色变体），
 不要写死色值。
 
+## 顶栏切换控件外观（`langSwitch` / `themeSwitch`）
+
+顶栏的语言切换与主题切换控件各有两种外观，站点级配置、互相独立：
+
+| 外观 | 语言切换（`langSwitch`） | 主题切换（`themeSwitch`） |
+| --- | --- | --- |
+| `'dropdown'`（默认） | 无边框文字下拉（`oas-select`），直接显示当前语言名称 | 无边框文字下拉（`oas-select`），显示当前模式名称 |
+| `'icon'` | 语言图标按钮（地球）+ 下拉菜单（`oas-dropdown`），菜单列出各语言名称 | 太阳 / 月亮图标按钮 + 下拉菜单（`oas-dropdown`），点开仍是「跟随系统 / 浅色 / 深色」三态菜单（保留 `auto` 入口，当前项打勾；图标随深浅切换） |
+
+- 两种外观共享同一份数据与交互：语言菜单项与文字下拉复用同一份语言选项与路由清单，
+  切换仍按「有翻译 → SPA 前缀互换；无翻译 → 跳目标语言首页」处理；主题图标菜单选中
+  仍写入 localStorage `oaspress:theme` 并应用 `dark` 类。
+- 可独立配置成四种组合（`dropdown` + `dropdown` / `icon` + `dropdown` /
+  `dropdown` + `icon` / `icon` + `icon`）；非法值构建期静默回退 `'dropdown'`；
+  与 `shellLayout`、`sidebarTreeLines` 自由组合。
+- 示例站 `docs/oaspress.config.ts` 当前两项都设为 `'icon'` 便于查看图标外观；
+  想恢复文字下拉把对应项改回 `'dropdown'` 即可。
+- 页面 `<body>` 带 `data-lang-switch` / `data-theme-switch` 标记当前外观模式。
 
 ## 多语言
 
@@ -332,7 +352,7 @@ locales: {
 **链接前缀**：nav / sidebar / footer 里的链接写站点相对路由（如 `/components/demo`）
 即可，构建期自动加该 locale 前缀（root 不加；已带前缀或外链原样保留）。
 
-**语言切换**：顶栏 trailing 区出现语言切换控件（`oas-select`，单语言自动隐藏）。
+**语言切换**：顶栏 trailing 区出现语言切换控件（默认 `oas-select` 文字下拉，可用 `langSwitch: 'icon'` 切为图标按钮 + 菜单；单语言自动隐藏）。
 切换时：当前路由在目标语言存在对应翻译页 → 前缀互换走 SPA 换页（不整页刷新）；
 不存在 → 跳目标语言首页。换页后同步 `<html lang>`、侧栏 `<oas-sidenav>` 公开属性
 （items / label / value / expanded，含高亮）、顶栏

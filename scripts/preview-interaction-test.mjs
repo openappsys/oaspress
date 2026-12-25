@@ -27,6 +27,11 @@
  *  8. 顶栏底线滚动稳定性回归（两种骨架 × light / dark）：fresh context 设主题后
  *     滚动前后采样 `.docs-topbar` 的 boxShadow / borderBottomWidth / borderBottomColor /
  *     height，断言 boxShadow 恒为 none、边框 1px 且颜色与高度完全相等。
+ *  9. 顶栏切换控件外观（langSwitch / themeSwitch）：按 body[data-lang-switch] /
+ *     body[data-theme-switch] 分支——icon 侧跑真鼠标主题三态闭环（菜单勾选 /
+ *     html.dark / value / localStorage / 太阳月亮图标 / title 同步 + 刷新回填）、
+ *     语言菜单键盘可达（focus + Enter 开、Escape 关）与真鼠标跨语言切换（弹层关闭、
+ *     新控件 value 与可访问名称同步）；dropdown 侧断言文字下拉存在且无图标下拉。
  * 环境变量：
  *  - OASPRESS_TEST_CONFIG：临时配置文件路径（preview 追加 `--config`，用于另一套骨架）；
  *  - OASPRESS_EXPECT_LAYOUT：期望的 body[data-shell-layout]（默认 'sidebar-first'），
@@ -99,6 +104,53 @@ const results = []
 function check(name, ok, detail = '') {
   results.push({ name, ok, detail })
   console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name}${detail !== '' ? ` — ${detail}` : ''}`)
+}
+
+/** 语言显示名称（与示例站 locales[].label 一致；icon 外观菜单点击按此文本定位）。 */
+const LANG_LABELS = { root: '简体中文', en: 'English', ar: 'العربية' }
+
+/**
+ * 语言切换（按 body[data-lang-switch] 外观分支）：
+ * - dropdown：程序化写 value 并派发 oas-change（原方式）；
+ * - icon：真鼠标点语言图标触发器打开菜单 → 点菜单里目标语言文本项。
+ * 返回实际走的外观模式（找不到控件返回 ''）。
+ */
+async function switchLang(page, targetKey) {
+  const mode = await page.evaluate(() => document.body.dataset.langSwitch ?? 'dropdown')
+  if (mode === 'icon') {
+    const trigger = page.locator('.docs-lang-icon-trigger')
+    if ((await trigger.count()) === 0) return ''
+    await trigger.click()
+    await page.waitForFunction(
+      () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true,
+      { timeout: 5000 },
+    )
+    await page.getByText(LANG_LABELS[targetKey] ?? targetKey, { exact: true }).last().click()
+    return 'icon'
+  }
+  const done = await page.evaluate((key) => {
+    const select = document.getElementById('docs-lang-switch')
+    if (select === null) return false
+    select.setAttribute('value', key)
+    select.dispatchEvent(new CustomEvent('oas-change', { bubbles: true, composed: true, detail: { value: key } }))
+    return true
+  }, targetKey)
+  return done ? 'dropdown' : ''
+}
+
+/** 读主题图标菜单里的菜单项（文本 / aria-checked；无菜单返回 null）。 */
+async function readThemeIconMenu(page) {
+  return page.evaluate(() => {
+    const hosts = document.querySelectorAll('[data-oas-dropdown-portal]')
+    const host = hosts[hosts.length - 1] ?? document.querySelector('.docs-theme-icon-dropdown')?.shadowRoot
+    const menu = host?.shadowRoot?.querySelector('oas-menu') ?? host?.querySelector?.('oas-menu')
+    if (!menu || !menu.shadowRoot) return null
+    const items = [...menu.shadowRoot.querySelectorAll('[role="menuitemradio"]')]
+    return items.map((el) => ({
+      label: el.querySelector('.label')?.textContent?.trim() ?? el.textContent?.trim() ?? '',
+      checked: el.getAttribute('aria-checked') === 'true',
+    }))
+  })
 }
 
 async function main() {
@@ -201,17 +253,20 @@ async function main() {
     check('点击外部关闭下拉', true)
 
     // 语言切换（SPA 换页）：en 顶栏出现英文分组 Examples
-    // oas-select 是自定义元素：派发 oas-change（client 走 document 级委托）
-    const enNav = await page.evaluate(() => {
-      const select = document.getElementById('docs-lang-switch')
-      if (select === null) return { switched: false, text: '' }
-      select.setAttribute('value', 'en')
-      select.dispatchEvent(new CustomEvent('oas-change', { bubbles: true, composed: true, detail: { value: 'en' } }))
-      return { switched: true, text: '' }
-    })
+    // 外观按 body[data-lang-switch] 分支：dropdown 程序化派发 oas-change；icon 真鼠标点图标菜单
+    const langSwitchModeFirst = await switchLang(page, 'en')
     await page.waitForTimeout(1200)
     const enTriggerText = await page.evaluate(() => document.querySelector('.docs-nav-dropdown button.docs-nav-trigger')?.textContent?.trim() ?? '')
-    check('语言切换后顶栏分组同步（英文文案）', enNav.switched === true && enTriggerText === 'Examples', `${JSON.stringify(enNav)} trigger="${enTriggerText}"`)
+    const langMenuClosedAfterSwitch = langSwitchModeFirst !== 'icon' ||
+      await page.evaluate(() =>
+        document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === false &&
+        document.querySelectorAll('[data-oas-dropdown-portal]').length === 0,
+      )
+    check(
+      '语言切换后顶栏分组同步（英文文案）',
+      langSwitchModeFirst !== '' && enTriggerText === 'Examples' && langMenuClosedAfterSwitch,
+      `mode="${langSwitchModeFirst}" trigger="${enTriggerText}" menuClosed=${langMenuClosedAfterSwitch}`,
+    )
 
     // 移动端隐藏（≤768px）
     const mobilePage = await browser.newPage({ viewport: { width: 390, height: 844 } })
@@ -234,7 +289,11 @@ async function main() {
         tocHeading: document.querySelector('.docs-toc-heading')?.textContent ?? '',
         backTop: document.querySelector('oas-back-top')?.getAttribute('tooltip') ?? '',
         searchTrigger: document.querySelector('.docs-search-trigger .docs-search-text')?.textContent ?? '',
-        themeOptions: document.getElementById('docs-theme-select')?.getAttribute('options') ?? '',
+        themeOptions: (() => {
+          const select = document.getElementById('docs-theme-select')
+          if (select !== null) return select.getAttribute('options') ?? ''
+          return document.querySelector('.docs-theme-icon-dropdown')?.getAttribute('items') ?? ''
+        })(),
         skip: document.querySelector('.docs-skip-link')?.textContent ?? '',
         copyBtn: document.querySelector('.docs-code-copy')?.textContent ?? '',
       }
@@ -611,11 +670,7 @@ async function main() {
     // 6.6 语言切换 zh → en：侧栏分组英文、aria-current 指向 en 路由、可读名称英文
     await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/components/demo"]')
     await page.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
-    await page.evaluate(() => {
-      const select = document.getElementById('docs-lang-switch')
-      select?.setAttribute('value', 'en')
-      select?.dispatchEvent(new CustomEvent('oas-change', { bubbles: true, composed: true, detail: { value: 'en' } }))
-    })
+    await switchLang(page, 'en')
     await page.waitForFunction(() => location.pathname === '/en/components/demo', { timeout: 10_000 })
     await page.waitForTimeout(600)
     const enSidebar = await page.evaluate(() => {
@@ -875,8 +930,37 @@ async function main() {
         drawerHasTreeLines: document.querySelector('oas-sidenav[data-docs-nav="drawer"]')?.hasAttribute('tree-lines') ?? false,
         sublistBorderInlineStart: firstSublist ? getComputedStyle(firstSublist).borderInlineStartWidth : '',
         groupIconCount: nav?.querySelectorAll('.oas-sidenav-group-icon').length ?? -1,
+        langSwitchMode: document.body.dataset.langSwitch ?? 'dropdown',
+        themeSwitchMode: document.body.dataset.themeSwitch ?? 'dropdown',
         lang: triggerInfo(document.getElementById('docs-lang-switch')),
         theme: triggerInfo(document.getElementById('docs-theme-select')),
+        // icon 外观：宿主 oas-dropdown + 触发器原生 button + 恰好一个 SVG，且不存在文字下拉
+        langIcon: (() => {
+          const host = document.querySelector('oas-dropdown.docs-lang-icon-dropdown')
+          const btn = host?.querySelector('button.docs-icon-trigger')
+          return {
+            host: host !== null && host !== undefined,
+            hostTag: host?.tagName ?? '',
+            inTrailing: host?.getAttribute('slot') ?? '',
+            trigger: btn !== null && btn !== undefined,
+            svgCount: btn?.querySelectorAll('svg').length ?? 0,
+            hasSelect: document.getElementById('docs-lang-switch') !== null,
+            hasSwitcherAttr: host?.hasAttribute('data-lang-switcher') ?? false,
+            hasRoutes: (host?.getAttribute('data-routes') ?? '') !== '',
+          }
+        })(),
+        themeIcon: (() => {
+          const host = document.querySelector('oas-dropdown.docs-theme-icon-dropdown')
+          const btn = host?.querySelector('button.docs-icon-trigger')
+          return {
+            host: host !== null && host !== undefined,
+            hostTag: host?.tagName ?? '',
+            inTrailing: host?.getAttribute('slot') ?? '',
+            trigger: btn !== null && btn !== undefined,
+            svgCount: btn?.querySelectorAll('svg').length ?? 0,
+            hasSelect: document.getElementById('docs-theme-select') !== null,
+          }
+        })(),
       }
     })
     check(
@@ -892,10 +976,22 @@ async function main() {
           info[`border${side}Width`] === '0px' ||
           /rgba\(\s*0,\s*0,\s*0,\s*0\s*\)|transparent/.test(info[`border${side}Color`]),
       )
+    const iconTriggerOk = (info) =>
+      info.host === true && info.hostTag === 'OAS-DROPDOWN' && info.inTrailing === 'trailing' &&
+      info.trigger === true && info.svgCount === 1 && info.hasSelect === false
     check(
-      '顶栏减重：语言 / 主题控件 variant=borderless 且触发器渲染无可见边框',
-      borderlessOk(desktopGeo.lang) && borderlessOk(desktopGeo.theme),
-      JSON.stringify({ lang: desktopGeo.lang, theme: desktopGeo.theme }),
+      '顶栏减重（按外观模式分支）：dropdown 侧控件 variant=borderless 且渲染无可见边框；icon 侧存在 oas-dropdown 宿主 + button.docs-icon-trigger（恰好 1 个 SVG）且无 #docs-*-select',
+      (desktopGeo.langSwitchMode === 'icon'
+        ? iconTriggerOk(desktopGeo.langIcon) && desktopGeo.langIcon.hasSwitcherAttr === true && desktopGeo.langIcon.hasRoutes === true
+        : borderlessOk(desktopGeo.lang)) &&
+        (desktopGeo.themeSwitchMode === 'icon'
+          ? iconTriggerOk(desktopGeo.themeIcon)
+          : borderlessOk(desktopGeo.theme)),
+      JSON.stringify({
+        modes: { lang: desktopGeo.langSwitchMode, theme: desktopGeo.themeSwitchMode },
+        lang: desktopGeo.langSwitchMode === 'icon' ? desktopGeo.langIcon : desktopGeo.lang,
+        theme: desktopGeo.themeSwitchMode === 'icon' ? desktopGeo.themeIcon : desktopGeo.theme,
+      }),
     )
     check(
       '示例侧栏纯文字组：无分组图标 DOM',
@@ -1266,6 +1362,319 @@ async function main() {
         )
       } finally {
         await ctx.close()
+      }
+    }
+
+    /* ── 9. 顶栏切换控件外观（langSwitch / themeSwitch：dropdown / icon）───
+       按当前配置的 body[data-lang-switch] / body[data-theme-switch] 分支：
+       icon 侧跑真鼠标三态闭环、刷新回填、语言键盘可达与真鼠标跨语言切换；
+       dropdown 侧断言文字下拉存在且无图标下拉。 */
+    {
+      const appearanceCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+      try {
+        const ap = await appearanceCtx.newPage()
+        const apConsole = []
+        ap.on('console', (message) => {
+          if (message.type() === 'error' || message.type() === 'warning') apConsole.push(`${message.type()}: ${message.text()}`)
+        })
+        ap.on('pageerror', (error) => apConsole.push(`pageerror: ${error.message}`))
+        await ap.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+        await ap.waitForTimeout(900)
+        const modes = await ap.evaluate(() => ({
+          lang: document.body.dataset.langSwitch ?? '',
+          theme: document.body.dataset.themeSwitch ?? '',
+        }))
+        check(
+          '外观模式标记：body[data-lang-switch] / body[data-theme-switch] 为 dropdown 或 icon',
+          (modes.lang === 'dropdown' || modes.lang === 'icon') &&
+            (modes.theme === 'dropdown' || modes.theme === 'icon'),
+          JSON.stringify(modes),
+        )
+
+        const themeState = () =>
+          ap.evaluate(() => {
+            const dd = document.querySelector('.docs-theme-icon-dropdown')
+            const btn = document.querySelector('.docs-theme-icon-trigger')
+            const icon = btn?.querySelector('svg')
+            return {
+              dark: document.documentElement.classList.contains('dark'),
+              value: dd?.getAttribute('value') ?? '',
+              stored: localStorage.getItem('oaspress:theme') ?? '',
+              icon: btn?.dataset.themeIcon ?? '',
+              // 太阳 = 中心圆 r=2.8；月亮 = 实心弯月路径（fill=currentColor stroke=none）
+              iconKind: icon?.querySelector('circle[r="2.8"]')
+                ? 'sun'
+                : icon?.querySelector('path[fill="currentColor"]')
+                  ? 'moon'
+                  : '',
+              svgCount: btn?.querySelectorAll('svg').length ?? 0,
+              title: btn?.getAttribute('title') ?? '',
+              ariaLabel: btn?.getAttribute('aria-label') ?? '',
+            }
+          })
+
+        /** 图标外观主题切换：真鼠标打开菜单 → 断言当前勾选项 → 点目标项 → 等菜单关闭。 */
+        const pickThemeIcon = async (label, expectedCheckedBefore) => {
+          await ap.click('.docs-theme-icon-trigger')
+          await ap.waitForFunction(
+            () => document.querySelector('.docs-theme-icon-dropdown')?.hasAttribute('open') === true,
+            { timeout: 5000 },
+          )
+          await ap.waitForTimeout(350)
+          const menu = await readThemeIconMenu(ap)
+          const checkedLabels = menu ? menu.filter((item) => item.checked).map((item) => item.label) : []
+          const checkOk =
+            Array.isArray(menu) && menu.length === 3 && checkedLabels.length === 1 &&
+            checkedLabels[0] === expectedCheckedBefore
+          await ap.getByText(label, { exact: true }).last().click()
+          await ap.waitForFunction(
+            () => document.querySelector('.docs-theme-icon-dropdown')?.hasAttribute('open') === false,
+            { timeout: 5000 },
+          )
+          await ap.waitForTimeout(300)
+          return { checkOk, menu, checkedLabels }
+        }
+
+        if (modes.theme === 'icon') {
+          const initial = await themeState()
+          check(
+            'icon 主题外观初始态：value=auto、太阳图标、title=主题模式（跟随系统）、aria-label=主题模式',
+            initial.value === 'auto' && initial.icon === 'light' && initial.iconKind === 'sun' &&
+              initial.svgCount === 1 && initial.title === '主题模式 · 跟随系统' &&
+              initial.ariaLabel === '主题模式' && initial.stored === '',
+            JSON.stringify(initial),
+          )
+
+          const stepDark = await pickThemeIcon('深色', '跟随系统')
+          const afterDark = await themeState()
+          check(
+            'icon 主题三态 · 深色：菜单勾选在当前项（跟随系统）；点深色后 html.dark、value、localStorage、月亮图标、title 同步',
+            stepDark.checkOk && afterDark.dark === true && afterDark.value === 'dark' &&
+              afterDark.stored === 'dark' && afterDark.icon === 'dark' && afterDark.iconKind === 'moon' &&
+              afterDark.title === '主题模式 · 深色' && afterDark.ariaLabel === '主题模式' &&
+              afterDark.svgCount === 1,
+            JSON.stringify({ stepDark, afterDark }),
+          )
+
+          const stepLight = await pickThemeIcon('浅色', '深色')
+          const afterLight = await themeState()
+          check(
+            'icon 主题三态 · 浅色：菜单勾选在深色；点浅色后 html 去 dark、value=light、localStorage=light、太阳图标、title 同步',
+            stepLight.checkOk && afterLight.dark === false && afterLight.value === 'light' &&
+              afterLight.stored === 'light' && afterLight.icon === 'light' && afterLight.iconKind === 'sun' &&
+              afterLight.title === '主题模式 · 浅色',
+            JSON.stringify({ stepLight, afterLight }),
+          )
+
+          const stepAuto = await pickThemeIcon('跟随系统', '浅色')
+          const afterAuto = await themeState()
+          check(
+            'icon 主题三态 · 跟随系统：菜单勾选在浅色；点跟随系统后保留 auto 入口、value=auto、localStorage=auto、title 同步',
+            stepAuto.checkOk && afterAuto.value === 'auto' && afterAuto.stored === 'auto' &&
+              afterAuto.dark === false && afterAuto.iconKind === 'sun' &&
+              afterAuto.title === '主题模式 · 跟随系统',
+            JSON.stringify({ stepAuto, afterAuto }),
+          )
+
+          // 再次选深色后整页 reload：客户端启动同步应保持月亮图标 / value=dark / 菜单勾选深色
+          await pickThemeIcon('深色', '跟随系统')
+          await ap.reload({ waitUntil: 'load' })
+          await ap.waitForTimeout(900)
+          const reloaded = await themeState()
+          await ap.click('.docs-theme-icon-trigger')
+          await ap.waitForFunction(
+            () => document.querySelector('.docs-theme-icon-dropdown')?.hasAttribute('open') === true,
+            { timeout: 5000 },
+          )
+          await ap.waitForTimeout(350)
+          const reloadMenu = await readThemeIconMenu(ap)
+          const reloadChecked = reloadMenu ? reloadMenu.filter((item) => item.checked).map((item) => item.label) : []
+          await ap.keyboard.press('Escape')
+          await ap.waitForFunction(
+            () => document.querySelector('.docs-theme-icon-dropdown')?.hasAttribute('open') === false,
+            { timeout: 5000 },
+          )
+          check(
+            'icon 主题外观刷新后回填：html.dark、value=dark、月亮图标、菜单勾选深色（构建期缺省 auto 被客户端校正）',
+            reloaded.dark === true && reloaded.value === 'dark' && reloaded.stored === 'dark' &&
+              reloaded.iconKind === 'moon' && reloaded.svgCount === 1 &&
+              reloadMenu !== null && reloadMenu.length === 3 &&
+              reloadChecked.length === 1 && reloadChecked[0] === '深色',
+            JSON.stringify({ reloaded, reloadMenu }),
+          )
+          // 复位为浅色，避免影响后续语言用例的观感
+          await pickThemeIcon('浅色', '深色')
+        } else {
+          const dropdownTheme = await ap.evaluate(() => {
+            const select = document.getElementById('docs-theme-select')
+            const trigger = select?.shadowRoot?.querySelector('[part="trigger"]')
+            return {
+              exists: select !== null,
+              variant: select?.getAttribute('variant') ?? '',
+              options: select?.getAttribute('options') ?? '',
+              iconHost: document.querySelector('.docs-theme-icon-dropdown') !== null,
+              triggerBg: trigger ? getComputedStyle(trigger).backgroundColor : '',
+            }
+          })
+          check(
+            'dropdown 主题外观：存在 #docs-theme-select（variant=borderless、三态选项 auto/light/dark）且无图标下拉',
+            dropdownTheme.exists && dropdownTheme.variant === 'borderless' &&
+              dropdownTheme.options.includes('auto') && dropdownTheme.options.includes('light') &&
+              dropdownTheme.options.includes('dark') && dropdownTheme.iconHost === false,
+            JSON.stringify(dropdownTheme),
+          )
+        }
+
+        if (modes.lang === 'icon') {
+          const langState = () =>
+            ap.evaluate(() => {
+              const dd = document.querySelector('.docs-lang-icon-dropdown')
+              const btn = document.querySelector('.docs-lang-icon-trigger')
+              return {
+                path: location.pathname,
+                value: dd?.getAttribute('value') ?? '',
+                open: dd?.hasAttribute('open') ?? null,
+                portalCount: document.querySelectorAll('[data-oas-dropdown-portal]').length,
+                svgCount: btn?.querySelectorAll('svg').length ?? 0,
+                label: btn?.getAttribute('aria-label') ?? '',
+                title: btn?.getAttribute('title') ?? '',
+                iconKind: btn?.querySelector('svg ellipse') ? 'globe' : '',
+              }
+            })
+          const readLangMenu = () =>
+            ap.evaluate(() => {
+              const hosts = document.querySelectorAll('[data-oas-dropdown-portal]')
+              const host = hosts[hosts.length - 1] ?? document.querySelector('.docs-lang-icon-dropdown')?.shadowRoot
+              const menu = host?.shadowRoot?.querySelector('oas-menu') ?? host?.querySelector?.('oas-menu')
+              if (!menu || !menu.shadowRoot) return null
+              return [...menu.shadowRoot.querySelectorAll('[role="menuitemradio"]')].map((el) => ({
+                label: el.querySelector('.label')?.textContent?.trim() ?? el.textContent?.trim() ?? '',
+                checked: el.getAttribute('aria-checked') === 'true',
+              }))
+            })
+          const before = await langState()
+          check(
+            'icon 语言外观初始态：地球图标、value=root、中文可访问名称（切换语言）、菜单未打开无 portal 残留',
+            before.path === '/components/demo' && before.value === 'root' && before.open === false &&
+              before.svgCount === 1 && before.iconKind === 'globe' &&
+              before.label === '切换语言' && before.title === '切换语言' && before.portalCount === 0,
+            JSON.stringify(before),
+          )
+
+          // 键盘可达：focus 触发器 → Enter 打开菜单（可见菜单项出现）→ Escape 关闭
+          await ap.focus('.docs-lang-icon-trigger')
+          await ap.keyboard.press('Enter')
+          await ap.waitForFunction(
+            () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true,
+            { timeout: 5000 },
+          )
+          await ap.waitForTimeout(350)
+          const keyboardMenu = await readLangMenu()
+          const menuVisible = await ap.evaluate(() => {
+            const hosts = document.querySelectorAll('[data-oas-dropdown-portal]')
+            const host = hosts[hosts.length - 1]
+            const menu = host?.shadowRoot?.querySelector('oas-menu')
+            const ul = menu?.shadowRoot?.querySelector('[part="menu"]')
+            if (!ul) return null
+            const rect = ul.getBoundingClientRect()
+            return {
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+              visible: getComputedStyle(menu).visibility !== 'hidden',
+            }
+          })
+          await ap.keyboard.press('Escape')
+          await ap.waitForFunction(
+            () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === false,
+            { timeout: 5000 },
+          )
+          await ap.waitForTimeout(300)
+          const afterEsc = await langState()
+          check(
+            'icon 语言菜单键盘可达：focus + Enter 打开（3 个语言项、当前勾选简体中文、面板可见）→ Escape 关闭、无 portal 残留',
+            keyboardMenu !== null && keyboardMenu.length === 3 &&
+              keyboardMenu.filter((item) => item.checked).length === 1 &&
+              keyboardMenu.find((item) => item.checked)?.label === '简体中文' &&
+              menuVisible !== null && menuVisible.visible && menuVisible.width > 0 && menuVisible.height > 0 &&
+              afterEsc.open === false && afterEsc.portalCount === 0,
+            JSON.stringify({ keyboardMenu, menuVisible, afterEsc }),
+          )
+
+          // 真鼠标：点图标 → 点 English → SPA 换到 /en/components/demo、弹层关闭、新控件 value=en / 菜单英文
+          await ap.click('.docs-lang-icon-trigger')
+          await ap.waitForFunction(
+            () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true,
+            { timeout: 5000 },
+          )
+          await ap.getByText('English', { exact: true }).last().click()
+          await ap.waitForFunction(() => location.pathname === '/en/components/demo', { timeout: 10_000 })
+          await ap.waitForTimeout(700)
+          const afterEn = await langState()
+          await ap.click('.docs-lang-icon-trigger')
+          await ap.waitForFunction(
+            () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true,
+            { timeout: 5000 },
+          )
+          await ap.waitForTimeout(350)
+          const enMenu = await readLangMenu()
+          await ap.keyboard.press('Escape')
+          await ap.waitForFunction(
+            () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === false,
+            { timeout: 5000 },
+          )
+          check(
+            'icon 语言切换（真鼠标 zh → en）：SPA 换页到 /en/components/demo、弹层关闭无残留、新控件 value=en、菜单勾选 English、可访问名称英文 Switch language',
+            afterEn.path === '/en/components/demo' && afterEn.value === 'en' &&
+              afterEn.open === false && afterEn.portalCount === 0 && afterEn.svgCount === 1 &&
+              afterEn.label === 'Switch language' &&
+              enMenu !== null && enMenu.length === 3 &&
+              enMenu.filter((item) => item.checked).length === 1 &&
+              enMenu.find((item) => item.checked)?.label === 'English',
+            JSON.stringify({ afterEn, enMenu }),
+          )
+
+          // 再切回中文（同样真鼠标）：菜单英文文案 → 点 简体中文 回 /components/demo
+          await ap.click('.docs-lang-icon-trigger')
+          await ap.waitForFunction(
+            () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true,
+            { timeout: 5000 },
+          )
+          await ap.getByText('简体中文', { exact: true }).last().click()
+          await ap.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
+          await ap.waitForTimeout(600)
+          const afterZh = await langState()
+          check(
+            'icon 语言切换（真鼠标 en → zh）：回到 /components/demo、新控件 value=root、弹层关闭无残留',
+            afterZh.path === '/components/demo' && afterZh.value === 'root' &&
+              afterZh.open === false && afterZh.portalCount === 0 && afterZh.label === '切换语言',
+            JSON.stringify(afterZh),
+          )
+        } else {
+          const dropdownLang = await ap.evaluate(() => {
+            const select = document.getElementById('docs-lang-switch')
+            const trigger = select?.shadowRoot?.querySelector('[part="trigger"]')
+            return {
+              exists: select !== null,
+              variant: select?.getAttribute('variant') ?? '',
+              hasSwitcher: select?.hasAttribute('data-lang-switcher') ?? false,
+              hasRoutes: (select?.getAttribute('data-routes') ?? '') !== '',
+              iconHost: document.querySelector('.docs-lang-icon-dropdown') !== null,
+              triggerVariant: trigger?.getAttribute('variant') ?? '',
+            }
+          })
+          check(
+            'dropdown 语言外观：存在 #docs-lang-switch（variant=borderless、带 data-lang-switcher + data-routes）且无图标下拉',
+            dropdownLang.exists && dropdownLang.variant === 'borderless' &&
+              dropdownLang.hasSwitcher === true && dropdownLang.hasRoutes === true &&
+              dropdownLang.iconHost === false,
+            JSON.stringify(dropdownLang),
+          )
+        }
+
+        const apErrors = apConsole.filter((entry) => !entry.includes('Failed to load resource'))
+        check('外观专项 console 零告警', apErrors.length === 0, apErrors.slice(0, 3).join(' | '))
+      } finally {
+        await appearanceCtx.close()
       }
     }
 

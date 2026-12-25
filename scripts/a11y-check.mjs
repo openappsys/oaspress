@@ -38,6 +38,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DOCS_DIR = path.join(ROOT, 'docs')
 const CLI_PATH = path.join(ROOT, 'packages', 'oaspress', 'dist', 'cli.js')
 const DIST_DIR = path.join(DOCS_DIR, 'dist')
+/** 可选临时配置文件（环境变量）：扫描另一套配置构建（如切换控件外观组合）；空 = 默认配置。 */
+const TEST_CONFIG = process.env.OASPRESS_TEST_CONFIG ?? ''
 
 /** 扫描的规则集（WCAG 2.x A/AA，含 2.2 AA）。 */
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
@@ -128,6 +130,31 @@ async function closeNavDropdown(page) {
 }
 
 /**
+ * 打开顶栏切换控件图标外观（langSwitch / themeSwitch = 'icon'）的下拉菜单：
+ * 点击原生图标触发按钮，等宿主拿到 open 属性且 portal 面板渲染完成。
+ */
+async function openIconDropdown(page, dropdownSelector, triggerSelector) {
+  await page.click(triggerSelector)
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector)?.hasAttribute('open') === true,
+    dropdownSelector,
+    { timeout: 5000 },
+  )
+  await page.waitForTimeout(500)
+}
+
+/** 关闭图标外观下拉（Esc；组件共享 Esc 层负责关闭并把焦点还给触发器）。 */
+async function closeIconDropdown(page, dropdownSelector) {
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector)?.hasAttribute('open') === false,
+    dropdownSelector,
+    { timeout: 5000 },
+  )
+  await page.waitForTimeout(300)
+}
+
+/**
  * 横向溢出门禁：全页 documentElement 不得横向溢出（顶栏内容把页面撑宽
  * 即为溢出）。返回溢出像素数（0 = 通过）。
  */
@@ -178,9 +205,11 @@ function findFreePort() {
 
 /** spawn preview 服务器（只 kill 自己启动的这个 child）。 */
 function startPreviewServer(port) {
+  const args = [CLI_PATH, 'preview', '--port', String(port)]
+  if (TEST_CONFIG !== '') args.push('--config', TEST_CONFIG)
   const child = spawn(
     process.execPath,
-    [CLI_PATH, 'preview', '--port', String(port)],
+    args,
     { cwd: DOCS_DIR, stdio: ['ignore', 'pipe', 'pipe'] },
   )
   let output = ''
@@ -323,6 +352,40 @@ async function main() {
     } catch (error) {
       overflowFailures.push(
         `导航下拉打开/关闭失败：${error instanceof Error ? error.message.split('\n').slice(0, 2).join(' | ') : String(error)}`,
+      )
+    }
+
+    // 顶栏切换控件图标外观（langSwitch / themeSwitch = 'icon'）菜单打开态（light + dark）：
+    // 按当前构建配置的 body[data-*-switch] 分支探测，dropdown 外观时跳过；
+    // 覆盖菜单打开后背景 inert / focus 与选中勾选态的无障碍扫描
+    try {
+      await page.goto(`${base}${NAV_DROPDOWN_HOST_PAGE}`, { waitUntil: 'load', timeout: 20_000 })
+      await settlePage(page)
+      const appearance = await page.evaluate(() => ({
+        lang: document.body.dataset.langSwitch ?? 'dropdown',
+        theme: document.body.dataset.themeSwitch ?? 'dropdown',
+      }))
+      if (appearance.theme === 'icon') {
+        for (const theme of ['light', 'dark']) {
+          await scanOnce(NAV_DROPDOWN_HOST_PAGE, `${theme}+theme-icon-menu-open`, async (p) => {
+            if (theme === 'dark') await enterDarkMode(p)
+            await openIconDropdown(p, '.docs-theme-icon-dropdown', '.docs-theme-icon-trigger')
+          })
+          await closeIconDropdown(page, '.docs-theme-icon-dropdown')
+        }
+      }
+      if (appearance.lang === 'icon') {
+        for (const theme of ['light', 'dark']) {
+          await scanOnce(NAV_DROPDOWN_HOST_PAGE, `${theme}+lang-icon-menu-open`, async (p) => {
+            if (theme === 'dark') await enterDarkMode(p)
+            await openIconDropdown(p, '.docs-lang-icon-dropdown', '.docs-lang-icon-trigger')
+          })
+          await closeIconDropdown(page, '.docs-lang-icon-dropdown')
+        }
+      }
+    } catch (error) {
+      overflowFailures.push(
+        `图标外观菜单打开/关闭失败：${error instanceof Error ? error.message.split('\n').slice(0, 2).join(' | ') : String(error)}`,
       )
     }
 

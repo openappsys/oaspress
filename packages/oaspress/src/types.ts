@@ -169,6 +169,25 @@ export interface DocsConfig {
    * `shellLayout` 骨架均适用；站点级配置，不按语言分别覆写。
    */
   sidebarTreeLines?: boolean
+  /**
+   * 顶栏语言切换控件外观，默认 `'dropdown'`：
+   * - `'dropdown'`：无边框文字下拉（`oas-select`，直接显示当前语言名称）；
+   * - `'icon'`：语言图标按钮（地球图标）+ 下拉菜单（`oas-dropdown`，菜单列出各语言名称）。
+   *
+   * 站点级配置，不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；
+   * 与 `themeSwitch`、`shellLayout`、`sidebarTreeLines` 自由组合。多语言站点才渲染该控件。
+   */
+  langSwitch?: 'dropdown' | 'icon'
+  /**
+   * 顶栏主题模式控件外观，默认 `'dropdown'`：
+   * - `'dropdown'`：无边框文字下拉（`oas-select`，显示当前模式名称）；
+   * - `'icon'`：图标按钮（浅色太阳 / 深色月亮）+ 下拉菜单（`oas-dropdown`），
+   *   点开仍是「跟随系统 / 浅色 / 深色」三态菜单（保留 `auto` 入口，当前项打勾）。
+   *
+   * 站点级配置，不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；
+   * 与 `langSwitch`、`shellLayout`、`sidebarTreeLines` 自由组合。
+   */
+  themeSwitch?: 'dropdown' | 'icon'
   /** 页脚：字符串或 { text, links }。渲染为每页底部的静态页脚。 */
   footer?: string | FooterConfig
   /**

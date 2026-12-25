@@ -171,6 +171,48 @@ button.docs-nav-trigger[aria-current='page'] {
   }
 }
 
+/* ── 顶栏切换控件图标外观（langSwitch / themeSwitch = 'icon'） ──────
+   触发器是站点渲染的原生 button（light DOM，不是组件内部元素），只写站点
+   元素自身的盒模型 / hover / focus-visible；颜色一律走主题 token（含暗色变体）。 */
+
+.docs-icon-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--oas-color-text-primary);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.docs-icon-trigger:hover {
+  background: var(--oas-color-bg-hover);
+}
+
+.docs-icon-trigger:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 1px;
+}
+
+.docs-icon-trigger svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+/* 宿主容器盒模型对齐：inline-flex 让 32px 触发钮与相邻顶栏控件竖直居中 */
+.docs-theme-icon-dropdown,
+.docs-lang-icon-dropdown {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* ── 版本徽标（顶栏 trailing 区，导航之后、搜索之前） ────── */
 
 /* 纯文本 pill（配置 version 才渲染；带 href 时为 a 链接，同一样式）：
