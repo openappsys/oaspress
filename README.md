@@ -1,5 +1,7 @@
 # oaspress
 
+[![CI](https://github.com/openappsys/oaspress/actions/workflows/ci.yml/badge.svg)](https://github.com/openappsys/oaspress/actions/workflows/ci.yml)
+
 原生、框架无关的文档站框架。输入 markdown 与一份 `oaspress.config.ts`，
 输出静态 HTML / CSS + 原生 Web Components（壳层由 [oas-ui](https://oas-ui.dev/) 组件构成），
 **客户端零框架运行时**——页面里没有任何组件库以外的 JS 框架。
@@ -76,9 +78,11 @@
 框架包 peer 依赖：`@oas-ui/ui`、`@oas-ui/theme`、`@oas-ui/icons`（>= 2.7.0，
 侧栏 SSR 渲染与图标解析用）与可选的 `typescript`。
 
-> 依赖说明：当前示例站通过 pnpm `link:` 链接本地工作区相邻目录 `oas-ui` 的
-> `@oas-ui/ui`（`2.7.2`），以 dogfood 尚未发版的
-> `<oas-sidenav>` 组件；待包含该组件的正式版本发布后改回正式版本号。
+> 依赖说明：框架 npm 包名为 **`oaspress`**（CLI 命令名仍是 `oaspress`，配置文件仍是
+> `oaspress.config.ts`）。当前示例站通过 pnpm `link:` 链接相邻目录 `oas-ui` 的 `@oas-ui/ui`
+>（`2.7.2`），以 dogfood 尚未发版的 `<oas-sidenav>` 组件与未发布修复。
+> **待 `oas-ui` `v2.7.3` 发布后**：把两处 `link:` 改回正式版本 `2.7.3`、把框架包 `peerDependencies`
+> 的 `@oas-ui/ui` 下界收紧至 `>=2.7.3`、更新 lockfile，并简化 CI 去掉同级 checkout `oas-ui` 步骤。
 > `@oas-ui/icons` 与 `@oas-ui/theme` 仍走 npm 正式版本。
 
 ```bash
@@ -87,7 +91,10 @@ pnpm build      # 构建框架包 + 示例站（产出 docs/dist）
 pnpm preview    # http://localhost:4181 预览构建产物
 pnpm dev        # http://localhost:4180 开发模式（md 改动原地热更新，dev 搜索可用）
 pnpm typecheck
+pnpm test       # 构建 + 类型检查 + dev 热更新 / host 绑定 / preview 交互回归
+pnpm test:a11y  # axe 全页无障碍门禁（light / dark 等）
 ```
+
 
 仓库结构：
 
@@ -847,4 +854,4 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 
 ## 许可
 
-MIT。
+MIT 或 Apache-2.0 双许可（任选其一，与 `oas-ui` 一致），见 `LICENSE`、`LICENSE-MIT`、`LICENSE-APACHE`。

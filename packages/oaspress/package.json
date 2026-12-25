@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "原生、框架无关的文档站框架：markdown 输入，静态 HTML + Web Components 输出，客户端零框架运行时",
   "type": "module",
-  "license": "MIT",
+  "license": "MIT OR Apache-2.0",
   "engines": {
     "node": ">=26"
   },
@@ -20,7 +20,9 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
   ],
   "scripts": {
     "build": "tsc",
@@ -50,5 +52,8 @@
     "@oas-ui/ui": "2.7.2",
     "@types/node": "^26.0.0",
     "typescript": "~7.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

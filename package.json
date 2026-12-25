@@ -12,10 +12,16 @@
     "build": "pnpm -r build",
     "preview": "pnpm --filter oaspress-example preview",
     "typecheck": "pnpm -r typecheck",
+    "test": "pnpm build && pnpm typecheck && node scripts/dev-hot-test.mjs && node scripts/host-binding-test.mjs && node scripts/preview-interaction-test.mjs",
+    "test:preview": "node scripts/preview-interaction-test.mjs",
+    "test:hot": "node scripts/dev-hot-test.mjs",
+    "test:host": "node scripts/host-binding-test.mjs",
     "test:a11y": "pnpm --filter oaspress-example build && node scripts/a11y-check.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.1"
-  }
+  },
+  "license": "MIT OR Apache-2.0",
+  "packageManager": "pnpm@12.5.1"
 }

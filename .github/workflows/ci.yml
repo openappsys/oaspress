@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+    steps:
+      - name: Checkout oaspress
+        uses: actions/checkout@v4
+        with:
+          path: oaspress
+
+      # 将 oas-ui 检出到同级 oas-ui 目录并先构建，摘除 link 改正式版本后可移除本步骤及下一步 oas-ui 构建
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.5.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.x'
+
+      - name: Install oaspress deps
+        working-directory: oaspress
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        working-directory: oaspress
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build, typecheck & interaction tests
+        working-directory: oaspress
+        run: pnpm test
+
+      - name: Accessibility gate (axe)
+        working-directory: oaspress
+        run: pnpm test:a11y
