@@ -1036,6 +1036,40 @@ async function main() {
       `topbar=${desktopGeo.topbarBg} body=${desktopGeo.bodyBg}`,
     )
 
+    /** 宽屏对称性采样：lineX 为竖线所在宿主右缘（sidebar-first 画在 .docs-sidenav 右缘，
+     *  topbar 画在侧栏列右缘）；leftGap = 正文左 - lineX；rightGap = 目录左 - 正文右。 */
+    const sampleWideSymmetry = (target) =>
+      target.evaluate(() => {
+        const layout = document.body.dataset.shellLayout ?? ''
+        const bar = document.querySelector('.docs-topbar')
+        const trailing = bar?.shadowRoot?.querySelector('[part="trailing"]')
+        const sideCol = document.querySelector('.docs-sidebar-col')
+        const sidenav = document.querySelector('.docs-sidebar-col .docs-sidenav')
+        const main = document.querySelector('main.docs-content')
+        const toc = document.querySelector('.docs-toc')
+        const label = document.querySelector('.docs-sidebar-col .oas-sidenav-group-label')
+        const rect = (el) => (el ? el.getBoundingClientRect() : { left: -1, right: -1 })
+        const lineHost = layout === 'sidebar-first' ? sidenav : sideCol
+        return {
+          layout,
+          vw: window.innerWidth,
+          lineX: rect(lineHost).right,
+          mainLeft: rect(main).left,
+          mainRight: rect(main).right,
+          tocLeft: rect(toc).left,
+          tocRight: rect(toc).right,
+          trailingRight: rect(trailing).right,
+          labelLeft: label ? rect(label).left : null,
+        }
+      })
+    const addGaps = (samples) =>
+      samples.map((sample) => ({
+        ...sample,
+        leftGap: Math.round((sample.mainLeft - sample.lineX) * 10) / 10,
+        rightGap: Math.round((sample.tocLeft - sample.mainRight) * 10) / 10,
+        trailDiff: Math.round(Math.abs(sample.trailingRight - sample.tocRight) * 10) / 10,
+      }))
+
     if (SIDEBAR_FIRST) {
       check(
         'sidebar-first 桌面：顶栏 sticky、通高侧栏 top=0 且高≈视口',
@@ -1088,24 +1122,50 @@ async function main() {
         JSON.stringify({ trailingRight: desktopGeo.trailingRight, tocRight: desktopGeo.tocRight }),
       )
 
-      // 超宽屏（1920×1080）：顶栏行与下方内层壳同为 max-width:1200 居中，右缘仍齐平
-      await geoPage.setViewportSize({ width: 1920, height: 1080 })
-      await geoPage.waitForTimeout(300)
-      const wideGeo = await geoPage.evaluate(() => {
-        const bar = document.querySelector('oas-app-bar')
-        const trailing = bar?.shadowRoot?.querySelector('[part="trailing"]')
-        return {
-          trailingRight: trailing ? trailing.getBoundingClientRect().right : -1,
-          tocRight: document.querySelector('.docs-toc')?.getBoundingClientRect().right ?? -1,
-        }
-      })
-      check(
-        'sidebar-first 超宽屏 1920：顶栏 trailing 右缘 = 目录右缘 ≤2px',
-        Math.abs(wideGeo.trailingRight - wideGeo.tocRight) <= 2,
-        JSON.stringify(wideGeo),
-      )
+      // 宽屏对称性：1280 / 1440 / 1920 三视口采样。左栏 + 右栏作为整体版心居中 →
+      // 左间距跨宽度恒定（不随屏幕变宽拉出左侧空沟）、左右间距接近、顶栏 trailing
+      // 右缘与目录右缘齐平、左右外侧留白对称。
+      const wideRaw = []
+      for (const width of [1280, 1440, 1920]) {
+        await geoPage.setViewportSize({ width, height: width === 1920 ? 1080 : 900 })
+        await geoPage.waitForTimeout(300)
+        wideRaw.push(await sampleWideSymmetry(geoPage))
+      }
+      const wideSamples = addGaps(wideRaw)
       await geoPage.setViewportSize({ width: 1440, height: 900 })
       await geoPage.waitForTimeout(200)
+      const leftGaps = wideSamples.map((sample) => sample.leftGap)
+      check(
+        'sidebar-first 宽屏 [1280/1440/1920]：左间距跨宽度恒定（最大值 - 最小值 ≤2px）',
+        wideSamples.every((sample) => sample.layout === 'sidebar-first' && sample.lineX > 0 && sample.leftGap > 0) &&
+          Math.max(...leftGaps) - Math.min(...leftGaps) <= 2,
+        JSON.stringify(wideSamples.map((sample) => ({ vw: sample.vw, lineX: sample.lineX, leftGap: sample.leftGap }))),
+      )
+      check(
+        'sidebar-first 宽屏 [1280/1440/1920]：左右间距接近（|左间距 - 右间距| ≤8px）',
+        wideSamples.every((sample) => Math.abs(sample.leftGap - sample.rightGap) <= 8),
+        JSON.stringify(wideSamples.map((sample) => ({
+          vw: sample.vw, leftGap: sample.leftGap, rightGap: sample.rightGap,
+          diff: Math.round((sample.leftGap - sample.rightGap) * 10) / 10,
+        }))),
+      )
+      check(
+        'sidebar-first 宽屏 [1280/1440/1920]：顶栏 trailing 右缘 = 目录右缘 ≤2px',
+        wideSamples.every((sample) => sample.trailDiff <= 2),
+        JSON.stringify(wideSamples.map((sample) => ({
+          vw: sample.vw, trailingRight: sample.trailingRight, tocRight: sample.tocRight,
+          diff: Math.round((sample.trailingRight - sample.tocRight) * 10) / 10,
+        }))),
+      )
+      check(
+        'sidebar-first 宽屏 [1280/1440/1920]：左右外侧留白对称（|组名左缘 - (视口宽 - 目录右缘)| ≤40px）',
+        wideSamples.every((sample) => sample.labelLeft !== null &&
+          Math.abs(sample.labelLeft - (sample.vw - sample.tocRight)) <= 40),
+        JSON.stringify(wideSamples.map((sample) => ({
+          vw: sample.vw, labelLeft: sample.labelLeft,
+          rightOuter: Math.round((sample.vw - sample.tocRight) * 10) / 10,
+        }))),
+      )
 
       // 滚动 400px：侧栏与右列顶栏都保持吸顶
       await geoPage.evaluate(() => window.scrollTo({ top: 400, behavior: 'instant' }))
@@ -1168,6 +1228,29 @@ async function main() {
           Math.abs(desktopGeo.topbarTop) <= 1 &&
           desktopGeo.sidebarTop >= 70,
         JSON.stringify({ topbarPosition: desktopGeo.topbarPosition, topbarTop: desktopGeo.topbarTop, sidebarTop: desktopGeo.sidebarTop }),
+      )
+
+      // 宽屏对称性：1280 / 1920 两视口采样——topbar 壳层整体 max-width 居中，
+      // 正文左右间距（正文左 - 侧栏右缘 vs 目录左 - 正文右）保持对称，顶栏 right 齐平目录
+      const topbarWideRaw = []
+      for (const width of [1280, 1920]) {
+        await geoPage.setViewportSize({ width, height: width === 1920 ? 1080 : 900 })
+        await geoPage.waitForTimeout(300)
+        topbarWideRaw.push(await sampleWideSymmetry(geoPage))
+      }
+      const topbarWide = addGaps(topbarWideRaw)
+      await geoPage.setViewportSize({ width: 1440, height: 900 })
+      await geoPage.waitForTimeout(200)
+      check(
+        'topbar 宽屏 [1280/1920]：左右间距对称（|左间距 - 右间距| ≤8px）且顶栏 trailing 右缘 = 目录右缘 ≤2px',
+        topbarWide.length === 2 &&
+          topbarWide.every((sample) => sample.layout === 'topbar' &&
+            sample.lineX > 0 && Math.abs(sample.leftGap - sample.rightGap) <= 8 &&
+            sample.trailDiff <= 2),
+        JSON.stringify(topbarWide.map((sample) => ({
+          vw: sample.vw, lineX: sample.lineX, leftGap: sample.leftGap,
+          rightGap: sample.rightGap, trailDiff: sample.trailDiff,
+        }))),
       )
     }
 
