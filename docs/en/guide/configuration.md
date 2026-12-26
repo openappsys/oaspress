@@ -467,16 +467,17 @@ Routing (version prefix sits **after** the locale prefix, orthogonal to locales)
 
 ## Sub-path deployment (`base`)
 
-Configure `base` (site-level) when the site is mounted under a domain sub-path,
-such as a GitHub Pages project site at `https://openappsys.github.io/oaspress/`.
-Unset (the default) means root-path deployment; behavior is unchanged.
+This site defaults to root-path deployment on its primary domain `https://oaspress.dev`
+(`base` unset). Configure `base` (site-level) only when not using a custom domain
+and mounting under a sub-path such as a GitHub Pages project site
+`https://<user>.github.io/<repo>/`. Unset (the default) means root-path deployment.
 
 ```ts
 export default {
-  // siteUrl carries protocol + domain root only; the path prefix lives in base
-  // canonical = siteUrl + base + route, e.g. https://openappsys.github.io/oaspress/guide
-  siteUrl: 'https://openappsys.github.io',
-  base: '/oaspress/',
+  // Primary domain root deployment (default): siteUrl is the origin root, no base; canonical e.g. https://oaspress.dev/guide
+  siteUrl: 'https://oaspress.dev',
+  // Sub-path fallback only (without a custom domain):
+  // siteUrl: 'https://<user>.github.io', base: '/oaspress/' (canonical e.g. https://<user>.github.io/oaspress/guide)
 } satisfies DocsConfig
 ```
 

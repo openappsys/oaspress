@@ -176,27 +176,35 @@ server {
 
 - **触发**：push 到 `main` 自动部署；`workflow_dispatch` 手动触发。
 - **前置配置**：仓库 Settings → Pages → Source 选择 **GitHub Actions**（否则部署步骤无法落位）。
-- **自定义域名**：在 Settings → Pages 填 Custom domain，或在内容目录 `public/` 下放 `CNAME` 文件（内容为纯域名一行，构建时原样复制进产物根目录）。
-- **子路径部署**（GitHub Pages 默认项目地址 `https://<user>.github.io/<repo>/`）：在仓库 Variables 配 `OASPRESS_BASE`（如 `/oaspress/`）与 `OASPRESS_SITE_URL`（origin 根地址，如 `https://openappsys.github.io`），或手动触发时经 inputs 传入。优先级：**手动 inputs > 仓库 Variables > 配置文件默认值**（默认 `siteUrl` + 根路径不启用 `base`）。
+- **自定义域名**：在 Settings → Pages 把 Custom domain 设为 `oaspress.dev`（Source 为 GitHub Actions 时以 Pages 设置中的 Custom domain 为准；仓库 `docs/public/CNAME` 也已写入 `oaspress.dev` 随产物发布）。
+- **主域与默认根路径**：`docs/oaspress.config.ts` 默认 `siteUrl` 为 `https://oaspress.dev`、`base` 留空（根路径部署），无需配置仓库 Variables 即可部署主域。
+- **子路径部署（仅未绑自定义域名时）**：GitHub Pages 默认项目地址 `https://<user>.github.io/<repo>/` 需要在仓库 Variables 配 `OASPRESS_BASE`（如 `/oaspress/`）与 `OASPRESS_SITE_URL`（origin 根地址，如 `https://<user>.github.io`），或手动触发时经 inputs 传入。优先级：**手动 inputs > 仓库 Variables > 配置文件默认值**（默认 `siteUrl` + 根路径不启用 `base`）。
 
 ### npm 发布（`release.yml`）
 
-- **前置配置**：仓库 Settings → Secrets and variables → Actions 配置 `NPM_TOKEN`（npm access token，需对应包的发布权限）。
-- **手动演练**：`workflow_dispatch` 默认 `dry_run: true`，仅打包不发布（仓库当前版本 `0.1.0`）；确认无误后取消勾选 dry run，或推 `v0.1.0` tag 触发正式发布。
+- **认证与权限**：workflow 已声明 `contents: read` + `id-token: write`（OIDC 必需），发布步骤统一在包目录用 `npm` CLI（Node 24 并升级 `npm@latest` 确保满足 OIDC 与 `npm stage publish` 所需的 npm ≥ 11.15.0）。
+- **三种手动模式（`workflow_dispatch` 的 `mode`）**：
+  - `dry-run`（默认）：只执行 `npm pack --dry-run` 打包核验，不写 registry（仓库当前版本 `0.1.0`）；
+  - `stage`：执行 `npm stage publish` 推入暂存区（Secret `NPM_TOKEN` 配不开 bypass 2FA 的 granular access token，Packages 读写权限；也可走允许 stage 的 OIDC 权限），由维护者到 npmjs.com 个人 **Account Settings → Staged Packages** 审阅并输 2FA 批准后才公开；新包首次 stage 时 registry 会自动发布公开的 `0.0.0-stage` 占位版本占住包名，`0.1.0` 内容在批准后才公开；
+  - `oidc`：走 OIDC Trusted Publisher 免 token 执行 `npm publish --access public`（自动带 provenance 来源证明）。前置：包已存在于 npm，且其 Settings → Trusted Publisher 配好本 GitHub 仓（`openappsys/oaspress`）与 workflow 文件名 `release.yml` 并勾选允许 `npm publish`；新配的 Trusted Publisher 须在 **2 天内**完成首次成功发布以完成绑定验证。
+- **tag 正式发布**：push `v*` tag（如 `v0.1.0`）与 `oidc` 模式同路径走 OIDC 免 token 直发。
 - **版本一致性校验**：tag 去 `v` 前缀后必须等于 `packages/oaspress/package.json` 的 `version`，否则校验失败拦截发布。
-- **发布前门禁**：自动执行 `typecheck`、Vitest 单测与示例站构建（含死链检查）。
+- **发布前门禁**：自动执行包构建、`typecheck`、Vitest 单测与示例站构建（含死链检查）。
 
 首版 `0.1.0` 的完整交付清单见根 `CHANGELOG.md`。
 
 ## 部署到子路径（`base`）
 
-没有独立域名、挂在子路径下（最典型的是 GitHub Pages 项目地址
-`https://openappsys.github.io/<repo>/`）时，配置 `base` 即可：
+**本站主域为 `oaspress.dev`，绑定自定义域名后走根路径部署**（`base` 留空，`siteUrl` 为 `https://oaspress.dev`，例如首页 `https://oaspress.dev/`、指南页 canonical 为 `https://oaspress.dev/guide/getting-started`）。
+
+只有**不绑定自定义域名、挂在域名子路径下**（最典型是 GitHub Pages 默认项目地址
+`https://<user>.github.io/<repo>/`，或服务器上的某个子目录）时才配置 `base`：
 
 ```ts
 export default {
+  // 未绑自定义域名的 GitHub Pages 项目地址回退示例（主站 oaspress.dev 根路径部署时删掉 base）
   // siteUrl 只写协议 + 域名根；路径前缀由 base 表达，两者不重复写路径
-  siteUrl: 'https://openappsys.github.io',
+  siteUrl: 'https://<user>.github.io',
   base: '/oaspress/',
   // ...
 } satisfies DocsConfig
@@ -205,11 +213,11 @@ export default {
 - **产物平铺**：`build` 产物仍平铺在 `outDir` 根（`dist/index.html`、
   `dist/guide/a/index.html`，不在产物里嵌一层 base 目录）。把**整个产物目录**
   发布到 GitHub Pages 仓库 gh-pages / Actions 工件即可，站点自动映射到
-  `https://openappsys.github.io/oaspress/`，不会出现双重嵌套路径。
+  `https://<user>.github.io/oaspress/`，不会出现双重嵌套路径。
 - **全部输出自动带前缀**：顶栏 / 侧栏 / 上下页 / 面包屑链接、客户端脚本与
   CSS、搜索索引入口、canonical / og:url / sitemap / robots / llms / markdown
   镜像 alternate 全部带 `/oaspress/` 前缀（如 canonical =
-  `https://openappsys.github.io/oaspress/guide/a`）；SPA 换页、语言 / 版本切换、
+  `https://<user>.github.io/oaspress/guide/a`）；SPA 换页、语言 / 版本切换、
   搜索跳转与懒加载组件在子路径下闭环工作。
 - **本机验证**：`oaspress preview` 与 `oaspress dev` 都会按 `base` 处理请求——
   访问 `/` 或 `/oaspress`（无尾斜杠）302 到 `/oaspress/`，base 外的页面请求 302

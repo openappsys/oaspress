@@ -3,7 +3,7 @@
  *
  * 部署模型与常规静态站点一致：`build` 产物平铺在 `outDir` 根（`dist/index.html`、
  * `dist/guide/a/index.html`），由服务器把整个产物目录挂载到子路径下（如 GitHub
- * Pages 项目地址 `https://openappsys.github.io/oaspress/`）。`base` 只负责：
+ * Pages 默认项目地址 `https://<user>.github.io/<repo>/`）。`base` 只负责：
  * - 生成侧：所有站内 URL（导航 / 侧栏 / pager / SEO / sitemap / 搜索入口等）
  *   统一加前缀（`withBase`）；
  * - 服务侧：dev / preview 把带前缀的请求剥回核心路由（`stripBase`）后再走

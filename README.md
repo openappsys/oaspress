@@ -913,14 +913,14 @@ dev 模式下这些文件按请求动态生成（内容与 build 一致），便
 
 ## 子路径部署（base）
 
-站点需要挂在域名子路径下（如 GitHub Pages 项目地址
-`https://openappsys.github.io/oaspress/`）时配置 `base`：
+示例站主域为 `https://oaspress.dev` 根路径部署（默认不配 `base`）。仅当站点挂在域名子路径下
+（如未绑自定义域名的 GitHub Pages 项目地址 `https://<user>.github.io/<repo>/`）时配置 `base`：
 
 ```ts
 export default {
-  // siteUrl 只写协议 + 域名根；部署路径前缀由 base 表达，两者不重复写路径
-  siteUrl: 'https://openappsys.github.io',
-  base: '/oaspress/',
+  // 主站根路径部署默认写法（canonical 如 https://oaspress.dev/guide）：
+  siteUrl: 'https://oaspress.dev',
+  // 子路径回退部署时改为：siteUrl: 'https://<user>.github.io', base: '/oaspress/'
   // ...
 } satisfies DocsConfig
 ```

@@ -180,28 +180,38 @@ The repository ships two release pipelines (`.github/workflows/`) that work out 
 
 - **Triggers**: automatic on push to `main`; `workflow_dispatch` for manual runs.
 - **Prerequisite**: repository Settings → Pages → Source must be set to **GitHub Actions** (otherwise the deploy step cannot land).
-- **Custom domain**: fill in Custom domain under Settings → Pages, or place a `CNAME` file in `public/` (bare domain on one line, copied verbatim into the output root).
-- **Sub-path deployment** (default GitHub Pages project URL `https://<user>.github.io/<repo>/`): set repository Variables `OASPRESS_BASE` (e.g. `/oaspress/`) and `OASPRESS_SITE_URL` (origin root, e.g. `https://openappsys.github.io`), or pass them via inputs on a manual run. Precedence: **manual inputs > repository Variables > config file defaults** (default `siteUrl` with no `base`).
+- **Custom domain**: set Custom domain to `oaspress.dev` under Settings → Pages (when Source is GitHub Actions, the Pages Custom domain setting is authoritative; `docs/public/CNAME` in this repository also contains `oaspress.dev` and ships in the artifact).
+- **Main domain & default root path**: `docs/oaspress.config.ts` defaults to `siteUrl` `https://oaspress.dev` with `base` unset (root-path deployment), so no repository Variables are needed for the primary domain.
+- **Sub-path deployment (only without a custom domain)**: for a default GitHub Pages project URL `https://<user>.github.io/<repo>/`, set repository Variables `OASPRESS_BASE` (e.g. `/oaspress/`) and `OASPRESS_SITE_URL` (origin root, e.g. `https://<user>.github.io`), or pass them via inputs on a manual run. Precedence: **manual inputs > repository Variables > config file defaults** (default `siteUrl` with no `base`).
 
 ### npm release (`release.yml`)
 
-- **Prerequisite**: repository Settings → Secrets and variables → Actions must contain `NPM_TOKEN` (an npm access token with publish rights to the package).
-- **Manual dry run**: `workflow_dispatch` defaults to `dry_run: true` (pack only, no publish; the repository is currently at version `0.1.0`). Once verified, uncheck dry run or push a `v0.1.0` tag for a real release.
+- **Auth & permissions**: the workflow declares `contents: read` + `id-token: write` (required for OIDC) and publishes with `npm` CLI inside the package directory on Node 24 (upgraded to `npm@latest` so npm >= 11.15.0 is available for `npm stage publish`).
+- **Three manual modes (`workflow_dispatch` input `mode`)**:
+  - `dry-run` (default): runs `npm pack --dry-run` only — no registry write (current package version is `0.1.0`);
+  - `stage`: runs `npm stage publish` into Staged Packages (Secret `NPM_TOKEN` = granular access token **without** bypass 2FA, Packages read/write, or OIDC with stage permission). A maintainer reviews it under personal **Account Settings → Staged Packages** on npmjs.com and approves with 2FA. On the very first stage of a new package, the registry automatically publishes a public `0.0.0-stage` placeholder to reserve the package name; the `0.1.0` contents go public only after approval;
+  - `oidc`: publishes directly via OIDC Trusted Publisher with `npm publish --access public` (tokenless, automatic provenance). Prerequisites: the package already exists on npm and its Settings → Trusted Publisher lists this GitHub repo (`openappsys/oaspress`) and workflow filename `release.yml` with `npm publish` allowed; a newly configured Trusted Publisher must complete its first successful publish within **2 days** to verify binding.
+- **Tag release**: pushing a `v*` tag (e.g. `v0.1.0`) follows the same OIDC tokenless publish path as `oidc`.
 - **Version consistency check**: the tag with the `v` prefix stripped must equal `packages/oaspress/package.json` `version`, otherwise the release is blocked.
-- **Pre-publish gates**: `typecheck`, Vitest unit tests, and the example site build (including dead-link checks) run automatically.
+- **Pre-publish gates**: package build, `typecheck`, Vitest unit tests, and the example site build (including dead-link checks) run automatically.
 
 See the root `CHANGELOG.md` for the full delivery list of the first `0.1.0` release.
 
 ## Deploying to a sub-path (`base`)
 
-Without a dedicated domain, host the site under a sub-path — most typically a
-GitHub Pages project site at `https://openappsys.github.io/<repo>/` — by
-configuring `base`:
+**The primary domain is `oaspress.dev`, served at the root path** (`base` unset,
+`siteUrl` = `https://oaspress.dev` — e.g. homepage `https://oaspress.dev/` and guide canonical
+`https://oaspress.dev/guide/getting-started`).
+
+Only when **not using a custom domain and mounting under a domain sub-path** (most
+typically a default GitHub Pages project URL `https://<user>.github.io/<repo>/`, or a
+subdirectory on your own server) do you configure `base`:
 
 ```ts
 export default {
+  // GitHub Pages project URL fallback without a custom domain (remove base for primary domain oaspress.dev)
   // siteUrl carries protocol + domain root only; the path prefix lives in base
-  siteUrl: 'https://openappsys.github.io',
+  siteUrl: 'https://<user>.github.io',
   base: '/oaspress/',
   // ...
 } satisfies DocsConfig
@@ -211,12 +221,12 @@ export default {
   (`dist/index.html`, `dist/guide/a/index.html` — no extra base directory inside
   the artifacts). Publish the **whole output directory** to the gh-pages branch /
   Actions artifact and the site maps to
-  `https://openappsys.github.io/oaspress/` with no double nesting.
+  `https://<user>.github.io/oaspress/` with no double nesting.
 - **Every outbound URL is prefixed automatically**: top-bar / sidebar / pager /
   breadcrumb links, client scripts and CSS, the search index entry, canonical /
   og:url / sitemap / robots / llms / markdown mirror alternates all carry the
   `/oaspress/` prefix (canonical =
-  `https://openappsys.github.io/oaspress/guide/a`); SPA navigation, language and
+  `https://<user>.github.io/oaspress/guide/a`); SPA navigation, language and
   version switching, search jumps, and lazy-loaded components all work closed-loop
   under the sub-path.
 - **Local verification**: `oaspress preview` and `oaspress dev` both honor

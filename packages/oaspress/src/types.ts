@@ -557,9 +557,9 @@ export interface DocsConfig {
    * 控制字符与 `?` / `#`——非法值配置加载期抛清晰中文错误。
    *
    * 部署模型与常规静态站点一致：`build` 产物**平铺**在 `outDir` 根（不在产物里
-   * 再嵌一层目录），把整个产物目录挂到服务器子路径下即可（如 GitHub Pages 项目
-   * 地址 `https://openappsys.github.io/oaspress/` 配
-   * `siteUrl: 'https://openappsys.github.io'` + `base: '/oaspress/'`）。启用后：
+   * 再嵌一层目录），把整个产物目录挂到服务器子路径下即可（如 GitHub Pages 默认项目
+   * 地址 `https://<user>.github.io/<repo>/` 配
+   * `siteUrl: 'https://<user>.github.io'` + `base: '/<repo>/'`）。启用后：
    * - 生成侧：全部站内 URL（顶栏 / 侧栏 / pager / 面包屑 / SEO / sitemap /
    *   robots / llms / 搜索索引入口等）统一加前缀；
    * - 服务侧：`dev` / `preview` 把带前缀请求剥回核心路由处理，访问根 `/` 或

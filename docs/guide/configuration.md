@@ -441,16 +441,16 @@ versions: {
 
 ## 子路径部署 `base`
 
-站点需要挂在域名子路径下（如 GitHub Pages 项目地址
-`https://openappsys.github.io/oaspress/`）时配置 `base`（站点级）。缺省
-`undefined` 表示根路径部署，行为与历史版本一字不变。
+本站默认绑定主域 `https://oaspress.dev` 走根路径部署（`base` 留空）。仅在未绑自定义域名、
+需要挂在域名子路径下（如 GitHub Pages 项目地址 `https://<user>.github.io/<repo>/`）时配置
+`base`（站点级）。缺省 `undefined` 表示根路径部署（本站 `oaspress.dev` 即此模式）。
 
 ```ts
 export default {
-  // siteUrl 只写协议 + 域名根；部署路径前缀由 base 表达，两者不重复写路径
-  // canonical = siteUrl + base + 路由，如 https://openappsys.github.io/oaspress/guide
-  siteUrl: 'https://openappsys.github.io',
-  base: '/oaspress/',
+  // 主站根路径部署（默认）：siteUrl 写域名根、base 省略，canonical 如 https://oaspress.dev/guide
+  siteUrl: 'https://oaspress.dev',
+  // 子路径回退部署（未绑自定义域名时）才配置 base：
+  // siteUrl: 'https://<user>.github.io', base: '/oaspress/'（canonical 如 https://<user>.github.io/oaspress/guide）
 } satisfies DocsConfig
 ```
 

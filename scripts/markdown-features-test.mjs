@@ -137,7 +137,7 @@ const PAGE_MD = [
   '',
   '## 行内长代码窄屏断词',
   '',
-  '行内地址 `https://openappsys.github.io/oaspress/guide/a` 与无连字符超长标识 `Xk9m2Pq7R4vL8nB1cZ6tY3wS5aD0fGhJ9Kp2Qm7Rx4Lv8Tn1Bz` 在移动端不得撑宽页面。',
+  '行内地址 `https://oaspress.dev/guide/a` 与无连字符超长标识 `Xk9m2Pq7R4vL8nB1cZ6tY3wS5aD0fGhJ9Kp2Qm7Rx4Lv8Tn1Bz` 在移动端不得撑宽页面。',
   '',
 ].join('\n')
 
