@@ -60,6 +60,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
+import { AxeBuilder } from '@axe-core/playwright'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DOCS_DIR = path.join(ROOT, 'docs')
@@ -2642,6 +2643,403 @@ async function main() {
         }
       } finally {
         await touchCtx.close()
+      }
+    }
+
+    /* ── 13. 侧栏首帧水合对齐回归（延迟组件脚本升级窗口） ─────────────────
+       拦截页面唯一入口 client chunk（含自定义元素注册代码）延迟放行，模拟慢网络：
+       SSR 首帧已画出、自定义元素尚未升级的窗口期内——
+       - 初始收起组应已呈现收起形态：面板高度 ≈0、箭头指向行首侧（LTR -90° / RTL +90°），
+         且升级接管后角度恒定（从 aria-expanded 同步时刻起高频采样无过渡中间角）；
+       - 初始展开组保持展开（面板 >50px、箭头 0°），证明不是一刀切全收起；
+       - SSR 原始 DOM 无 inert 硬编码（无 JS 可点性不被预收起破坏）；
+       - 升级后真鼠标点击收起组可正常展开 / 再收起（交互与过渡未被破坏）。
+       无 JS context：两组面板全展开可见、aria-expanded 均 true、链接整页跳转可用。
+       全程常规 context（不仿真 prefers-reduced-motion，确保测到真实过渡抑制）。 */
+    {
+      const hydCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+      try {
+        const hydPage = await hydCtx.newPage()
+        const hydErrors = []
+        hydPage.on('console', (message) => {
+          if (message.type() === 'error' || message.type() === 'warning') hydErrors.push(`${message.type()}: ${message.text()}`)
+        })
+        hydPage.on('pageerror', (error) => hydErrors.push(`pageerror: ${error.message}`))
+        let chunkDelayed = false
+        await hydPage.route('**/assets/client-*.js', async (route) => {
+          chunkDelayed = true
+          await new Promise((resolve) => setTimeout(resolve, 1500))
+          await route.continue()
+        })
+        // commit：HTML 响应到达即返回，不等 module script（chunk 请求发出后即被挂起）
+        await hydPage.goto(`${base}/`, { waitUntil: 'commit', timeout: 20_000 })
+        await hydPage.waitForSelector('#docs-nav-desktop li[data-group-key="__g_1"]', { timeout: 10_000 })
+        // base.css 经 link 异步加载：等首条站点规则可计算后再量测（防 CSS 未就绪假失败）
+        await hydPage.waitForFunction(
+          () => {
+            const el = document.querySelector('.docs-sidenav')
+            return el !== null && getComputedStyle(el).overflowY === 'auto'
+          },
+          null,
+          { polling: 20, timeout: 10_000 },
+        )
+        // 窗口期测量 + 预置升级后采样器（aria-expanded 首次变 false 的时刻起连续采样 240ms）
+        const pre = await hydPage.evaluate(() => {
+          const degOf = (el) => {
+            const tf = el === null ? 'none' : getComputedStyle(el).transform
+            if (!tf || tf === 'none') return 0 // 无 transform = 无旋转 = 0°
+            const m = tf.match(/matrix\(([^)]+)\)/)
+            if (!m) return null
+            const a = Number(m[1].split(',')[0])
+            const b = Number(m[1].split(',')[1])
+            return (Math.atan2(b, a) * 180) / Math.PI
+          }
+          const group = (i) => document.querySelector(`#docs-nav-desktop li[data-group-key="__g_${i}"]`)
+          const panelOf = (li) => li?.querySelector(':scope > .oas-sidenav-panel') ?? null
+          const chevOf = (li) => li?.querySelector('.oas-sidenav-chevron') ?? null
+          const g0 = group(0)
+          const g1 = group(1)
+          window.__hydSamples = null
+          if (g1 !== null) {
+            const btn = g1.querySelector(':scope > button.oas-sidenav-group-btn')
+            const panel = panelOf(g1)
+            const chev = chevOf(g1)
+            new MutationObserver(() => {
+              if (window.__hydSamples === null && btn.getAttribute('aria-expanded') === 'false') {
+                const samples = []
+                const t0 = performance.now()
+                const iv = setInterval(() => {
+                  const now = performance.now()
+                  const tf = getComputedStyle(chev).transform
+                  let deg = 0
+                  if (tf && tf !== 'none') {
+                    const m = tf.match(/matrix\(([^)]+)\)/)
+                    if (m) {
+                      const a = Number(m[1].split(',')[0])
+                      const b = Number(m[1].split(',')[1])
+                      deg = (Math.atan2(b, a) * 180) / Math.PI
+                    }
+                  }
+                  samples.push({ t: Math.round(now - t0), h: panel.getBoundingClientRect().height, deg })
+                  if (now - t0 >= 240) {
+                    clearInterval(iv)
+                    window.__hydSamples = samples
+                  }
+                }, 20)
+              }
+            }).observe(btn, { attributes: true, attributeFilter: ['aria-expanded'] })
+          }
+          const navInner = document.getElementById('docs-nav-desktop')?.innerHTML ?? ''
+          return {
+            jsFlag: document.documentElement.hasAttribute('data-oaspress-js'),
+            defined: customElements.get('oas-sidenav') !== undefined,
+            enhanced: document.getElementById('docs-nav-desktop')?.classList.contains('is-enhanced') ?? true,
+            g0: { h: panelOf(g0)?.getBoundingClientRect().height ?? -1, deg: degOf(chevOf(g0)) },
+            g1: { h: panelOf(g1)?.getBoundingClientRect().height ?? -1, deg: degOf(chevOf(g1)) },
+            inertInSsr: navInner.includes('inert'),
+          }
+        })
+        // RTL 收起态角度独立量测：:dir() 类样式失效异步传播，双 rAF 后读值、再等传播回 LTR
+        const g1DegRtl = await hydPage.evaluate(() => {
+          const degNow = () => {
+            const chev = document.querySelector('#docs-nav-desktop li[data-group-key="__g_1"] .oas-sidenav-chevron')
+            const tf = chev === null ? 'none' : getComputedStyle(chev).transform
+            if (!tf || tf === 'none') return 0
+            const m = tf.match(/matrix\(([^)]+)\)/)
+            if (!m) return null
+            const a = Number(m[1].split(',')[0])
+            const b = Number(m[1].split(',')[1])
+            return (Math.atan2(b, a) * 180) / Math.PI
+          }
+          return new Promise((resolve) => {
+            document.documentElement.setAttribute('dir', 'rtl')
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                const d = degNow()
+                document.documentElement.removeAttribute('dir')
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve(d)))
+              }),
+            )
+          })
+        })
+        check(
+          '水合前置：JS 标记首帧前已写入、client chunk 已被延迟拦截、自定义元素尚未升级',
+          pre.jsFlag === true && chunkDelayed === true && pre.defined === false && pre.enhanced === false,
+          JSON.stringify({ jsFlag: pre.jsFlag, chunkDelayed, defined: pre.defined, enhanced: pre.enhanced }),
+        )
+        check(
+          '水合窗口：初始收起组面板高度 ≤1px（SSR 预收起对齐，升级前不画展开面板）',
+          pre.g1.h <= 1,
+          JSON.stringify(pre.g1),
+        )
+        check(
+          '水合窗口：初始收起组箭头角度 -90°±2°（LTR 指向行首侧，非「先向下」）',
+          pre.g1.deg !== null && Math.abs(pre.g1.deg + 90) <= 2,
+          JSON.stringify(pre.g1),
+        )
+        check(
+          '水合窗口：初始收起组箭头角度临时 RTL 下 90°±2°（收起态镜像规则命中）',
+          g1DegRtl !== null && Math.abs(g1DegRtl - 90) <= 2,
+          JSON.stringify({ g1DegRtl }),
+        )
+        check(
+          '水合窗口：初始展开组面板高度 >50px 且箭头 0°±2°（非一刀切全收起）',
+          pre.g0.h > 50 && pre.g0.deg !== null && Math.abs(pre.g0.deg) <= 2,
+          JSON.stringify(pre.g0),
+        )
+        check(
+          '水合窗口：SSR 子树无 inert 硬编码（无 JS 面板可点性不受预收起影响）',
+          pre.inertInSsr === false,
+          `inertInSsr=${pre.inertInSsr}`,
+        )
+        // 等 chunk 放行 → 组件升级接管 → aria-expanded 同步 → 采样完成
+        await hydPage.waitForFunction(() => window.__hydSamples !== null, null, { polling: 25, timeout: 15_000 })
+        const samples = await hydPage.evaluate(() => window.__hydSamples)
+        const degs = samples.map((s) => Math.round(s.deg * 10) / 10)
+        const maxH = Math.max(...samples.map((s) => s.h))
+        check(
+          '升级后 240ms 高频采样：收起组箭头恒 -90°±3°、面板高度恒 ≤1px（无过渡中间角 / 面板闪动）',
+          samples.length >= 5 && samples.every((s) => Math.abs(s.deg + 90) <= 3 && s.h <= 1),
+          JSON.stringify({ count: samples.length, degs, maxH }),
+        )
+        await hydPage.screenshot({
+          path: path.join(SHOTS, 'sidenav-initial-home.png'),
+          clip: await hydPage.locator('.docs-sidebar-col').boundingBox(),
+        })
+        // 升级稳定后真鼠标点击：收起组展开 → 再点击收起（交互与过渡未被预收起破坏）
+        const g1Btn = '#docs-nav-desktop li[data-group-key="__g_1"] > button.oas-sidenav-group-btn'
+        const g1State = () =>
+          hydPage.evaluate(() => {
+            const li = document.querySelector('#docs-nav-desktop li[data-group-key="__g_1"]')
+            const panel = li?.querySelector(':scope > .oas-sidenav-panel') ?? null
+            const chev = li?.querySelector('.oas-sidenav-chevron') ?? null
+            const tf = chev === null ? 'none' : getComputedStyle(chev).transform
+            let deg = 0
+            if (tf && tf !== 'none') {
+              const m = tf.match(/matrix\(([^)]+)\)/)
+              if (m) {
+                const a = Number(m[1].split(',')[0])
+                const b = Number(m[1].split(',')[1])
+                deg = (Math.atan2(b, a) * 180) / Math.PI
+              }
+            }
+            return {
+              aria: li?.querySelector(':scope > button')?.getAttribute('aria-expanded') ?? '',
+              h: panel?.getBoundingClientRect().height ?? -1,
+              deg,
+            }
+          })
+        await hydPage.click(g1Btn)
+        await hydPage.waitForTimeout(300)
+        const afterOpen = await g1State()
+        check(
+          '升级后真点击：收起组正常展开（aria=true、面板 >50px、箭头 ≈0°）',
+          afterOpen.aria === 'true' && afterOpen.h > 50 && Math.abs(afterOpen.deg) <= 5,
+          JSON.stringify(afterOpen),
+        )
+        await hydPage.click(g1Btn)
+        await hydPage.waitForTimeout(300)
+        const afterClose = await g1State()
+        check(
+          '升级后真点击：再次点击正常收起（aria=false、面板 ≤1px、箭头 ≈-90°）',
+          afterClose.aria === 'false' && afterClose.h <= 1 && Math.abs(afterClose.deg + 90) <= 5,
+          JSON.stringify(afterClose),
+        )
+        check('水合窗口页面 console 零告警', hydErrors.length === 0, hydErrors.slice(0, 3).join(' | '))
+      } finally {
+        await hydCtx.close().catch(() => {})
+      }
+    }
+    // 无 JS context：预收起规则不得生效（html 无 JS 标记），两组保持全展开可点
+    {
+      const njCtx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 900 } })
+      try {
+        const njPage = await njCtx.newPage()
+        await njPage.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
+        const nj = await njPage.evaluate(() => {
+          const nav = document.getElementById('docs-nav-desktop')
+          const group = (i) => nav?.querySelector(`li[data-group-key="__g_${i}"]`)
+          const state = (i) => {
+            const li = group(i)
+            return {
+              h: li?.querySelector('.oas-sidenav-panel')?.getBoundingClientRect().height ?? -1,
+              aria: li?.querySelector(':scope > button')?.getAttribute('aria-expanded') ?? '',
+            }
+          }
+          return {
+            jsFlag: document.documentElement.hasAttribute('data-oaspress-js'),
+            g0: state(0),
+            g1: state(1),
+          }
+        })
+        check(
+          '无 JS：html 无 JS 标记、两组面板全展开可见（>50px）、aria-expanded 均 true',
+          nj.jsFlag === false && nj.g0.h > 50 && nj.g0.aria === 'true' && nj.g1.h > 50 && nj.g1.aria === 'true',
+          JSON.stringify(nj),
+        )
+        await njPage.click('#docs-nav-desktop li[data-group-key="__g_1"] a.oas-sidenav-link[href="/custom-page"]')
+        await njPage.waitForURL('**/custom-page', { timeout: 15_000 })
+        const njPath = await njPage.evaluate(() => location.pathname)
+        check('无 JS：收起组内链接真点击整页跳转到 /custom-page', njPath === '/custom-page', njPath)
+      } finally {
+        await njCtx.close().catch(() => {})
+      }
+    }
+
+    /* ── 14. 右栏本页目录（TOC）轨道 / 标题 / 条目几何回归 ──────────────────
+       轨道竖线是 shadow 内 nav::before（absolute 2px）；标题（.docs-toc-heading）
+       应独立于轨道竖直跨度上方、文字与轨道不同 x 轴；一级条目文字距轨道净间距
+       12~20px（逻辑属性驱动，RTL 自动镜像）；标题与一级条目文字对齐 ≤1.5px。
+       亮 / 暗 / RTL / SPA 换页后逐一量测，附 axe 扫描与 console 零告警。 */
+    {
+      const tocCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+      try {
+        const tp = await tocCtx.newPage()
+        const tocErrors = []
+        tp.on('console', (message) => {
+          if (message.type() === 'error' || message.type() === 'warning') {
+            tocErrors.push(`${message.type()}: ${message.text()}`)
+            consoleMessages.push(`toc ${message.type()}: ${message.text()}`)
+          }
+        })
+        tp.on('pageerror', (error) => {
+          tocErrors.push(`pageerror: ${error.message}`)
+          consoleMessages.push(`toc pageerror: ${error.message}`)
+        })
+        await tp.goto(`${base}/guide/getting-started`, { waitUntil: 'load', timeout: 20_000 })
+        await tp.waitForTimeout(600)
+        const measureToc = () =>
+          tp.evaluate(() => {
+            const host = document.querySelector('.docs-toc .docs-anchor')
+            const nav = host?.shadowRoot?.querySelector('[part="nav"]')
+            const heading = document.querySelector('.docs-toc-heading')
+            const link1 = host?.shadowRoot?.querySelector('[part="list"] > li > [part="link"]')
+            const link2 = host?.shadowRoot?.querySelector('.anchor-children [part="link"]')
+            if (!nav || !heading || !link1) return null
+            // 条目文字盒统一用 Range 取真实字形/文本行盒：left/right 都是文字实际边界，
+            // 不受 padding / margin 落在哪一侧干扰（LTR 取 left、RTL 取 right 同样准确）
+            const textRect = (el) => {
+              if (!el) return null
+              const range = document.createRange()
+              range.selectNodeContents(el)
+              const r = range.getBoundingClientRect()
+              return { left: r.left, right: r.right }
+            }
+            const navRect = nav.getBoundingClientRect()
+            const cs = getComputedStyle(nav, '::before')
+            const rail = {
+              left: navRect.left + parseFloat(cs.left),
+              right: navRect.right - parseFloat(cs.right),
+              top: navRect.top + parseFloat(cs.top),
+              width: parseFloat(cs.width),
+            }
+            const range = document.createRange()
+            range.selectNodeContents(heading)
+            const hb = range.getBoundingClientRect()
+            return {
+              rail,
+              heading: { left: hb.left, right: hb.right, bottom: hb.bottom },
+              linkText: textRect(link1),
+              level2Text: textRect(link2),
+            }
+          })
+        const shotToc = async (name) => {
+          const box = await tp.locator('.docs-toc').boundingBox()
+          if (box) {
+            await tp.screenshot({
+              path: path.join(SHOTS, name),
+              clip: { x: Math.max(0, box.x - 12), y: Math.max(0, box.y - 12), width: box.width + 24, height: Math.min(box.height + 24, 500) },
+            })
+          }
+        }
+        const checkTocGeom = (label, m) => {
+          check(
+            `TOC（${label}）：轨道顶端在标题盒底之下（标题独立于轨道竖直跨度）`,
+            m !== null && m.rail.top > m.heading.bottom,
+            JSON.stringify(m),
+          )
+          check(
+            `TOC（${label}）：标题文字脱离轨道 x 轴（距轨道右缘 ≥10px）且与一级条目文字对齐 ≤1.5px`,
+            m !== null && m.heading.left - m.rail.right >= 10 && Math.abs(m.heading.left - m.linkText.left) <= 1.5,
+            JSON.stringify({ headingGap: m === null ? null : Math.round((m.heading.left - m.rail.right) * 100) / 100, align: m === null ? null : Math.round(Math.abs(m.heading.left - m.linkText.left) * 100) / 100 }),
+          )
+          check(
+            `TOC（${label}）：轨道到一级条目文字净间距 12~20px`,
+            m !== null && m.linkText.left - m.rail.right >= 12 && m.linkText.left - m.rail.right <= 20,
+            JSON.stringify({ gap: m === null ? null : Math.round((m.linkText.left - m.rail.right) * 100) / 100 }),
+          )
+          check(
+            `TOC（${label}）：二级条目文字比一级深 10~16px（层级缩进保留，未被抹平）`,
+            m !== null && m.level2Text !== null && m.level2Text.left - m.linkText.left >= 10 && m.level2Text.left - m.linkText.left <= 16,
+            JSON.stringify({ indent: m === null || m.level2Text === null ? null : Math.round((m.level2Text.left - m.linkText.left) * 100) / 100 }),
+          )
+        }
+        const mLight = await measureToc()
+        checkTocGeom('亮色', mLight)
+        await shotToc('toc-light-getting-started.png')
+        const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+        const runAxe = () => new AxeBuilder({ page: tp }).withTags(AXE_TAGS).analyze()
+        const axeLight = await runAxe()
+        check(
+          'TOC 页 axe（亮色）0 violation',
+          axeLight.violations.length === 0,
+          JSON.stringify(axeLight.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))),
+        )
+        // RTL：轨道镜像到栏内侧后，标题 / 条目文字与轨道的相对关系同步镜像
+        await tp.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'))
+        await tp.waitForTimeout(100)
+        const mRtl = await measureToc()
+        await shotToc('toc-rtl-getting-started.png')
+        await tp.evaluate(() => document.documentElement.removeAttribute('dir'))
+        check(
+          'TOC（RTL）：轨道在文字列右侧（距标题文字右缘 ≥10px）、标题与一级条目文字右缘对齐 ≤1.5px、净间距 12~20px',
+          mRtl !== null &&
+            mRtl.rail.left - mRtl.heading.right >= 10 &&
+            Math.abs(mRtl.heading.right - mRtl.linkText.right) <= 1.5 &&
+            mRtl.rail.left - mRtl.linkText.right >= 12 &&
+            mRtl.rail.left - mRtl.linkText.right <= 20,
+          JSON.stringify(mRtl),
+        )
+        check(
+          'TOC（RTL）：二级条目文字右缘与一级对齐 ≤1.5px、距轨道净间距 12~20px（二级不凸向轨道挤压）',
+          mRtl !== null &&
+            mRtl.level2Text !== null &&
+            Math.abs(mRtl.level2Text.right - mRtl.linkText.right) <= 1.5 &&
+            mRtl.rail.left - mRtl.level2Text.right >= 12 &&
+            mRtl.rail.left - mRtl.level2Text.right <= 20,
+          JSON.stringify({
+            level2Gap: mRtl === null || mRtl.level2Text === null ? null : Math.round((mRtl.rail.left - mRtl.level2Text.right) * 100) / 100,
+            level2Align: mRtl === null || mRtl.level2Text === null ? null : Math.round(Math.abs(mRtl.level2Text.right - mRtl.linkText.right) * 100) / 100,
+          }),
+        )
+        // 暗色：切主题后同一几何继续成立，axe 继续 0 violation
+        await tp.evaluate(() => localStorage.setItem('oaspress:theme', 'dark'))
+        await tp.reload({ waitUntil: 'load', timeout: 20_000 })
+        await tp.waitForTimeout(600)
+        const mDark = await measureToc()
+        checkTocGeom('暗色', mDark)
+        await shotToc('toc-dark-getting-started.png')
+        const axeDark = await runAxe()
+        check(
+          'TOC 页 axe（暗色）0 violation',
+          axeDark.violations.length === 0,
+          JSON.stringify(axeDark.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))),
+        )
+        // SPA 换页：真点侧栏链接到 /guide/configuration，新页 TOC 同一几何
+        await tp.evaluate(() => localStorage.setItem('oaspress:theme', 'light'))
+        await tp.click('#docs-nav-desktop a.oas-sidenav-link[href="/guide/configuration"]')
+        await tp.waitForURL('**/guide/configuration', { timeout: 15_000 })
+        await tp.waitForFunction(
+          () => (document.querySelector('.docs-toc .docs-anchor')?.shadowRoot?.querySelector('[part="link"]') ?? null) !== null,
+          null,
+          { polling: 50, timeout: 10_000 },
+        )
+        await tp.waitForTimeout(200)
+        const mSpa = await measureToc()
+        checkTocGeom('SPA 换页后', mSpa)
+        check('TOC 页面 console 零告警', tocErrors.length === 0, tocErrors.slice(0, 3).join(' | '))
+      } finally {
+        await tocCtx.close().catch(() => {})
       }
     }
 

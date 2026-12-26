@@ -110,6 +110,14 @@ oas-anchor {
   display: block;
 }
 
+/* 目录条目列表容器行首偏移：8px 逻辑外边距与链接原有 8px 行首内距相加，
+   一级条目文字距 2px 轨道竖线净距 14px，并与「本页目录」标题文字（16px 行首留白）
+   同轴对齐。二级容器自带 12px 偏移：LTR 下二级文字比一级深 12px（层级保留）；
+   RTL 下该物理偏移只移动左缘、右缘不动，二级文字右缘与一级对齐、不逼近右侧轨道 */
+oas-anchor::part(list) {
+  margin-inline-start: var(--oas-space-2);
+}
+
 /* RTL：目录栏镜像到视口左侧后，轨道与墨水条仍在栏的物理左缘（靠页边一侧），
    与右对齐的条目文本脱节、像飘在栏外。逻辑镜像：移到栏内侧（行首侧），
    与 LTR 下「贴正文一侧」的观感一致。组件 JS 内联写 style.left='0'，
@@ -509,6 +517,9 @@ oas-sidenav[data-docs-nav='drawer'] {
   font-weight: 600;
   color: var(--oas-color-text-secondary);
   margin-bottom: 8px;
+  /* 行首侧留出与轨道竖线的呼吸距离（16px）：标题文字与一级条目文字对齐，
+     轨道顶端（标题盒底之下起画）不再顶到标题文字；RTL 自动镜像 */
+  margin-inline-start: var(--oas-space-4);
 }
 
 /* 客户端路由换页后程序化聚焦 main（焦点位移提示读屏器），视觉上不画轮廓 */
@@ -1476,6 +1487,43 @@ html[data-oaspress-js] oas-drawer:not(:defined) {
 
 html[data-oaspress-js] oas-tabs:not(:defined) {
   display: none;
+}
+
+/* ── 侧栏首帧水合对齐（JS 可用时升级前预收起，防刷新闪烁） ─────────────
+ *
+ * 侧栏 SSR 按无 JS 契约全部展开画出（分组按钮 aria-expanded="true"）；自定义
+ * 元素升级后才按 expanded 集合把初始收起组改写为 false 并启用折叠皮肤与箭头
+ * 旋转（带 0.2s 过渡）。刷新页面时「升级前全展开 → 升级后收起」的差值会以一次
+ * 可见的收起动画呈现（箭头先向下再旋向行首侧）。SSR 已给初始收起分组的 li
+ * 注入 data-docs-initial-collapsed（renderSidebarNav，仅作本规则钩子）；本组
+ * 规则在 JS 可用（html[data-oaspress-js]）且宿主尚未升级（:not(.is-enhanced)）
+ * 时把这些分组预渲染成与升级后收起态完全相同的几何：面板 display:grid +
+ * 0fr + overflow:hidden，箭头 rotate(-90deg)（RTL 收起态 90deg）。
+ * - 不写 transition：升级前本无过渡，升级后计算值不变（0fr / 同角度），接管
+ *   瞬间无差值即无动画；升级后本组规则因 :not(.is-enhanced) 不再命中，组件
+ *   皮肤与交互过渡完全不受影响。
+ * - 展开分组（无该属性）不加任何规则，保持默认展开与箭头 0°。
+ * - 无 JS 环境无 data-oaspress-js 标记，本组规则不生效，面板保持 SSR 全展开
+ *   可见可点（SSR 不写 inert）。
+ * - .oas-sidenav-panel / .oas-sidenav-group-btn / .oas-sidenav-chevron 为组件
+ *   SSR 直出的结构类，此处仅作首帧对齐的结构选择器，非站点皮肤定制（「站点
+ *   样式只写宿主公开变量」的常规约定在此处豁免）。 */
+html[data-oaspress-js] oas-sidenav:not(.is-enhanced) li[data-docs-initial-collapsed] > .oas-sidenav-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  overflow: hidden;
+}
+
+html[data-oaspress-js] oas-sidenav:not(.is-enhanced) li[data-docs-initial-collapsed] .oas-sidenav-group-btn .oas-sidenav-chevron {
+  transform: rotate(-90deg);
+}
+
+/* RTL 收起态箭头指向行末侧：站点 RTL 由 html[dir='rtl'] 属性驱动（/ar 等页 SSR
+   恒带该属性），升级前（本规则）与升级后（组件 :dir(rtl) 规则，dir=rtl 同样命中）
+   角度一致，接管瞬间无跳变。不用 :dir()：构建目标降级会把 :dir() 展开为 :lang()
+   近似列表（只认 lang 不认 dir 属性），动态切 dir 不生效 */
+html[data-oaspress-js][dir='rtl'] oas-sidenav:not(.is-enhanced) li[data-docs-initial-collapsed] .oas-sidenav-group-btn .oas-sidenav-chevron {
+  transform: rotate(90deg);
 }
 
 /* ── 页级布局状态（body data 属性，frontmatter 驱动） ─────────────

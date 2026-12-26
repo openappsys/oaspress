@@ -436,6 +436,11 @@ export function buildSidenavItems(sidebar: SidebarGroup[]): SidenavItem[] {
  * - 子节点 = `renderSidenavHtml` 直出的 `<nav class="oas-sidenav-nav">` 子树：
  *   无 JS 时全部链接可见可点（SSR 不写 inert、面板全展开），样式由 head 中的
  *   `renderSidenavStyleTag()` 提供；
+ * - 首帧水合对齐：给不在 `expanded` 集合中的分组 `<li>` 注入 `data-docs-initial-collapsed`
+ *   布尔属性（仅作基线样式「JS 可用时升级前预收起」的钩子；无 JS 环境无
+ *   `html[data-oaspress-js]` 标记，规则不生效，面板保持 SSR 全展开）。注入用精确
+ *   开标签串替换且出现次数 ≠1 时跳过（绝不误改其它节点）；SSR 的 `aria-expanded`、
+ *   `inert` 与面板 DOM 一律不改，无 JS 契约不变。
  * - `expanded` 初始只含当前页所在分组（首个命中组，至多一个）；activeRoute 为空
  *   （404 页等场景）→ 空数组（不展开任何分组、不标注 aria-current）；
  * - `ns` 决定宿主 id 与内部 id 前缀（`idPrefix` 与 SSR 子树 `data-id-prefix` 同源，
@@ -469,11 +474,25 @@ export function renderSidebarNav(
     label: navLabel,
     idPrefix: hostId,
   })
+  // 首帧水合对齐：初始收起分组注入 data-docs-initial-collapsed 布尔属性（见上方 JSDoc）。
+  // 精确开标签串与上游 SSR 输出逐字符一致（__g_<i> 不含需转义字符）；出现次数 ≠1 视为
+  // 结构意外变化，跳过注入保底（宁可少一次优化，绝不误改其它节点）。
+  let alignedInner = inner
+  for (let i = 0; i < sidebar.length; i++) {
+    const groupKey = `__g_${i}`
+    if (initialExpanded.includes(groupKey)) continue
+    const openTag = `<li class="oas-sidenav-group" data-group-key="${groupKey}">`
+    if (alignedInner.split(openTag).length !== 2) continue
+    alignedInner = alignedInner.replace(
+      openTag,
+      `<li class="oas-sidenav-group" data-docs-initial-collapsed data-group-key="${groupKey}">`,
+    )
+  }
   const treeLinesAttr = treeLines ? ' tree-lines' : ''
   return (
     `<oas-sidenav id="${hostId}" data-docs-nav="${navKind}" class="docs-sidenav"${treeLinesAttr}` +
     ` label="${escapeHtml(navLabel)}" value="${escapeHtml(activeRoute)}"` +
-    ` expanded='${jsonAttr(initialExpanded)}' items='${jsonAttr(items)}'>${inner}</oas-sidenav>`
+    ` expanded='${jsonAttr(initialExpanded)}' items='${jsonAttr(items)}'>${alignedInner}</oas-sidenav>`
   )
 }
 
