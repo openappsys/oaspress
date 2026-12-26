@@ -115,6 +115,11 @@ async function pollUntil(describe, probe, options = {}) {
   throw new Error(`${describe}：${timeoutMs}ms 内未满足（${lastReason}）`)
 }
 
+/** 剥离 ANSI SGR 颜色转义：CI=true / TERM / 平台差异下日志加粗位置不同，统一先转纯文本再断言。 */
+function stripAnsi(text) {
+  return text.replace(/\u001b\[[0-9;]*m/g, "")
+}
+
 async function fetchText(url, timeoutMs = 4000) {
   const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
   const body = await response.text()
@@ -227,7 +232,7 @@ async function main() {
       async (entry, port) => {
         await waitHttpOk(`http://localhost:${port}/`, entry)
         check('缺省缺 host：http://localhost:<port>/ 可访问（默认行为不变）', true)
-        const out = entry.getOutput()
+        const out = stripAnsi(entry.getOutput())
         check(
           '缺省缺 host：保留原 dev 启动日志行',
           out.includes(`oaspress dev → http://localhost:${port}/`),
@@ -243,7 +248,7 @@ async function main() {
       async (entry, port) => {
         await waitHttpInclude(`http://127.0.0.1:${port}/components/demo`, '组件演示', entry)
         check('CLI --host 127.0.0.1：IPv4 回环访问 /components/demo 200 且含页面标题', true)
-        const out = entry.getOutput()
+        const out = stripAnsi(entry.getOutput())
         check(
           'CLI --host 127.0.0.1：输出具体监听地址提示行',
           out.includes(`oaspress dev 监听地址 → http://127.0.0.1:${port}/`),
@@ -259,8 +264,12 @@ async function main() {
         const lanBase = `http://${lanIp}:${port}`
         await waitHttpInclude(`${lanBase}/components/demo`, '组件演示', entry)
         check(`CLI --host 0.0.0.0：经局域网地址 ${lanBase}/components/demo 200 可达`, true)
-        const out = entry.getOutput()
-        check('CLI --host 0.0.0.0：dev 输出含 Vite 地址列表（Network 行）', out.includes('Network:'))
+        const out = stripAnsi(entry.getOutput())
+        check(
+          'CLI --host 0.0.0.0：dev 输出含 Vite Network 地址行且端口一致',
+          new RegExp('Network:\\s*http://\\S+:' + port + '/').test(out),
+          out.split('\n').filter((line) => line.includes('Network')).join(' |'),
+        )
 
         // ── dev 目录穿越加固：contentDir 外哨兵文件经编码穿越路径不可达 ──
         // 哨兵目录放 contentDir 同盘父级（跨盘时 path.relative 返回绝对路径不成
@@ -446,7 +455,7 @@ async function main() {
       } finally {
         await stopChild(help.child)
       }
-      const helpText = help.getOutput()
+      const helpText = stripAnsi(help.getOutput())
       check(
         '--host 用法文案：--help 含 dev / preview 的 --host 说明',
         (helpText.match(/--host <addr>/g) ?? []).length >= 2,
@@ -486,7 +495,7 @@ async function main() {
       async (entry, port) => {
         await waitHttpOk(`http://${lanIp}:${port}/`, entry)
         check('preview --host 0.0.0.0：经局域网 IP 访问 200', true)
-        const out = entry.getOutput()
+        const out = stripAnsi(entry.getOutput())
         check(
           'preview --host 0.0.0.0：保留原日志行并打印局域网地址提示',
           out.includes(`oaspress preview → http://localhost:${port}/`) &&
@@ -500,7 +509,7 @@ async function main() {
       async (entry, port) => {
         await waitHttpOk(`http://127.0.0.1:${port}/`, entry)
         check('preview 缺省不传 host：127.0.0.1 访问 200（向后兼容）', true)
-        const out = entry.getOutput()
+        const out = stripAnsi(entry.getOutput())
         check(
           'preview 缺省不传 host：原日志行不变',
           out.includes(`oaspress preview → http://localhost:${port}/`) &&
