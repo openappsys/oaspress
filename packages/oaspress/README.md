@@ -76,6 +76,9 @@ export default {
   description: '框架无关的文档站',
   siteUrl: 'https://oaspress.dev',
   lang: 'zh-CN',
+  // 品牌图标（public/ 下的静态资源）：品牌区升级为「图标 + 站点标题」（两种骨架均生效，
+  // 地址自动带 base 前缀；与 favicon 可共用同一图标文件）
+  logo: '/logo.svg',
   sidebar: [
     { text: '指南', items: [{ text: '介绍', link: '/' }] },
   ],

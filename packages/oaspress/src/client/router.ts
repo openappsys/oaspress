@@ -404,12 +404,19 @@ function syncShell(doc: Document): void {
     currentBar.replaceChildren(...Array.from(newBar.childNodes))
   }
 
-  // 通高侧栏骨架的品牌链接（仅该骨架渲染）：href 指向当前语言首页、文案随 locale 标题同步
+  // 通高侧栏骨架的品牌链接（仅该骨架渲染）：href 指向当前语言首页、文案随 locale 标题同步。
+  // 配置 logo 时品牌区是「img 图标 + span 文字」结构：class（docs-brand-has-logo 标记）
+  // 与子节点必须整体随新文档同步——只写 textContent 会把图标节点抹掉。
+  // 子节点用 importNode 逐个深拷贝替换（不用 innerHTML，避免解析面）；
+  // 未配 logo 时子节点仅一个文本节点，行为与原 textContent 写法一致。
   const newBrand = doc.querySelector('.docs-brand')
   const currentBrand = document.querySelector('.docs-brand')
   if (newBrand instanceof HTMLAnchorElement && currentBrand instanceof HTMLAnchorElement) {
     currentBrand.setAttribute('href', newBrand.getAttribute('href') ?? '')
-    currentBrand.textContent = newBrand.textContent
+    currentBrand.setAttribute('class', newBrand.getAttribute('class') ?? 'docs-brand')
+    currentBrand.replaceChildren(
+      ...Array.from(newBrand.childNodes).map((node) => document.importNode(node, true)),
+    )
   }
 
   // 页脚与「编辑此页 / 最后更新」的换页同步已由 replaceDocument 统一处理

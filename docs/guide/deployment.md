@@ -161,6 +161,10 @@ server {
    ```
 
    对应路径是 `docs/public/CNAME` → 构建后为 `docs/dist/CNAME`。
+
+   本仓库已提供 `docs/public/CNAME`（内容为 `oaspress.dev`），会随 Pages 构建一并发布；
+   另一个域名 `oaspress.com`（及 `www.oaspress.com`）可在 DNS 服务商 / Cloudflare 配置
+   301 重定向规则指向 `https://oaspress.dev`（保留 HTTPS 跳转）。
 3. **DNS 解析**：在域名注册商 DNS 里把 `oaspress.dev` 的 A/AAAA 记录指向 GitHub Pages 官方 IP，或按 GitHub 文档配置 ALIAS/ANAME；开启 HTTPS（`.dev` 后缀强制要求 HTTPS，GitHub Pages 签好证书后即可正常访问）。
 4. **验证路径**：访问 `/`、任一嵌套指南页、`/en/guide/getting-started`，以及一个故意不存在的地址确认返回自定义 404 页面。
 

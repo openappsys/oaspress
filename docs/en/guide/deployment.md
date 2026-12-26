@@ -164,6 +164,11 @@ server {
    ```
 
    Path mapping: `docs/public/CNAME` → `docs/dist/CNAME` after build.
+
+   This repository already ships `docs/public/CNAME` (containing `oaspress.dev`), which is
+   published with every Pages build; the other domain, `oaspress.com` (and
+   `www.oaspress.com`), can be pointed at `https://oaspress.dev` with a 301 redirect rule
+   configured at your DNS provider / Cloudflare (HTTPS redirects preserved).
 3. **DNS and HTTPS**: point `oaspress.dev` A/AAAA records (or ALIAS/ANAME per GitHub's docs) to GitHub Pages at your registrar, then enable HTTPS in repository Pages settings. `.dev` domains require HTTPS.
 4. **Verify**: check `/`, a nested guide route, `/en/guide/getting-started`, and a non-existent URL to confirm the custom 404 page renders with status 404.
 

@@ -266,6 +266,7 @@ export default {
 | `author` | `string` | 作者（可选，写入页面 JSON-LD 的 `author` 字段）。 |
 | `search` | `boolean` | 站内搜索（Pagefind 静态索引）开关，默认开启；`false` 时 build 跳过索引且不渲染顶栏搜索入口。详见「站内搜索」。 |
 | `favicon` | `string` | 站点图标：写入每页 head 的 `<link rel="icon" href="...">`（值原样转义），如 `'/favicon.svg'`。图标文件放 `public/` 下，见「静态资源目录 public/」。 |
+| `logo` | `string` | 品牌图标（站点级，第 36 个字段）：品牌区升级为「图标 + 站点标题」——`sidebar-first` 骨架渲染在左栏品牌链接（28×28 图标 + 文字），`topbar` 骨架经顶栏 `slot="title"` 富标题插槽渲染（组件检测到插槽内容后自动隐藏 heading 文字，页面只显示一份标题）。地址经 `withBase` 自动拼 `base` 子路径前缀；`img` 输出 `alt=""`（装饰性图标，可读名称由旁侧品牌文字提供）；SPA 换页随壳层品牌区同步、不丢失；与 `favicon` 独立配置、可共用同一图标文件。图标文件放 `public/` 下，见「静态资源目录 public/」。未配置时各骨架保持原纯文字品牌区不变。 |
 | `version` | `string \| { text, href? }` | 版本标识：顶栏导航链接之后、搜索入口之前渲染版本徽标（纯文本 pill；带 `href` 时为链接，外链 http(s) 自动 `target="_blank" rel="noopener noreferrer"`，站内路由走 SPA）。≤768px 自动隐藏防顶栏拥挤。 |
 | `ogImage` | `string` | 社交分享图：写入每页 head 的 `og:image` 与 `twitter:image`；站内相对路径（如 `'/og-image.png'`）在有 `siteUrl` 时转绝对 URL，外链原样输出。有值时 `twitter:card` 升级为 `summary_large_image`，缺省 `summary`。图片文件放 `public/` 下。 |
 | `allowBarrelImport` | `boolean` | 允许客户端入口与页面级模块脚本全量导入 `'@oas-ui/ui'`（跳过构建门禁），默认 `false`。仅适合需要整库注册全量组件的站点（如组件库自己的文档站）；代价是客户端包包含全部组件、体积显著增大。详见「页面级模块脚本」。 |
@@ -969,6 +970,16 @@ favicon 等站点图标放这里，并用 `favicon` 配置写入每页 head：
 export default {
   // ...
   favicon: '/favicon.svg',
+}
+```
+
+品牌图标（站点 logo）同样放这里，用 `logo` 配置后品牌区升级为「图标 + 站点标题」
+（两种页面骨架均生效；示例站的 favicon / logo / OG 分享图已统一使用新品牌视觉）：
+
+```ts
+export default {
+  // ...
+  logo: '/logo.svg',
 }
 ```
 

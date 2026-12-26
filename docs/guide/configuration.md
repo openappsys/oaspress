@@ -11,7 +11,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 
 ## 全字段速查
 
-下表覆盖 `DocsConfig` 的全部 35 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
+下表覆盖 `DocsConfig` 的全部 36 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -39,6 +39,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `search` | `boolean` | `true` | Pagefind 站内搜索开关；`false` 跳过索引并隐藏入口 |
 | `allowBarrelImport` | `boolean` | `false` | 是否允许客户端脚本全量导入 `'@oas-ui/ui'`（站点级） |
 | `favicon` | `string` | — | 站点图标地址，写入 `<link rel="icon">` |
+| `logo` | `string` | — | 品牌图标（站点级），品牌区升级为「图标 + 站点标题」（两种骨架均生效）；地址自动带 base 前缀，`alt=""` 由旁侧品牌文字提供可读名 |
 | `version` | `string \| { text, href? }` | — | 顶栏版本徽标；空字符串或空 `text` 视为未配置 |
 | `ogImage` | `string` | — | 社交分享图，写入 `og:image` 与 `twitter:image` |
 | `titleTemplate` | `string \| false` | — | 全局标题模板；`false` / `''` 只显示页面标题，含 `%s` 替换页面标题，不含 `%s` 为完整标题（站点级）。页级 frontmatter `titleTemplate` 优先 |
@@ -270,6 +271,29 @@ footer: {
 
 移动端（`<=768px`）两种骨架都隐藏桌面侧栏，统一走顶栏汉堡钮与 `oas-drawer` 抽屉导航。
 
+### 品牌图标 `logo`（站点级）
+
+配置品牌图标后，站点品牌区从纯文字升级为「图标 + 站点标题」，两种骨架的渲染位置：
+
+- `'sidebar-first'`：左栏顶部的品牌链接（`.docs-brand`）渲染 28×28 图标 + 标题文字；
+- `'topbar'`：顶栏 `oas-app-bar` 改用 `slot="title"` 富标题插槽渲染图标 + 标题文字
+  （组件检测到插槽内容后自动隐藏 heading 属性文字，页面始终只显示一份标题）。
+
+```ts
+export default {
+  // ...
+  logo: '/logo.svg',
+}
+```
+
+行为要点：
+
+- 图标文件放内容目录的 `public/` 下（如 `public/logo.svg`），配置写根绝对地址
+  `'/logo.svg'`；启用 `base` 时输出地址自动拼前缀（`/docs/logo.svg`）；
+- `img` 输出 `alt=""` 作为装饰性图标，可读名称由旁侧的品牌文字（站点标题）提供；
+- SPA 换页随壳层品牌区同步、图标不丢失；`logo` 与 `favicon` 相互独立，可共用同一图标文件；
+- 未配置时各骨架保持原纯文字品牌区不变。
+
 ### 边距与列宽 `spacing`（站点级）
 
 `spacing` 的每个键映射一个 CSS 变量，未设置的键保持当前骨架原有几何不变：
@@ -475,6 +499,7 @@ export default {
   lang: 'zh-CN',
   siteUrl: 'https://oaspress.dev',
   favicon: '/favicon.svg',
+  logo: '/logo.svg',
   ogImage: '/og-image.png',
   author: 'OpenAppSys',
   search: true,

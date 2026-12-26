@@ -49,6 +49,20 @@ describe('normalizeUserConfig 默认值', () => {
     expect(config.versions).toBeUndefined()
     expect(config.versions?.items).toBeUndefined()
   })
+
+  it('logo 归一：未配 undefined、合法字符串保留、空白串回退 undefined', () => {
+    // 未配置 → undefined（纯文字品牌区行为不变）
+    expect(normalizeUserConfig(baseConfig()).logo).toBeUndefined()
+    // 合法非空字符串原样保留
+    expect(normalizeUserConfig(baseConfig({ logo: '/logo.svg' })).logo).toBe('/logo.svg')
+    // 空串与纯空白视为未配置
+    expect(normalizeUserConfig(baseConfig({ logo: '' })).logo).toBeUndefined()
+    expect(normalizeUserConfig(baseConfig({ logo: '   ' })).logo).toBeUndefined()
+    // 前后空白 trim 后保留；非字符串（数字 / 数组）视为未配置
+    expect(normalizeUserConfig(baseConfig({ logo: ' /logo.svg ' })).logo).toBe('/logo.svg')
+    expect(normalizeUserConfig(baseConfig({ logo: 42 })).logo).toBeUndefined()
+    expect(normalizeUserConfig(baseConfig({ logo: ['/logo.svg'] })).logo).toBeUndefined()
+  })
 })
 
 describe('normalizeUserConfig 抛错路径', () => {

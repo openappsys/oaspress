@@ -11,7 +11,7 @@ In `dev`, editing the config file (or a local file it imports) automatically rel
 
 ## Field reference
 
-This table covers all 35 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
+This table covers all 36 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -39,6 +39,7 @@ This table covers all 35 `DocsConfig` fields. Fields marked "site-level" are set
 | `search` | `boolean` | `true` | Pagefind site search; `false` skips indexing and hides the search entry |
 | `allowBarrelImport` | `boolean` | `false` | Allow full `'@oas-ui/ui'` imports in client scripts (site-level) |
 | `favicon` | `string` | — | Favicon URL written to `<link rel="icon">` |
+| `logo` | `string` | — | Brand logo (site-level); upgrades the brand area to "icon + site title" in both shells; the URL automatically gets the `base` prefix, and `alt=""` keeps the readable name on the adjacent brand text |
 | `version` | `string \| { text, href? }` | — | Top-bar version badge; empty string or empty `text` is treated as unset |
 | `ogImage` | `string` | — | Social share image for `og:image` and `twitter:image` |
 | `titleTemplate` | `string \| false` | — | Global title template; `false` / `''` shows the page title only, `%s` is replaced with the page title, a string without `%s` is used verbatim (site-level). Page-level frontmatter `titleTemplate` wins |
@@ -284,6 +285,27 @@ Each `SidebarGroup` is `{ text, items, icon? }` and each `SidebarLink` is `{ tex
 
 On mobile (`<=768px`) both layouts hide the desktop sidebar and use the top-bar menu button plus an `oas-drawer` drawer.
 
+### Brand logo `logo` (site-level)
+
+With a logo configured, the brand area upgrades from plain text to "icon + site title". Where it renders in each shell:
+
+- `'sidebar-first'`: the brand link at the top of the left rail (`.docs-brand`) renders a 28×28 icon plus the title text;
+- `'topbar'`: the `oas-app-bar` top bar switches to the `slot="title"` rich-title slot rendering the icon plus title text (the component hides the heading text once slot content is present, so the page always shows exactly one title).
+
+```ts
+export default {
+  // ...
+  logo: '/logo.svg',
+}
+```
+
+Behavior notes:
+
+- Put the icon file under the content directory's `public/` (e.g. `public/logo.svg`) and configure the root-absolute path `'/logo.svg'`; with `base` enabled the output URL automatically gets the prefix (`/docs/logo.svg`);
+- The `img` renders `alt=""` as a decorative icon; the readable name comes from the adjacent brand text (site title);
+- The icon survives SPA navigation (synced with the shell brand area); `logo` is independent from `favicon` and both may share the same file;
+- Unset, both shells keep the original plain-text brand area unchanged.
+
 ### Spacing and widths `spacing` (site-level)
 
 Each key maps to a CSS custom property; unset keys keep the layout's built-in geometry:
@@ -513,6 +535,7 @@ export default {
   lang: 'zh-CN',
   siteUrl: 'https://oaspress.dev',
   favicon: '/favicon.svg',
+  logo: '/logo.svg',
   ogImage: '/og-image.png',
   author: 'OpenAppSys',
   search: true,

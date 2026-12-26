@@ -41,6 +41,7 @@ export const SUITES = [
   { name: 'versions', file: 'scripts/versions-test.mjs' },
   { name: 'base-path', file: 'scripts/base-path-test.mjs' },
   { name: 'demo-search', file: 'scripts/demo-search-test.mjs' },
+  { name: 'brand-logo', file: 'scripts/brand-logo-test.mjs' },
 ]
 
 /**

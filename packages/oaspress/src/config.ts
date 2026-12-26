@@ -245,6 +245,11 @@ export function normalizeUserConfig(raw: unknown): DocsConfig {
     // 仅接受 true 显式开启（缺省 / 其他 truthy 一律视为 false，门禁默认严格）
     allowBarrelImport: user.allowBarrelImport === true,
     favicon: typeof user.favicon === 'string' && user.favicon !== '' ? user.favicon : undefined,
+    // 品牌图标：非空字符串（trim 后）保留，空串 / 纯空白 / 非字符串视为未配置
+    logo:
+      typeof user.logo === 'string' && user.logo.trim() !== ''
+        ? user.logo.trim()
+        : undefined,
     version: normalizeVersion(user.version),
     ogImage: typeof user.ogImage === 'string' && user.ogImage !== '' ? user.ogImage : undefined,
     // 全局标题模板：false / 字符串（含空字符串 '' 表示不拼站点后缀）收，其它类型视为未配置

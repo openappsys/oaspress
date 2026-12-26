@@ -1158,6 +1158,25 @@ export function renderLayout(input: LayoutInput): string {
   const sidebarActiveForNav = u(sidebarActive)
   const desktopNavHtml = renderSidebarNav(sidebarForNav, sidebarActiveForNav, t.sidebarNavLabel, 'ds', sidebarTreeLines)
   const topbarInner = [navHtml, socialLinksHtml, versionBadgeHtml, searchTriggerHtml, langSwitchHtml, renderThemeSelect(t, themeSwitchMode, switchTrigger)].filter((html) => html !== '').join('\n    ')
+  // 品牌图标（config.logo）：sidebar-first 骨架把左栏品牌链接升级为「图标 + 文字」；
+  // topbar 骨架用 oas-app-bar 的 slot="title" 富标题插槽（组件监听 slotchange，
+  // 检测到插槽内容后自动隐藏 heading 属性文字 part，页面只显示一份标题）。
+  // 图标 img 输出 alt=""（装饰性，可读名称由旁侧品牌文字提供），地址经 u() 套 base 前缀。
+  // 未配置 logo 时两骨架输出与历史版本逐字节一致（不加 span、不加额外 class）。
+  const logoSrc = config.logo
+  const brandLogoHtml =
+    logoSrc !== undefined
+      ? `<img class="docs-brand-logo" src="${escapeHtml(u(logoSrc))}" alt="" width="28" height="28">`
+      : ''
+  const brandLinkHtml =
+    logoSrc !== undefined
+      ? `<a class="docs-brand docs-brand-has-logo" href="${escapeHtml(u(homeHref))}">${brandLogoHtml}<span class="docs-brand-text">${escapeHtml(siteTitle)}</span></a>`
+      : `<a class="docs-brand" href="${escapeHtml(u(homeHref))}">${escapeHtml(siteTitle)}</a>`
+  // topbar 骨架专属富标题插槽（sidebar-first 顶栏不加：左上角品牌区已有图标+文字，避免重复）
+  const topbarTitleSlotHtml =
+    shellLayout !== 'sidebar-first' && logoSrc !== undefined
+      ? `<span slot="title" class="docs-topbar-title-slot"><a class="docs-topbar-brand" href="${escapeHtml(u(homeHref))}">${brandLogoHtml}<span class="docs-brand-text">${escapeHtml(siteTitle)}</span></a></span>\n    `
+      : ''
   // 页脚外壳常驻（无配置时输出空节点）：SPA replaceWith 两侧永远找得到节点；
   // 页级隐藏（data-footer="off"）交给 CSS，不删节点
   const footerRendered = renderFooter(footer, t.footerLinksLabel, base)
@@ -1178,13 +1197,13 @@ ${breadcrumbHtml}${bodyHtml}
         ${topbarInner}
       </oas-app-bar>`
       : `<oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed" menu-button>
-    ${topbarInner}
+    ${topbarTitleSlotHtml}${topbarInner}
   </oas-app-bar>`
   const shellHtml =
     shellLayout === 'sidebar-first'
       ? `  <div class="docs-app-layout">
     <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
-      <a class="docs-brand" href="${escapeHtml(u(homeHref))}">${escapeHtml(siteTitle)}</a>
+      ${brandLinkHtml}
       ${desktopNavHtml}
     </aside>
     <div class="docs-right-col">

@@ -34,7 +34,9 @@
     "test:config-reload": "node scripts/dev-config-reload-test.mjs",
     "test:versions": "node scripts/versions-test.mjs",
     "test:base": "node scripts/base-path-test.mjs",
-    "test:demo": "node scripts/demo-search-test.mjs"
+    "test:demo": "node scripts/demo-search-test.mjs",
+    "test:logo": "node scripts/brand-logo-test.mjs",
+    "og:build": "node scripts/build-og-image.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

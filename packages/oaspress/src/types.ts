@@ -592,6 +592,20 @@ export interface DocsConfig {
   /** 站点 favicon：写入每页 head 的 `<link rel="icon" href="...">`（值原样转义），如 '/favicon.svg'。 */
   favicon?: string
   /**
+   * 品牌图标（站点级，第 36 个配置字段）：站点 logo 图片地址（如 `'/logo.svg'`），
+   * 一般把图标文件放在内容目录的 `public/` 下。配置后两种骨架的品牌区升级为
+   * 「图标 + 站点标题」：
+   * - `'sidebar-first'` 骨架：左栏顶部品牌链接 `.docs-brand` 渲染 28×28 图标 + 标题文字；
+   * - `'topbar'` 骨架：顶栏 `oas-app-bar` 标题区改用 `slot="title"` 富标题插槽渲染
+   *   图标 + 标题文字（组件检测到插槽内容后自动隐藏 heading 属性文字，不会重复显示）。
+   * 输出时地址经 `withBase` 自动拼 `base` 子路径前缀（如 `base: '/docs/'` 时
+   * `/logo.svg` 输出为 `/docs/logo.svg`）；SPA 换页随壳层品牌区同步、不丢失。
+   * `img` 输出 `alt=""` 作为装饰性图标，可读名称由旁侧品牌文字（站点标题）提供。
+   * 与 `favicon` 独立配置，两者可共用同一图标文件。未配置时各骨架保持原纯文字
+   * 品牌区不变（行为一字不改）。
+   */
+  logo?: string
+  /**
    * 版本标识：顶栏导航链接之后、搜索入口之前渲染一枚版本徽标。
    * 字符串 = 纯文本徽标；对象可给 `href`（外链 http(s) 自动
    * `target="_blank" rel="noopener noreferrer"`，站内路由走 SPA）。
