@@ -20,7 +20,7 @@
  *  - Playwright：桌面视口 3 个社交链接可见；390×844 移动视口社交链接全部隐藏、
  *    顶栏搜索 / 主题 / 语言 / 汉堡控件可见、全页横向溢出为 0；
  *  - axe（规则集与 a11y-check.mjs 相同）：/ja 桌面与 /fr 移动端各 0 violation；
- *  - 全程 pageerror 0、console error/warning 0；截图 2 张存归档目录。
+ *  - 全程 pageerror 0、console error/warning 0；截图 2 张存留档目录。
  *
  * 纪律：临时目录收尾先删 junction 再删目录并验证共享依赖完好；
  * preview 端口随机，只 kill 本脚本 spawn 的进程。
@@ -40,10 +40,9 @@ const DOCS_NODE_MODULES = path.join(DOCS_DIR, 'node_modules')
 const PKG_DIST = path.join(ROOT, 'packages', 'oaspress', 'dist')
 const CLI_PATH = path.join(PKG_DIST, 'cli.js')
 const I18N_DIST = path.join(ROOT, 'packages', 'oaspress', 'node_modules', '@oas-ui', 'i18n', 'dist')
-/** 截图归档目录（默认按会话归档约定；可用环境变量覆盖）。 */
+/** 截图留档目录（系统临时目录下；可用环境变量覆盖）。 */
 const SHOTS_DIR =
-  process.env.I18N_TEST_SHOTS_DIR ??
-  path.join(os.tmpdir(), 'opencode', 'archive-2026-12-26', 'round2-batch2-logs', 'shots')
+  process.env.I18N_TEST_SHOTS_DIR ?? path.join(os.tmpdir(), 'oaspress-i18n-test-shots')
 const TMP = path.join(os.tmpdir(), `oaspress-i18n-locales-test-${process.pid}`)
 /** axe 规则集（与 scripts/a11y-check.mjs 一致）。 */
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']

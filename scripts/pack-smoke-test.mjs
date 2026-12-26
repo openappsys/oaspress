@@ -73,7 +73,11 @@ async function stopAllChildren() {
     child.kill()
     await Promise.race([exited, sleep(4000)])
     if (child.exitCode === null) {
-      try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', shell: false }) } catch { /* 尽力强杀 */ }
+      if (process.platform === 'win32') {
+        try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', shell: false }) } catch { /* 尽力强杀 */ }
+      } else {
+        try { child.kill('SIGKILL') } catch { /* 尽力强杀 */ }
+      }
     }
   }
   children.length = 0
@@ -91,9 +95,11 @@ async function waitForHttp(url, timeoutMs = 45_000) {
   return null
 }
 
-/** 读取 tgz 内的 package/package.json（tar 直接输出 stdout，不落盘解压）。 */
+/** 读取 tgz 内的 package/package.json（tar 直接输出 stdout，不落盘解压）。
+ * tar 用 argv 数组直跑（Windows 10+ / GitHub runner 自带 bsdtar、Ubuntu 自带 GNU tar，
+ * 参数通用；不经 shell 避免路径引号与平台差异）。 */
 function readTgzPackageJson(tgzPath) {
-  const r = spawnSync(`tar -xOf "${tgzPath}" package/package.json`, { encoding: 'utf8', shell: true, timeout: 30_000 })
+  const r = spawnSync('tar', ['-xOf', tgzPath, 'package/package.json'], { encoding: 'utf8', shell: false, timeout: 30_000 })
   if (r.status !== 0) throw new Error(`读取 ${path.basename(tgzPath)} 内 package.json 失败：${r.stderr.slice(0, 200)}`)
   return JSON.parse(r.stdout)
 }
@@ -163,7 +169,7 @@ async function main() {
     for (const [key, hit] of Object.entries(leaks)) {
       const extractDir = path.join(TMP, 'tgz-rewrite', key)
       fs.mkdirSync(extractDir, { recursive: true })
-      const ex = spawnSync(`tar -xzf "${tgz[key]}" -C "${extractDir.replace(/\\/g, '/')}"`, { encoding: 'utf8', shell: true, timeout: 60_000 })
+      const ex = spawnSync('tar', ['-xzf', tgz[key], '-C', extractDir], { encoding: 'utf8', shell: false, timeout: 60_000 })
       if (ex.status !== 0) throw new Error(`解包 ${key} tgz 失败：${ex.stderr.slice(0, 200)}`)
       const manifestPath = path.join(extractDir, 'package', 'package.json')
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
@@ -248,13 +254,47 @@ async function main() {
   check('安装树 ui 包含 sidenav 产物（非 npm 旧版 2.7.2）', uiPkgJson.name === '@oas-ui/ui' && uiHasSidenav, `version=${uiPkgJson.version} sidenav=${uiHasSidenav}`)
   // overrides 生效硬断言：ui 包的传递依赖（i18n / core）也必须锁定到本地 tgz，
   // 而不是从 registry 拉到无 slices 子路径的旧版本（曾致 build 时 i18n/slices 解析失败）
-  // realUi = <site>/node_modules/.pnpm/<ui目录>/node_modules/@oas-ui/ui
-  const uiDirName = path.basename(path.resolve(realUi, '..', '..', '..'))
-  const uiStoreDir = path.resolve(realUi, '..', '..', '..', '..')
-  const uiInnerI18n = fs.realpathSync(path.join(uiStoreDir, uiDirName, 'node_modules', '@oas-ui', 'i18n'))
-  const uiInnerCore = fs.realpathSync(path.join(uiStoreDir, uiDirName, 'node_modules', '@oas-ui', 'core'))
-  check('ui 包传递依赖 i18n 锁定到本地 tgz（overrides 生效）', /i18n@file/.test(uiInnerI18n), uiInnerI18n)
-  check('ui 包传递依赖 core 锁定到本地 tgz（overrides 生效）', /core@file/.test(uiInnerCore), uiInnerCore)
+  // 不依赖 pnpm 内部 .pnpm 目录布局：从真实安装的 ui 包出发用 Node 标准模块解析
+  // （createRequire + realpath）解析 i18n / core，断言三件事——
+  //  ① ui 解析到的包目录 === 站点根 node_modules 的包目录（同一份 tgz 解包产物）；
+  //  ② 该目录是 site 自身 store 的真实解包目录、不在相邻源仓内（非跨仓 link）；
+  //  ③ 安装树 version === 源仓对应包 package.json 的 version（本地 tgz 产物口径）。
+  const requireFromUi = createRequire(path.join(realUi, 'package.json'))
+  /** 从解析到的包入口文件向上找最近的同名包目录（与 npm linker 目录布局无关）。 */
+  const packageDirOf = (requireFn, specifier, expectedName) => {
+    const entry = fs.realpathSync(requireFn.resolve(specifier))
+    let dir = path.dirname(entry)
+    for (;;) {
+      const manifestPath = path.join(dir, 'package.json')
+      if (fs.existsSync(manifestPath)) {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+        if (manifest.name === expectedName) return dir
+      }
+      const parent = path.dirname(dir)
+      if (parent === dir) throw new Error(`从 ${entry} 向上未找到 ${expectedName} 的 package.json`)
+      dir = parent
+    }
+  }
+  const rootI18nReal = fs.realpathSync(path.join(SITE, 'node_modules', '@oas-ui', 'i18n'))
+  const rootCoreReal = fs.realpathSync(path.join(SITE, 'node_modules', '@oas-ui', 'core'))
+  const sourceRepoRoot = path.resolve(ROOT, '..', 'oas-ui')
+  const sameDir = (a, b) => path.resolve(a) === path.resolve(b)
+  const localTgzArtifact = (real) => insideSiteStore(real) && !real.startsWith(sourceRepoRoot)
+  const installedVersion = (pkgDir) => JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')).version
+  const sourceVersion = (pkg) => installedVersion(path.join(OAS_UI_PACKAGES, pkg))
+  {
+    const uiI18nDir = packageDirOf(requireFromUi, '@oas-ui/i18n', '@oas-ui/i18n')
+    check('ui 包传递依赖 i18n 锁定到本地 tgz（overrides：ui 解析 = 站点根解析，且为本地解包目录）',
+      sameDir(uiI18nDir, rootI18nReal) && localTgzArtifact(rootI18nReal), `ui→${uiI18nDir} root=${rootI18nReal}`)
+  }
+  {
+    const uiCoreDir = packageDirOf(requireFromUi, '@oas-ui/core', '@oas-ui/core')
+    check('ui 包传递依赖 core 锁定到本地 tgz（overrides：ui 解析 = 站点根解析，且为本地解包目录）',
+      sameDir(uiCoreDir, rootCoreReal) && localTgzArtifact(rootCoreReal), `ui→${uiCoreDir} root=${rootCoreReal}`)
+  }
+  check('i18n / core 安装树 version = 源仓 version（本地 tgz 产物，非 registry 版本）',
+    installedVersion(rootI18nReal) === sourceVersion('i18n') && installedVersion(rootCoreReal) === sourceVersion('core'),
+    `i18n=${installedVersion(rootI18nReal)}/${sourceVersion('i18n')} core=${installedVersion(rootCoreReal)}/${sourceVersion('core')}`)
   check('docs 包 styles.css / client/entry.js 落盘', fs.existsSync(path.join(SITE, 'node_modules', 'oaspress', 'dist', 'styles.css')) && fs.existsSync(path.join(SITE, 'node_modules', 'oaspress', 'dist', 'client', 'entry.js')))
 
   const siteCli = path.join(SITE, 'node_modules', 'oaspress', 'dist', 'cli.js')

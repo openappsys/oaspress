@@ -147,24 +147,44 @@ pnpm test:a11y  # axe 全页无障碍门禁（light / dark 等）
 
 ### 测试分层
 
+三层测试：
+
 - **`pnpm test:unit`**：Vitest 纯函数单测（`tests/unit/`，Node 环境、毫秒级），
   覆盖配置归一 / frontmatter 与 markdown 管线 / SEO 产出 / slug 与多语言词表 /
-  多版本路由 / 插件钩子 / 死链扫描 / 脚手架 / 聚合 runner 语义；
-- **`pnpm test:e2e`**：聚合 runner（`scripts/run-test-suites.mjs`）按固定清单
+  多版本路由 / 插件钩子 / 死链扫描 / 脚手架 / 聚合 runner 语义 / 跨平台卫生门禁
+  （源码无机器相关硬编码路径、强杀调用带平台守卫）；
+- **`pnpm test:e2e`**：Chromium e2e 聚合 runner（`scripts/run-test-suites.mjs`）按固定清单
   **串行**执行全部 e2e / 回归测试脚本，**单个套件失败（退出码非 0 / 超时 /
   异常）不中断其余套件**，全部跑完后打印统一汇总表（`汇总：X/Y 通过`），
   任一失败退出码为 1。支持 `--skip <子串>`（可多次，按套件名或文件名包含
   匹配跳过）与 `--list`（仅打印清单）；`pack-smoke`（npm pack 全链路安装）
   单独放宽到 300s 超时，其余套件默认 240s；
-- **主要 `test:*` 子命令**（全部子套件均收录在聚合 runner 清单里，可单独跑）：
-  `test:hot`（dev 热更新）、`test:config-reload`（配置热重载）、`test:preview`
-  （preview 交互）、`test:markdown`（markdown 扩展语法）、`test:page-meta`
-  （页面元信息）、`test:dead-links`（死链）、`test:review`（审核回归）、
-  `test:i18n`（多语言）、`test:plugins`（生命周期插件）、`test:versions`
-  （多版本文档）、`test:pack`（npm pack 安装冒烟）、`test:node-compat`
-  （Node 版本兼容）、`test:perf`（性能预算）、`test:image`（图片预览）、
-  `test:host`（host 绑定）、`test:lang`（语言高亮）、`test:a11y`（无障碍门禁，
-  因自带构建前置不在 runner 清单内）。
+- **`pnpm test:firefox`**：Firefox 跨浏览器抽样冒烟（`scripts/firefox-smoke-test.mjs`，
+  `@playwright/test` 的 firefox 引擎，约 18 条跨引擎稳定的行为断言：壳层增强 /
+  SPA 换页与后退 / 富内容页组件 / 搜索高亮 / 主题切换 / 移动抽屉 / 截图留档 /
+  console 零告警）。需本机先 `playwright install firefox`；**不并入默认 `test`**
+  （默认套件保持 Chromium 单浏览器，零 Firefox 依赖），由本命令与独立 CI job 跑。
+
+主要 `test:*` 子命令（全部子套件均收录在聚合 runner 清单里，可单独跑）：
+`test:hot`（dev 热更新）、`test:config-reload`（配置热重载）、`test:preview`
+（preview 交互）、`test:markdown`（markdown 扩展语法）、`test:page-meta`
+（页面元信息）、`test:dead-links`（死链）、`test:review`（审核回归）、
+`test:i18n`（多语言）、`test:plugins`（生命周期插件）、`test:versions`
+（多版本文档）、`test:pack`（npm pack 安装冒烟）、`test:node-compat`
+（Node 版本兼容）、`test:perf`（性能预算）、`test:image`（图片预览）、
+`test:host`（host 绑定）、`test:lang`（语言高亮）、`test:firefox`（Firefox
+抽样冒烟）、`test:a11y`（无障碍门禁，因自带构建前置不在 runner 清单内）。
+
+### 持续集成矩阵
+
+CI（`.github/workflows/ci.yml`）共 4 个 job：
+
+| Job | 运行环境 | 内容 |
+| --- | --- | --- |
+| `verify` | Ubuntu · Node 26.x | 全量（build + typecheck + unit + 16 个 e2e 套件）+ axe 无障碍门禁 |
+| `windows-verify` | Windows Server · Node 24.x | 同 verify 全量 + axe（Windows 平台全链路验证） |
+| `firefox-smoke` | Ubuntu · Node 24.x | Firefox 跨浏览器抽样冒烟（`scripts/firefox-smoke-test.mjs`） |
+| `node-compat` | Ubuntu · Node 22.18 / 24.21 | Node LTS 线兼容冒烟（无浏览器依赖） |
 
 
 仓库结构：

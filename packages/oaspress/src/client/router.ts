@@ -128,23 +128,57 @@ interface DocsViewTransition {
   ready?: Promise<void>
   /** 过渡完成承诺：过渡被跳过 / 取消时可能拒绝 */
   finished?: Promise<void>
+  /** 主动中止当前过渡（立即结束动画并清理过渡伪树） */
+  skipTransition?: () => void
 }
 
 interface ViewTransitionHost {
   startViewTransition?: (updateCallback: () => void) => DocsViewTransition
 }
 
-/** 有 startViewTransition 且未开启减少动效时走过渡，否则直接替换 */
+/** 当前在途的 ViewTransition（用于快速连续导航时不叠加新过渡）。 */
+let activeViewTransition: DocsViewTransition | null = null
+
+/** 有 startViewTransition、文档可见且未开启减少动效时走过渡，否则直接替换 */
 function withViewTransition(apply: () => void): void {
   const host = document as Document & ViewTransitionHost
-  if (typeof host.startViewTransition === 'function' && !prefersReducedMotion()) {
+  // 文档隐藏（后台标签 / headless 浏览器）时过渡没有可绘制画面：部分引擎会跳过
+  // 过渡并在控制台记一条 InvalidStateError（"Skipped ViewTransition due to
+  // document being hidden"）。此时直接替换 DOM——省一次无效过渡调用，也不让
+  // 引擎内部噪声进 console 门禁。
+  if (
+    typeof host.startViewTransition === 'function' &&
+    !prefersReducedMotion() &&
+    document.visibilityState === 'visible' &&
+    activeViewTransition === null
+  ) {
     const transition = host.startViewTransition(apply)
     // 快速连续导航会让进行中的过渡被跳过（ready / finished 拒绝，Chrome 提示
     // "Transition was skipped. New ViewTransition started"）：静默兜底，不让
     // 跳过竞态冒成未处理拒绝（pageerror）
     transition.ready?.catch(() => {})
-    transition.finished?.catch(() => {})
+    // 仅在 finished 存在时登记在途（保证必然有清空时机，老引擎缺失时不会永久
+    // 卡在「在途」导致后续导航全部绕过过渡）
+    if (transition.finished) {
+      activeViewTransition = transition
+      transition.finished
+        .catch(() => {})
+        .finally(() => {
+          if (activeViewTransition === transition) activeViewTransition = null
+        })
+    }
   } else {
+    // 上一拍过渡仍在途（用户快速连续导航）或文档刚转为隐藏：不再叠加新的
+    // startViewTransition 调用（叠加或隐藏态跳过会被部分引擎向 console 记一条
+    // InvalidStateError）；若存在在途过渡先主动 skipTransition 干净收尾（动画
+    // 不再盖住新 DOM），再同步替换 DOM。
+    if (activeViewTransition !== null) {
+      try {
+        activeViewTransition.skipTransition?.()
+      } catch {
+        /* 过渡已自行结束属正常竞态 */
+      }
+    }
     apply()
   }
 }

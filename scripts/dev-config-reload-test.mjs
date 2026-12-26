@@ -120,8 +120,12 @@ async function stopTree(child) {
   if (child.connected) child.send('close')
   const graceful = await Promise.race([exited.then(() => true), sleep(8000).then(() => false)])
   if (!graceful) {
-    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
-    if (child.exitCode === null) child.kill('SIGKILL')
+    if (process.platform === 'win32') {
+      try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
+      if (child.exitCode === null) child.kill('SIGKILL')
+    } else {
+      try { child.kill('SIGKILL') } catch {}
+    }
     await Promise.race([exited, sleep(3000)])
   }
 }

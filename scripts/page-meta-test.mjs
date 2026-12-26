@@ -15,6 +15,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
@@ -26,7 +27,8 @@ const TMP = path.join(ROOT, `.tmp-page-meta-${process.pid}`)
 const CONTENT = path.join(TMP, 'content')
 const OUT_DIR = path.join(TMP, 'dist')
 const TOPBAR_OUT_DIR = path.join(TMP, 'dist-topbar')
-const SHOTS_DIR = 'C:\\Users\\xyshz\\AppData\\Local\\Temp\\opencode\\archive-2026-12-26\\batch3-logs\\shots'
+/** 截图留档目录（系统临时目录下，独立于本脚本 TMP；可用环境变量覆盖）。 */
+const SHOTS_DIR = process.env.PAGE_META_SHOTS_DIR || path.join(os.tmpdir(), 'oaspress-page-meta-shots')
 const require = createRequire(path.join(ROOT, 'package.json'))
 const { chromium } = require('@playwright/test')
 const { AxeBuilder } = require('@axe-core/playwright')
@@ -82,7 +84,12 @@ async function stopChild(proc) {
   child.kill()
   await Promise.race([exited, sleep(4000)])
   if (child.exitCode === null) {
-    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', shell: false }) } catch { /* 尽力强杀 */ }
+    if (process.platform === 'win32') {
+      try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', shell: false }) } catch { /* 尽力强杀 */ }
+    } else {
+      try { child.kill('SIGKILL') } catch { /* 尽力强杀 */ }
+    }
+    await Promise.race([exited, sleep(2000)])
   }
 }
 
@@ -93,7 +100,12 @@ async function stopAllLive() {
     child.kill()
     await Promise.race([exited, sleep(4000)])
     if (child.exitCode === null) {
-      try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', shell: false }) } catch { /* 尽力强杀 */ }
+      if (process.platform === 'win32') {
+        try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', shell: false }) } catch { /* 尽力强杀 */ }
+      } else {
+        try { child.kill('SIGKILL') } catch { /* 尽力强杀 */ }
+      }
+      await Promise.race([exited, sleep(2000)])
     }
   }
   liveChildren.length = 0

@@ -348,8 +348,8 @@ function writeConfig(marker) {
 async function buildPreviewChecks(browser) {
   console.log('\n[build+preview] 站点产物与浏览器交互')
   const t0 = Date.now()
-  const build = spawnSync('pnpm exec node ' + JSON.stringify(CLI_PATH) + ' build', {
-    cwd: TMP, shell: true, encoding: 'utf8', timeout: 240000, stdio: ['ignore', 'pipe', 'pipe'],
+  const build = spawnSync(process.execPath, [CLI_PATH, 'build'], {
+    cwd: TMP, shell: false, encoding: 'utf8', timeout: 240000, stdio: ['ignore', 'pipe', 'pipe'],
   })
   check('临时站点 oaspress build 成功（exit 0，含死链检查）', build.status === 0, (build.stdout + build.stderr).slice(-900))
   const builtHtml = fs.readFileSync(path.join(TMP, 'dist', 'features', 'index.html'), 'utf8')
@@ -449,7 +449,11 @@ async function buildPreviewChecks(browser) {
         await waitUntil(previewExited, { timeoutMs: 6000, intervalMs: 150, label: 'preview graceful exit' })
       } catch {}
       if (!previewExited()) {
-        try { spawnSync('taskkill', ['/PID', String(preview.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
+        if (process.platform === 'win32') {
+          try { spawnSync('taskkill', ['/PID', String(preview.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
+        } else {
+          try { preview.kill('SIGKILL') } catch {}
+        }
         try {
           await waitUntil(previewExited, { timeoutMs: 6000, intervalMs: 150, label: 'preview forced exit' })
         } catch {}
@@ -486,8 +490,12 @@ async function stopTree(child) {
   if (child.connected) child.send('close')
   const graceful = await Promise.race([exited.then(() => true), sleep(8000).then(() => false)])
   if (!graceful) {
-    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
-    if (child.exitCode === null) child.kill('SIGKILL')
+    if (process.platform === 'win32') {
+      try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
+      if (child.exitCode === null) child.kill('SIGKILL')
+    } else {
+      try { child.kill('SIGKILL') } catch {}
+    }
     await Promise.race([exited, sleep(3000)])
   }
 }

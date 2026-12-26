@@ -52,6 +52,95 @@ jobs:
         working-directory: oaspress
         run: pnpm test:a11y
 
+  # Windows 全量验证（步骤同 verify；不加 --with-deps——Windows runner 自带运行库）
+  windows-verify:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+    steps:
+      - name: Checkout oaspress
+        uses: actions/checkout@v4
+        with:
+          path: oaspress
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.5.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Install oaspress deps
+        working-directory: oaspress
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        working-directory: oaspress
+        run: pnpm exec playwright install chromium
+
+      - name: Build framework package & example site
+        working-directory: oaspress
+        run: pnpm build
+
+      - name: Typecheck
+        working-directory: oaspress
+        run: pnpm typecheck
+
+      - name: Unit tests (Vitest)
+        working-directory: oaspress
+        run: pnpm test:unit
+
+      - name: E2E suites (aggregated runner)
+        working-directory: oaspress
+        run: node scripts/run-test-suites.mjs
+
+      - name: Accessibility gate (axe)
+        working-directory: oaspress
+        run: pnpm test:a11y
+
+  # Firefox 跨浏览器抽样冒烟（独立 job 独立脚本，不并入默认 test 套件——
+  # 默认套件保持 Chromium 单浏览器，本机无需装 Firefox 即可跑）
+  firefox-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+    steps:
+      - name: Checkout oaspress
+        uses: actions/checkout@v4
+        with:
+          path: oaspress
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.5.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Install oaspress deps
+        working-directory: oaspress
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Firefox
+        working-directory: oaspress
+        run: pnpm exec playwright install --with-deps firefox
+
+      - name: Build framework package & example site
+        working-directory: oaspress
+        run: pnpm build
+
+      - name: Firefox smoke test
+        working-directory: oaspress
+        run: node scripts/firefox-smoke-test.mjs
+
   # Node LTS 线兼容冒烟（无浏览器依赖，纯 Node API + 框架产物实测）：
   # 不装 Playwright
   node-compat:

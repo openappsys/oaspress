@@ -124,16 +124,13 @@ oas-anchor {
   left: auto;
 }
 
-/* 跨页导航平滑过渡（view transitions），尊重减少动效偏好 */
-@view-transition {
-  navigation: auto;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  @view-transition {
-    navigation: none;
-  }
-}
+/* 跨文档导航过渡（@view-transition { navigation: auto }）曾有启用规则，现已移除：
+ * 站内导航由 SPA 路由接管（同文档过渡走 JS 的 startViewTransition，自带守卫），
+ * 跨文档过渡只对刷新 / 前进后退 / 直达 URL 生效，收益极小；而在 Firefox（147 一代
+ * 实测，headless 与 headed 一致）上该规则会让每次整页导航都以 InvalidStateError
+ * 在 console 记一条引擎内部跳过日志（"Skipped ViewTransition due to document
+ * being hidden"），页面 JS 无法拦截。待 Firefox 实现不再把正常 skip 记为 console
+ * 错误后可重新评估启用。 */
 
 .docs-nav-link {
   color: var(--oas-color-text-secondary);

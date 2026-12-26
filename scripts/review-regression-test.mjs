@@ -85,7 +85,13 @@ async function stopDevChild() {
   try { devChild.kill() } catch {}
   const ok = await Promise.race([exited.then(() => true), sleep(3000).then(() => false)])
   if (!ok) {
-    try { spawnSync('taskkill', ['/PID', String(devChild.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
+    if (process.platform === 'win32') {
+      try { spawnSync('taskkill', ['/PID', String(devChild.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
+    } else {
+      try { devChild.kill('SIGKILL') } catch {}
+    }
+    // 等进程真正退出再清引用，确保端口释放、临时目录句柄不残留
+    await Promise.race([exited, sleep(2000)])
   }
   devChild = null
 }
