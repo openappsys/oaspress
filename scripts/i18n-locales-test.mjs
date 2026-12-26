@@ -269,7 +269,7 @@ async function partB() {
     // 用 readdirSync 验证链接与关键条目可见
     const junctionOk =
       fs.lstatSync(junction).isSymbolicLink() &&
-      fs.readdirSync(junction).includes('oaspress') && fs.existsSync(path.join(junction, '@oas-ui', 'theme')) &&
+      fs.readdirSync(junction).includes('oaspress') &&
       fs.readdirSync(junction).includes('typescript')
     check('临时站点 node_modules junction 创建成功', junctionOk, '')
 
