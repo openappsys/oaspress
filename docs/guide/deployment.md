@@ -62,6 +62,14 @@ docs/dist/
 
 `public/` 目录（位于 `contentDir` 下）里的文件在构建时按原目录结构复制进 `outDir`（先于页面与生成文件写入；若与生成文件同名，如 `sitemap.xml`、`llms.txt`，以框架生成物为准）。`public/` 里的 `.md` 和 `.html` 不会被扫描成内容页，也不要往 `public/` 里放 `index.html`（会覆盖首页）。
 
+### 多版本目录的部署注意（`versions`）
+
+配置 `versions` 时，全部本地历史版本页**一次性随当前版本构建输出**：产物里的
+`/v0.1/...`、`/en/v0.1/...` 就是普通静态目录（`dist/v0-1/guide/a/index.html`），
+静态服务器无需任何额外配置即可直接服务；sitemap.xml 与各版本页 canonical 自动
+带上版本路径。历史版本内容来自本地目录或外链，框架不自动拉取 git 分支构建
+（详见「配置参考 → 多版本文档 `versions`」）。
+
 ## SEO 与 llms 发现配置
 
 ### `siteUrl` 开启的绝对 URL 输出

@@ -12,7 +12,7 @@
     "build": "pnpm -r build",
     "preview": "pnpm --filter oaspress-example preview",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm build && pnpm typecheck && node scripts/dev-hot-test.mjs && node scripts/dev-config-reload-test.mjs && node scripts/host-binding-test.mjs && node scripts/preview-interaction-test.mjs && node scripts/image-preview-test.mjs && node scripts/perf-budget-check.mjs && node scripts/node-compat-smoke.mjs && node scripts/pack-smoke-test.mjs && node scripts/page-meta-test.mjs && node scripts/dead-links-test.mjs && node scripts/review-regression-test.mjs && node scripts/markdown-features-test.mjs && node scripts/i18n-locales-test.mjs && node scripts/dev-lang-highlight-test.mjs && node scripts/plugins-hooks-test.mjs",
+    "test": "pnpm build && pnpm typecheck && node scripts/dev-hot-test.mjs && node scripts/dev-config-reload-test.mjs && node scripts/host-binding-test.mjs && node scripts/preview-interaction-test.mjs && node scripts/image-preview-test.mjs && node scripts/perf-budget-check.mjs && node scripts/node-compat-smoke.mjs && node scripts/pack-smoke-test.mjs && node scripts/page-meta-test.mjs && node scripts/dead-links-test.mjs && node scripts/review-regression-test.mjs && node scripts/markdown-features-test.mjs && node scripts/i18n-locales-test.mjs && node scripts/dev-lang-highlight-test.mjs && node scripts/plugins-hooks-test.mjs && node scripts/versions-test.mjs",
     "test:i18n": "node scripts/i18n-locales-test.mjs",
     "test:markdown": "node scripts/markdown-features-test.mjs",
     "test:plugins": "node scripts/plugins-hooks-test.mjs",
@@ -28,7 +28,8 @@
     "test:host": "node scripts/host-binding-test.mjs",
     "test:lang": "node scripts/dev-lang-highlight-test.mjs",
     "test:a11y": "pnpm --filter oaspress-example build && node scripts/a11y-check.mjs",
-    "test:config-reload": "node scripts/dev-config-reload-test.mjs"
+    "test:config-reload": "node scripts/dev-config-reload-test.mjs",
+    "test:versions": "node scripts/versions-test.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

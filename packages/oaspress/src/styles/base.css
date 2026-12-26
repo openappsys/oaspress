@@ -258,6 +258,43 @@ a.docs-version:focus-visible {
   }
 }
 
+/* ── 版本切换下拉（versions 配置启用后替代版本徽标） ──────
+   触发器复用 .docs-version pill 视觉（原生 button 补齐重置与交互态），
+   颜色一律走主题 token（含暗色变体）；≤768px 随 .docs-version 一并隐藏。 */
+
+.docs-version-dropdown {
+  display: inline-flex;
+  align-items: center;
+}
+
+button.docs-version.docs-version-trigger {
+  appearance: none;
+  gap: 5px;
+  font-family: var(--docs-font-mono);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+
+button.docs-version.docs-version-trigger::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg) translateY(-2px);
+}
+
+button.docs-version.docs-version-trigger:hover {
+  color: var(--oas-color-primary);
+  border-color: var(--oas-color-primary);
+  background: var(--oas-color-bg-hover);
+}
+
+button.docs-version.docs-version-trigger:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 1px;
+}
+
 /* ── 顶栏搜索入口 ─────────────────────────────────────── */
 /* 原生 button（交互由客户端事件委托承担）：颜色一律走主题 token，含暗色变体 */
 .docs-search-trigger {

@@ -130,6 +130,53 @@ function syncLangIconControl(): void {
   }
 }
 
+/**
+ * 版本切换下拉同步（配置 `versions` 的站点；未配置安全空跑）：
+ * SPA 换页整体替换顶栏子节点后，新文档 HTML 已带服务端预算好的宿主 value 与
+ * 触发器文字，这里按当前 pathname 重算归属版本做一致性兜底——归属判定与 SSR
+ * 同口径：先剥语言段（data-version-locales），首段命中本地版本 prefix
+ * （data-version-prefixes，第 i 个对应菜单第 i+1 项）→ 该项勾选；否则当前
+ * 主版本项（第 0 项）勾选。宿主 value 与触发器文字变化才写入。
+ */
+function syncVersionDropdown(): void {
+  for (const dropdown of document.querySelectorAll('.docs-version-dropdown')) {
+    let items: Array<{ label?: unknown; value?: unknown }> = []
+    let prefixes: string[] = []
+    let localeKeys: string[] = []
+    try {
+      const parsed: unknown = JSON.parse(dropdown.getAttribute('items') ?? '[]')
+      if (Array.isArray(parsed)) items = parsed as Array<{ label?: unknown; value?: unknown }>
+    } catch {
+      items = []
+    }
+    try {
+      const parsed: unknown = JSON.parse(dropdown.getAttribute('data-version-prefixes') ?? '[]')
+      if (Array.isArray(parsed)) prefixes = parsed.filter((v): v is string => typeof v === 'string')
+    } catch {
+      prefixes = []
+    }
+    try {
+      const parsed: unknown = JSON.parse(dropdown.getAttribute('data-version-locales') ?? '[]')
+      if (Array.isArray(parsed)) localeKeys = parsed.filter((v): v is string => typeof v === 'string')
+    } catch {
+      localeKeys = []
+    }
+    if (items.length === 0) continue
+    const segs = location.pathname.split('/').filter(Boolean)
+    let rest = segs
+    if (segs.length > 0 && localeKeys.includes(segs[0]!)) rest = segs.slice(1)
+    const versionIndex = rest.length > 0 ? prefixes.indexOf(rest[0]!) : -1
+    const index = versionIndex >= 0 ? versionIndex + 1 : 0
+    const hit = items[index]
+    if (hit === undefined || typeof hit.value !== 'string' || hit.value === '') continue
+    if (dropdown.getAttribute('value') !== hit.value) dropdown.setAttribute('value', hit.value)
+    const trigger = dropdown.querySelector('.docs-version-trigger')
+    if (trigger !== null && typeof hit.label === 'string' && trigger.textContent !== hit.label) {
+      trigger.textContent = hit.label
+    }
+  }
+}
+
 /** 当前 html lang → 界面文案（与框架 layout 词表口径一致；未知语言回落英文）。 */
 interface ClientStrings {
   copy: string
@@ -211,20 +258,30 @@ function bootShellControls(): void {
       if (value === 'auto' || value === 'light' || value === 'dark') applyThemeMode(value)
     } else if (target.matches('oas-dropdown.docs-lang-icon-dropdown')) {
       if (typeof value === 'string' && value !== '') switchLocale(value)
+    } else if (target.matches('oas-dropdown.docs-version-dropdown')) {
+      // 版本切换下拉：item value = 服务端预算好的目标地址。站内路由走 SPA 换页，
+      // 外链新窗口打开（键盘 Enter 与鼠标点击同路径，避免锚点默认行为双开标签）
+      if (typeof value === 'string' && value !== '') {
+        if (/^https?:/i.test(value)) window.open(value, '_blank', 'noopener,noreferrer')
+        else if (value.startsWith('/')) navigateTo(value)
+      }
     }
   })
   // SPA 换页（含语言切换）整体替换顶栏子节点：新换入的控件按当前状态回填
-  //（新文档 HTML 里主题值恒为构建期缺省 auto，语言控件值由路由推出）；
+  //（新文档 HTML 里主题值恒为构建期缺省 auto，语言控件值由路由推出，版本下拉
+  // 按路由重算归属版本兜底）；
   // 新内容区里的内容组件（tabs / code / alert / collapsible / button 等）按
   // DOM 实际出现情况按需加载升级（dev 内容热更新同样经 replaceDocument 派发本事件）
   document.addEventListener('oaspress:after-swap', () => {
     syncThemeControl()
     syncLangIconControl()
+    syncVersionDropdown()
     void ensureContentComponents(document)
   })
   // 初始主题模式与语言控件回填（静态 HTML 不预知客户端主题偏好）
   syncThemeControl()
   syncLangIconControl()
+  syncVersionDropdown()
   // auto 态跟随系统偏好变化（dark / light 固定态不响应）；监听常驻，回调按当前存储值判定
   darkQuery.addEventListener('change', () => {
     if (themeMode() === 'auto') {

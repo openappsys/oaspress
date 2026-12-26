@@ -62,6 +62,17 @@ docs/dist/
 
 Files in `public/` (inside `contentDir`) are copied verbatim into `outDir` before pages and generated files are written (generated files win on name collisions such as `sitemap.xml` or `llms.txt`). `.md` and `.html` files inside `public/` are never scanned as content pages, and you must not put an `index.html` in `public/` because it would overwrite the generated home page.
 
+### Deploying multi-version directories (`versions`)
+
+With `versions` configured, every local archived version is built and emitted
+together with the current version in a single pass: `/v0.1/...` and
+`/en/v0.1/...` in the output are ordinary static directories
+(`dist/v0-1/guide/a/index.html`) that any static server can serve with no extra
+configuration; `sitemap.xml` and the canonical URLs of version pages carry the
+versioned path automatically. Version content comes from local directories or
+external links — the framework does not auto-build from git branches (see
+"Configuration reference → Multi-version docs `versions`").
+
 ## SEO and llms discovery settings
 
 ### Absolute URL output with `siteUrl`

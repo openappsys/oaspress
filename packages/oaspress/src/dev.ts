@@ -30,7 +30,7 @@ import {
   parseFrontmatter,
   renderCustomHtmlPage,
 } from './markdown.js'
-import { buildPager, renderLayout, type PageAssets } from './layout.js'
+import { buildPager, renderLayout, type LayoutInput, type PageAssets } from './layout.js'
 import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } from './i18n.js'
 import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, packageStylesPath } from './client-plugin.js'
@@ -46,6 +46,15 @@ import {
 } from './seo.js'
 import { loadConfig } from './config.js'
 import { runTransformHeadHooks, runTransformHtmlHooks } from './plugins.js'
+import {
+  buildVersionConfigView,
+  computeVersionSwitchLinks,
+  filterMainContentFiles,
+  localVersionPrefixes,
+  resolveLocalVersions,
+  resolveVersionRoute,
+  versionFileRoute,
+} from './versions.js'
 import type { DocsConfig, DocsPluginContext, RenderedPage } from './types.js'
 
 /** 路由 → 内容文件；不存在返回 null。 */
@@ -131,13 +140,26 @@ async function createSiteViteServer(
     name: 'oaspress:site-middlewares',
     async configureServer(devServer) {
       const { locales, localeDirKeys } = resolveLocales(config)
-      // 预加载高亮器（首扫内容目录全部围栏语言；dev 期间新增语言由内容热更新路径动态补载）
-      const files = await scanContentFiles(contentDir)
-      // 启动时刻的内容文件快照：chokidar 初始扫描会对这些既有文件补发一轮 'add'，
-      // onAdd 用本快照精确过滤补发（快照之外的 add 都是启动后真正新增的文件）
-      const initialContentFiles = new Set(files.map((file) => path.normalize(file)))
+      // 本地版本目录：主内容扫描剔除版本目录子树（防嵌套版本目录被扫成重复页面），
+      // 版本目录单独显式挂到当代 watcher（与配置文件同策略，随本代关闭自动解绑）
+      const localVersions = resolveLocalVersions(config, ctx.configDir)
+      const mainFiles = filterMainContentFiles(await scanContentFiles(contentDir), config, ctx.configDir)
+      const versionFileLists: Array<{ version: (typeof localVersions)[number]; files: string[] }> = []
+      for (const version of localVersions) {
+        versionFileLists.push({ version, files: await scanContentFiles(version.dirAbs) })
+      }
+      // 预加载高亮器（主内容 + 版本页全部围栏语言；dev 期间新增语言由内容热更新路径动态补载）
+      const files = mainFiles
+      // 启动时刻的内容文件快照（主内容 + 版本页）：chokidar 初始扫描会对这些既有文件补发
+      // 一轮 'add'，onAdd 用本快照精确过滤补发（快照之外的 add 都是启动后真正新增的文件；
+      // 版本目录经 watcher.add 显式挂载后同样会补发既有文件 add，一并纳入快照）
+      const initialContentFiles = new Set(
+        [...files, ...versionFileLists.flatMap(({ files: vFiles }) => vFiles)].map((file) => path.normalize(file)),
+      )
       const mdSources = await Promise.all(
-        files.filter((file) => file.endsWith('.md')).map((file) => readFile(file, 'utf8')),
+        [...files, ...versionFileLists.flatMap(({ files: vFiles }) => vFiles)]
+          .filter((file) => file.endsWith('.md'))
+          .map((file) => readFile(file, 'utf8')),
       )
       const highlighter = await createHighlighterFor(collectLanguages(mdSources))
       const pipeline = new MarkdownPipeline(highlighter, config)
@@ -169,21 +191,99 @@ async function createSiteViteServer(
       // 包内基线样式（与客户端入口虚拟模块引用同一文件，dev 下合成进 /docs.css）
       const baselineCssPath = packageStylesPath()
 
-      // 当前内容文件清单 → 路由 → 按 locale 分组（语言切换 / hreflang 数据源）
+      // 当前内容文件清单 → 路由 → 按 locale 分组（语言切换 / hreflang 数据源）。
+      // 主内容 + 本地版本页全部纳入：版本页跨语言切换保持版本空间（目标语言
+      // 版本页存在则前缀互换，否则回退语言首页），hreflang 按真实路由输出
       const currentLocaleRoutes = async (): Promise<Record<string, string[]>> => {
-        const currentFiles = await scanContentFiles(contentDir)
-        return groupRoutesByLocale(
-          currentFiles.map((file) => routeFromPath(contentDir, file, localeDirKeys)),
-          localeDirKeys,
+        const currentFiles = filterMainContentFiles(
+          await scanContentFiles(contentDir),
+          config,
+          ctx.configDir,
         )
+        const routes = currentFiles.map((file) => routeFromPath(contentDir, file, localeDirKeys))
+        for (const { version, files: vFiles } of versionFileLists) {
+          for (const file of vFiles) {
+            routes.push(versionFileRoute(localeDirKeys, version.prefix, version.dirAbs, file))
+          }
+        }
+        return groupRoutesByLocale(routes, localeDirKeys)
+      }
+
+      // 版本切换下拉数据（配置了有效 versions 时每页计算；目标 URL 取自当前
+      // 全量路由集合——主内容 + 版本页，回退链保证零死链）
+      const versionDropdownEnabled = (config.versions?.items.length ?? 0) > 0
+      const versionDropdownFor = async (route: string): Promise<LayoutInput['versionDropdown']> => {
+        if (!versionDropdownEnabled) return undefined
+        const grouped = await currentLocaleRoutes()
+        const allRoutes = new Set(Object.values(grouped).flat())
+        const items = computeVersionSwitchLinks(config, route, allRoutes)
+        return {
+          items,
+          // 宿主 value = 当前路由所属版本那项的 value（与 SSR 归属判定同口径：
+          // 路由本身就是那一项的目标集合），客户端 syncVersionDropdown 同口径重算
+          current: items.find((entry) => entry.value === route)?.value ?? items[0]?.value ?? '/',
+          prefixes: localVersionPrefixes(config),
+          locales: [...localeDirKeys],
+        }
       }
 
       // 渲染单个路由：md 走 markdown 管线，.html 自定义页原样放正文；
-      // `.md` 后缀请求返回剥离 frontmatter 的 markdown 原文（对应 build 的每页镜像）
+      // `.md` 后缀请求返回剥离 frontmatter 的 markdown 原文（对应 build 的每页镜像）。
+      // 版本路由优先：首段（或语言段后）命中本地版本 prefix → 走版本目录渲染
+      //（主扫描已排除版本目录子树，主逻辑不会扫到版本文件）
       const renderRoute = async (
         pathname: string,
       ): Promise<{ body: string; contentType: 'text/html' | 'text/markdown'; notFound: boolean } | null> => {
         const wantsMarkdown = pathname.endsWith('.md')
+        // 版本页不写 .md 镜像（与 build 一致）：版本路由的 .md 后缀请求不服务
+        if (
+          wantsMarkdown &&
+          resolveVersionRoute(config, ctx.configDir, pathname.replace(/\.md$/, '')) !== null
+        ) {
+          return null
+        }
+        const versionHit = resolveVersionRoute(config, ctx.configDir, pathname)
+        if (versionHit !== null) {
+          const file = resolveRouteFile(versionHit.dirAbs, versionHit.fileRoute)
+          if (!file) return null
+          const route = versionFileRoute(localeDirKeys, versionHit.prefix, versionHit.dirAbs, file)
+          const locale = localeForRoute(locales, route)
+          const versionConfig = buildVersionConfigView(config, versionHit.item)
+          if (versionConfig === null) return null
+          let page: RenderedPage
+          if (file.endsWith('.html')) {
+            page = renderCustomHtmlPage(await readFile(file, 'utf8'), route, versionConfig, locale)
+          } else {
+            page = pipeline.render(await readFile(file, 'utf8'), route, locale)
+          }
+          const assets: PageAssets = { scripts: [clientScriptUrl], styles: ['/docs.css'] }
+          const pluginCtx: DocsPluginContext = { config, configDir: ctx.configDir, route }
+          const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
+          // 版本页面包屑 / 品牌链接指向版本首页（版本目录里有对应 index 才覆写，防死链）
+          const homeFileRoute = locale.prefix === '' ? '/' : `/${locale.prefix.slice(1)}`
+          const homeExists = resolveRouteFile(versionHit.dirAbs, homeFileRoute) !== null
+          const homeCandidate = `${locale.prefix}/${versionHit.prefix}`
+          const html = await runTransformHtmlHooks(
+            renderLayout({
+              ...page,
+              config: versionConfig,
+              assets,
+              pager: buildPager(effectiveSidebar(locale, versionConfig), route),
+              localeRoutes: await currentLocaleRoutes(),
+              // 版本页不写 .md 镜像（与 build 一致），head 无 markdown alternate
+              markdownHref: undefined,
+              searchReady: config.search !== false,
+              searchDev: config.search !== false,
+              pageMeta: resolvePageMetaExtras(config, ctx.configDir, file),
+              extraHead,
+              homeHrefOverride: homeExists ? homeCandidate : undefined,
+              versionDropdown: await versionDropdownFor(route),
+            }),
+            config.plugins,
+            pluginCtx,
+          )
+          return { body: html, contentType: 'text/html', notFound: false }
+        }
         // `.md` 镜像请求先剥后缀再解析内容文件（resolveRouteFile 只剥 .html/.htm）
         const file = resolveRouteFile(
           contentDir,
@@ -227,6 +327,7 @@ async function createSiteViteServer(
             searchDev: config.search !== false,
             pageMeta: resolvePageMetaExtras(config, ctx.configDir, file),
             extraHead,
+            versionDropdown: await versionDropdownFor(route),
           }),
           config.plugins,
           pluginCtx,
@@ -259,6 +360,8 @@ async function createSiteViteServer(
             // dev 404 同样给可用的搜索入口（索引随 dev 中间件可用）
             searchReady: config.search !== false,
             searchDev: config.search !== false,
+            // 多版本站点：404 壳层同样渲染版本切换下拉（与 build 口径一致）
+            versionDropdown: await versionDropdownFor('/404'),
             bodyOverride: [
               `<h1>404</h1>`,
               `<p class="docs-404-text">${t.notFoundText}</p>`,
@@ -294,7 +397,13 @@ async function createSiteViteServer(
         await rm(dir, { recursive: true, force: true })
         if (genClosed) return
         await mkdir(dir, { recursive: true })
-        const currentFiles = await scanContentFiles(contentDir)
+        // dev 搜索索引保持只扫主内容（与 build 侧 llms 同口径：不把历史版本内容
+        // 混进 dev 搜索；build 侧 Pagefind 对 dist 全站建索引覆盖版本页）
+        const currentFiles = filterMainContentFiles(
+          await scanContentFiles(contentDir),
+          config,
+          ctx.configDir,
+        )
         const localeRoutes = await currentLocaleRoutes()
         for (const file of currentFiles) {
           if (genClosed) return
@@ -481,16 +590,29 @@ async function createSiteViteServer(
               notFound('sitemap.xml 需要 config.siteUrl（构建期才会产出该文件）')
               return
             }
-            const routes = (await scanContentFiles(contentDir)).map((file) =>
-              routeFromPath(contentDir, file, localeDirKeys),
-            )
+            // 与 build 一致：主内容 + 本地版本页全部真实路由都进 sitemap
+            const mainRoutes = filterMainContentFiles(
+              await scanContentFiles(contentDir),
+              config,
+              ctx.configDir,
+            ).map((file) => routeFromPath(contentDir, file, localeDirKeys))
+            for (const { version, files: vFiles } of versionFileLists) {
+              for (const file of vFiles) {
+                mainRoutes.push(versionFileRoute(localeDirKeys, version.prefix, version.dirAbs, file))
+              }
+            }
             res.setHeader('Content-Type', 'application/xml; charset=utf-8')
             res.setHeader('Cache-Control', 'no-store')
-            res.end(buildSitemapXml(routes, siteUrl))
+            res.end(buildSitemapXml(mainRoutes, siteUrl))
             return
           }
           if (pathname === '/llms.txt' || pathname === '/llms-full.txt') {
-            const currentFiles = await scanContentFiles(contentDir)
+            // 与 build 一致：llms 只聚焦当前主版本内容（版本页不混入）
+            const currentFiles = filterMainContentFiles(
+              await scanContentFiles(contentDir),
+              config,
+              ctx.configDir,
+            )
             const listEntries: Array<{ route: string; title: string; description: string }> = []
             const fullEntries: Array<{
               route: string
@@ -678,8 +800,10 @@ async function createSiteViteServer(
 
       if (devSearchRoot !== null) enqueueSearchRebuild()
 
-      // 配置文件与其本地依赖可能位于 contentDir 之外，全部显式挂到当代 watcher（随本代关闭自动解绑）
+      // 配置文件与其本地依赖可能位于 contentDir 之外，全部显式挂到当代 watcher（随本代关闭自动解绑）；
+      // 本地版本目录同样显式挂载（版本 .md / .html 变更走同一内容热更新链路）
       for (const p of [ctx.configFilePath, ...ctx.configDeps]) devServer.watcher.add(p)
+      for (const { version } of versionFileLists) devServer.watcher.add(version.dirAbs)
 
       // 本代资源回收：当代 watcher 关闭（devServer.close 重启或主动关闭）时清理定时器、临时索引与高亮器
       const cleanupGeneration = (): void => {

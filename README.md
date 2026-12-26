@@ -43,6 +43,10 @@
   跳转到正文 skip link（body 首元素，键盘聚焦浮现）；顶栏导航支持**分组下拉**
   （`oas-dropdown`，见下方「顶栏导航与分组下拉」）；壳层 landmark 均带可读名称
   （无障碍门禁见「无障碍门禁」，RTL 见「RTL」）；
+- **多版本文档**（`versions` 配置，见下方「多版本文档（versions）」）：历史版本以
+  本地内容目录或外链共存，顶栏版本徽标升级为**版本切换下拉**（当前项打勾，
+  对应页优先、缺页回退版本首页）；版本页侧栏 / 上下页 / 面包屑在版本空间内闭环；
+  sitemap / canonical 覆盖版本页；llms 与 `.md` 镜像聚焦当前主版本；
 - **站内搜索**：build 用 Pagefind 对产物建索引（`dist/pagefind/`，默认开启，`search: false`
   关闭）；dev 后台建轻量索引到临时目录并由 dev 中间件服务（内容变更后防抖重建，
   **dev 下搜索真实可用**）；顶栏搜索入口 + `oas-command` 搜索弹层（Ctrl/Cmd+K 唤起、
@@ -83,7 +87,8 @@
   `oas-anchor` 页内目录、
   `oas-breadcrumb` 面包屑、`oas-back-top` 回到顶部、
   主题三态切换控件（`oas-select`：跟随系统 / 浅色 / 深色，见下方「主题」）、
-  版本徽标（`version` 配置，导航后搜索前，≤768px 自动隐藏）、
+  版本徽标（`version` 配置，导航后搜索前，≤768px 自动隐藏；配置 `versions` 时
+  升级为版本切换下拉，见「多版本文档（versions）」）、
   `oas-select` 语言切换（多语言时出现在顶栏 trailing 区，单语言自动隐藏）、
   搜索入口（顶栏 trailing 区，打开 `oas-command` 搜索弹层，见「站内搜索」）；
 - **dev**：Vite dev server 中间件实时渲染 markdown 路由；**内容热更新**——md / 自定义
@@ -228,6 +233,7 @@ export default {
 | `ignoreDeadLinks` | `boolean \| string[]` | 构建期内部死链检查，默认开启（见下方「构建期死链检查」）：`true` 完全跳过检查；字符串数组为豁免名单——每个模式与链接完整 `href` 或其去掉 hash / query 的路径部分精确相等，以 `*` 结尾则做前缀匹配（如 `'/archive/*'` 豁免 `/archive/` 下全部链接），空字符串模式被过滤。发现死链时 `build` 失败并逐条列出源页面、链接与原因（exit 1）。 |
 | `markdown` | `{ options?, config? }` | markdown 管线扩展（站点级）。`options.html` / `options.linkify` 覆盖底层 markdown-it 基础开关（缺省均为 `true`）；`config(md)` 钩子拿到管线内部的 markdown-it 实例，可注册自定义插件、覆写渲染规则或追加 core 规则——在框架全部内置规则（表格、标题锚点、容器、代码组、脚注、提示块、任务列表、代码高亮）**之后**执行，方便覆写。dev 下修改 `config` 函数体保存会自动触发重建重载（函数型配置不走 JSON 相等的去重判断）。 |
 | `plugins` | `DocsPlugin[]` | 站点生命周期插件数组（按数组顺序串行执行）：`transformHead(ctx)` 返回追加到 `<head>` 的标签（渲染在配置级 `head` 之后、页级 frontmatter `head` 之前；经白名单清洗转义；非 script 标签 SPA 换页自动同步、script 不重复执行）；`transformHtml(html, ctx)` 接收完整 HTML 返回新 HTML（返回非字符串视为不变更；build 下发生在写文件与死链检查之前，插件注入的内部 `<a>` 链接同样被死链检查覆盖）；`buildEnd(ctx)` 仅 `oaspress build` 全部产物落盘且死链检查通过后执行一次（dev 不触发），适合产出 RSS / 附加静态文件。某个钩子抛错 → 构建失败（exit 1），错误信息含插件名（`name` 缺省用 `plugin-<序号>` 占位）与原始原因。dev 下修改插件函数体保存自动热重载。与 `markdown.config` 的分工：markdown-it 插件走 `markdown.config`，HTML / head / 构建收尾扩展走 `plugins`。详见「插件与生命周期钩子（plugins）」。 |
+| `versions` | `VersionsConfig` | 多版本文档（站点级，第 34 个字段）：历史版本以本地内容目录（`dir` + `prefix`）或外链（`href`，二选一）共存，顶栏版本徽标升级为版本切换下拉（当前项打勾）。路由规则：版本前缀在语言前缀之后（`/v0.1/...`、`/en/v0.1/...`）；版本页侧栏 / 上下页 / 面包屑在版本空间内闭环；sitemap / canonical 覆盖版本页；llms 与 `.md` 镜像聚焦当前主版本。未配置（或缺省 / `items` 为空）时保持原 `version` 文字徽标行为一字不变。详见「多版本文档（versions）」。 |
 
 ## 构建期死链检查
 
@@ -740,6 +746,84 @@ hreflang 值 `ar`）。
 保持英文。内容文案由站点自行负责。
 
 
+## 多版本文档（`versions`）
+
+配置 `versions` 后历史版本与当前版本共存于同一站点：本地版本来自**内容目录**
+（不自动拉取 git 分支构建；基于 git 分支自动构建归档版本不在当前内置范围，
+需要时可在 CI 里 checkout 后把目录交给 `dir` 配置——翻案路径清晰），外链版本
+指向任意外部地址。顶栏版本徽标升级为**版本切换下拉**（当前项打勾）：
+菜单第一项固定为当前主版本，其后按 `items` 顺序列出；点击站内项走 SPA 换页，
+外链项新窗口打开。
+
+```ts
+import type { DocsConfig } from 'oaspress'
+
+export default {
+  // ...
+  // version 徽标仍在（未配 versions 的站点保持原样）；配了 versions 后它
+  // 作为下拉里当前主版本的缺省显示名
+  version: { text: 'v1.2.0' },
+  versions: {
+    // 当前主版本在下拉中的显示名；缺省回退 version 的 text，再回退 'latest'
+    currentLabel: 'v1.2',
+    items: [
+      // 本地目录版本：dir 与 prefix 必填（二选一规则：有 href 时不给 dir/prefix）
+      {
+        label: 'v0.9',
+        prefix: 'v0.9',
+        dir: './versions/v0.9',
+        // 可选：该版本专属侧栏（站内链接写核心路径）；缺省回退顶层 sidebar
+        // sidebar: [{ text: '指南', items: [{ text: '介绍', link: '/' }] }],
+      },
+      // 外链版本：不在本地构建路由，菜单点击新窗口打开
+      { label: '旧版站点', href: 'https://v0.example.com/' },
+    ],
+  },
+} satisfies DocsConfig
+```
+
+### 路由规则：版本前缀在语言前缀之后
+
+| 页面 | root 语言 | 非 root 语言（版本目录含 `en/` 子目录时） |
+| --- | --- | --- |
+| 当前版本 | `/guide/a`（不变） | `/en/guide/a`（不变） |
+| 本地版本（prefix = `v0.9`） | `/v0.9`、`/v0.9/guide/a` | `/en/v0.9`、`/en/v0.9/guide/a` |
+
+版本目录结构与普通 `contentDir` 相同：放 `.md` / `.html`，顶层为默认语言、
+`en/` 等为各语言子目录；目录内的非页面目录（如 `assets/`）不扫描为页面；
+静态资源走全站共享的 `contentDir/public/`（历史版本页直接引用 `/xxx.png` 即可，
+不需要每个版本单独 public）。本地 `prefix` 不得与任何 locale key（含 `root`）
+或其他版本 prefix 重复——冲突在配置加载期直接抛错。
+
+### 版本页的壳层与 SEO
+
+- **侧栏 / 上下页 / 面包屑在版本空间内闭环**：版本页侧栏链接自动套版本前缀
+  （再按语言加语言前缀），上下页按版本侧栏顺序推导，面包屑与品牌链接指向
+  **版本首页**；顶栏 `nav` 与页脚保持原样指向主站页面（用户随时可回主站）；
+- **版本切换下拉**：菜单项目标地址按「目标版本同语言对应页 → 同语言版本首页 →
+  root 语言版本首页」回退链计算，全部落在真实路由上（版本缺该页时回退版本
+  首页，零死链）；SPA 换页后客户端按当前路由重算勾选态与触发器文字；
+- **SEO**：版本页正常产出 canonical / og:url（带版本前缀路径）、进入
+  `sitemap.xml`、参与 Pagefind 搜索索引；404 页仍只有根 `404.html` 一个；
+- **llms 与 `.md` 镜像聚焦当前主版本**：本地历史版本页不进 `llms.txt` /
+  `llms-full.txt`，也不写每页 `.md` 镜像（避免旧版内容混入主版 llms 干扰
+  AI 检索）——head 同样不给 markdown alternate 链接；
+- **构建期死链检查覆盖版本页**：版本侧栏 / 面包屑等渲染出的内部链接全部校验
+  （版本 sidebar 配置链接指向该版本真实存在的页即 0 死链）；
+- **dev 全支持**：版本路由实时渲染，版本目录（即使在 `contentDir` 外）里的
+  `.md` / `.html` 变更走同一内容热更新链路（原地换内容不整页刷新）；配置
+  热重载增删 `versions.items` 自动生效；
+- **主扫描排除**：本地版本目录子树（无论放在 `contentDir` 外还是嵌套在其中）
+  都会从主内容扫描中剔除——历史版本只按 `/<prefix>/...` 路由构建一次，不会
+  出现 `/versions/v0.9/...` 或 `/legacy-v0/...` 之类的重复页面。
+
+配置校验规则（加载期抛清晰中文错误）：每个 item 须有非空 `label`；`dir` 与
+`href` 二选一（同时提供或都没有都报错）；`prefix` 须匹配
+`/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/` 且不与 locale key / 其他版本重复；外链
+`href` 须以 `http(s)://` 开头或以 `/` 开头且不重复。`versions` 未配置、
+非对象或 `items` 为空时视为未启用，站点行为与历史版本一字不差。
+
+
 ## SEO 与发现性
 
 **每页 head（构建期生成，SPA 换页时由客户端路由同步）**：
@@ -1052,15 +1136,19 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 
 ## 非目标（M0 不做）
 
-版本化、npm 插件包市场与版本化插件（已支持基础生命周期钩子 `plugins`：
+npm 插件包市场与版本化插件（已支持基础生命周期钩子 `plugins`：
 transformHead / transformHtml / buildEnd，以及 `markdown.config` 钩子）、
-MDX/组件式 markdown 扩展。
+MDX/组件式 markdown 扩展、基于 git 分支自动构建的归档版本
+（多版本内容目录与顶栏版本切换已支持，见「多版本文档（versions）」；
+历史版本内容由本地目录或外链提供，git 分支自动拉取构建不在当前内置范围）。
 这些属于后续里程碑。
 
 ## 已知限制（当前实现）
 
 - `<oaspress-demo>` 的开标签与闭标签需各独占一行（内容行不限；行内正文提及该标签不受影响）；
 - 版本徽标 ≤768px 隐藏（防顶栏拥挤）；移动端抽屉入口统一为顶栏汉堡钮；
+  多版本 `prefix` 段避免与主内容顶层路由重名（如主内容里已有 `v0.9.md` 或
+  `v0.9/` 目录时，同名版本路由按版本目录解析优先）；
 - 顶栏汉堡钮不再携带 `aria-controls`（多语言 + 移动抽屉架构下 `menu-controls`
   指向的宿主在抽屉打开时面板经 portal 搬空，会被 axe 判 aria-controls 无效）；
   开合状态由 `aria-expanded` 表达；

@@ -74,6 +74,7 @@ import type {
   SidebarGroup,
   UiStrings,
 } from './types.js'
+import type { VersionMenuEntry } from './versions.js'
 
 /** 站点标题图片（社交链接内置图标）：原创简洁几何 SVG，viewBox 24×24。 */
 const SOCIAL_ICONS: Record<string, string> = {
@@ -293,6 +294,27 @@ export interface LayoutInput extends RenderedPage {
    * 非 script 标签自动同步、script 不重复执行。
    */
   extraHead?: HeadTag[]
+  /**
+   * 面包屑根节点与品牌链接（sidebar-first 骨架）的链接覆写。多版本站点的
+   * 版本页传「版本首页路由」（如 `/v0.1`、`/en/v0.1`），面包屑首项与品牌
+   * 链接指向版本首页而非语言首页；缺省仍用 `localeHomeRoute(locale)`，
+   * 主站页面与 404 完全不传 → 现有行为一字不变。
+   */
+  homeHrefOverride?: string
+  /**
+   * 顶栏版本切换下拉数据（站点配置了有效 `versions` 时由调用方传入）：
+   * `items` 为菜单项（第 0 项固定当前主版本），`current` 为当前页所属版本的
+   * 菜单项 value（宿主 value，勾选态与触发器文字依据），`prefixes` 为本地
+   * 版本 prefix 清单（与 items 第 1..N 项对齐，客户端 SPA 换页后归属判定用），
+   * `locales` 为 locale 前缀段清单。传入后替代原 `version` 文字徽标；
+   * 缺省时保持原徽标渲染一字不变。
+   */
+  versionDropdown?: {
+    items: VersionMenuEntry[]
+    current: string
+    prefixes: string[]
+    locales: string[]
+  }
 }
 
 /** 主题初始化：早于首帧应用 dark 类，避免闪烁。
@@ -600,6 +622,34 @@ function renderVersionBadge(
 }
 
 /**
+ * 顶栏版本切换下拉（站点配置了有效 `versions` 时替代版本徽标）：
+ * - `oas-dropdown` 宿主 + 原生按钮触发器（复用 `.docs-version` pill 视觉 +
+ *   chevron 下拉感，≤768px 同步隐藏）；菜单当前项按宿主 `value` 打勾；
+ * - 菜单第 0 项固定为当前主版本，其后为 `versions.items`（外链项 kind=action，
+ *   不写回宿主 value 防污染勾选态；站内项为默认 radio 形态）；
+ * - item `value` 即服务端预算好的目标跳转地址（真实路由或外链 URL），客户端
+ *   `oas-select` 读 `detail.value` 分发：站内 navigateTo SPA 换页、外链新窗口；
+ * - `data-version-prefixes` / `data-version-locales` 供客户端 SPA 换页后重算
+ *   当前归属版本（syncVersionDropdown 同步勾选态与触发器文字）。
+ */
+function renderVersionDropdown(data: NonNullable<LayoutInput['versionDropdown']>): string {
+  const currentLabel =
+    data.items.find((entry) => entry.value === data.current)?.label ?? data.items[0]?.label ?? ''
+  const menuItems = data.items.map((entry) => {
+    const external = /^https?:/i.test(entry.value)
+    return external ? { label: entry.label, value: entry.value, kind: 'action' } : { label: entry.label, value: entry.value }
+  })
+  return (
+    `<oas-dropdown class="docs-version-dropdown" slot="trailing" placement="bottom-end"` +
+    ` arrow-point-at-center value="${escapeHtml(data.current)}" items='${jsonAttr(menuItems)}'` +
+    ` data-version-prefixes='${jsonAttr(data.prefixes)}' data-version-locales='${jsonAttr(data.locales)}'` +
+    ` aria-label="${escapeHtml(currentLabel)}">` +
+    `<button type="button" class="docs-version docs-version-trigger">${escapeHtml(currentLabel)}</button>` +
+    `</oas-dropdown>`
+  )
+}
+
+/**
  * 主题模式控件（三态，跟随系统 / 浅色 / 深色），外观按 `mode` 二选一：
  * - `'dropdown'`（默认）：三态 oas-select 无边框文字下拉；
  * - `'icon'`：太阳 / 月亮图标按钮 + oas-dropdown 三态菜单（保留 auto 入口，
@@ -868,6 +918,9 @@ export function renderLayout(input: LayoutInput): string {
   // SEO head 片段：canonical / Open Graph / Twitter card / generator /
   // hreflang alternates / JSON-LD / md 镜像 alternate（仅 markdown 源页面有）；
   // 面包屑随页计算（根路由为空 → JSON-LD 不含 BreadcrumbList；home 布局无面包屑）
+  // 面包屑根节点 / 品牌链接目标：版本页覆写为版本首页（homeHrefOverride），
+  // 缺省保持语言首页（localeHomeRoute）——主站页面与 404 行为一字不变
+  const homeHref = input.homeHrefOverride ?? localeHomeRoute(locale)
   const isHome = input.layout === 'home'
   const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
   const crumbs = isHome
@@ -878,7 +931,7 @@ export function renderLayout(input: LayoutInput): string {
         route,
         pageTitle: input.title,
         homeLabel: t.home,
-        homeHref: localeHomeRoute(locale),
+        homeHref,
       })
   const seoHtml = renderSeoHead({
     config,
@@ -981,8 +1034,11 @@ export function renderLayout(input: LayoutInput): string {
     switchTrigger,
   )
 
-  // 版本徽标（配置了 version 才渲染）：导航之后、社交链接之前
-  const versionBadgeHtml = renderVersionBadge(config.version, t.versionRelease)
+  // 版本切换下拉（配置了有效 versions 时）或版本徽标（缺省行为不变）：
+  // 导航之后、社交链接之前
+  const versionBadgeHtml = input.versionDropdown !== undefined
+    ? renderVersionDropdown(input.versionDropdown)
+    : renderVersionBadge(config.version, t.versionRelease)
   // 社交链接（配置了 socialLinks 才渲染）：导航之后、版本徽标之前
   const socialLinksHtml = config.socialLinks !== undefined && config.socialLinks.length > 0
     ? renderSocialLinks(config.socialLinks)
@@ -1062,7 +1118,7 @@ ${breadcrumbHtml}${bodyHtml}
     shellLayout === 'sidebar-first'
       ? `  <div class="docs-app-layout">
     <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
-      <a class="docs-brand" href="${escapeHtml(localeHomeRoute(locale))}">${escapeHtml(siteTitle)}</a>
+      <a class="docs-brand" href="${escapeHtml(homeHref)}">${escapeHtml(siteTitle)}</a>
       ${desktopNavHtml}
     </aside>
     <div class="docs-right-col">

@@ -375,6 +375,63 @@ export interface DocsPluginBuildEndContext {
 }
 
 /**
+ * 版本项（`VersionsConfig.items` 数组项）：本地目录版本（`dir` + `prefix`）或
+ * 外链版本（`href`）**二选一**——两者同时提供或都没有视为非法配置（加载期抛错）。
+ */
+export interface VersionItem {
+  /** 版本切换下拉里的显示名（如 `'v0.1.x'`）。非空字符串必填。 */
+  label: string
+  /**
+   * 本地版本的 URL 前缀段（不含斜杠，如 `'v0.1'`；须匹配
+   * `/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/`，且不得与任何 locale key（含 `root`）
+   * 或其他本地版本 prefix 重复）。提供 `dir` 时必填；提供 `href` 时忽略。
+   */
+  prefix?: string
+  /**
+   * 本地历史版本内容目录（相对配置文件目录解析）。目录结构与普通 `contentDir`
+   * 相同：放 `.md` / `.html`，顶层为默认语言、`en/` 等为各语言子目录
+   * （语言前缀在版本前缀**之前**：`/en/v0.1/guide/a`）；目录内的非页面目录
+   * （如 `assets/`）不扫描为页面；静态资源走全站共享的 `public/`（历史版本页
+   * 直接引用 `/xxx.png` 即可，不需要每个版本单独 public）。
+   */
+  dir?: string
+  /**
+   * 外链版本地址（`http://` / `https://` 开头或以 `/` 开头）。配置该项则该版本
+   * 是外链版本：不在本地构建路由，菜单点击新窗口打开。`dir` 与 `href` 二选一。
+   */
+  href?: string
+  /**
+   * 该版本专属侧栏分组（站内链接写核心路径如 `/`、`/guide/a`，运行时自动套
+   * 版本前缀与语言前缀）。缺省回退顶层 `config.sidebar` 并同样套版本前缀。
+   */
+  sidebar?: SidebarGroup[]
+}
+
+/**
+ * 多版本文档配置（`DocsConfig.versions`）。配置后顶栏版本徽标升级为
+ * **版本切换下拉**（当前项打勾），历史版本以本地内容目录或外链形式共存：
+ * - 本地版本路由：版本前缀在语言前缀**之后**——root 语言 `/v0.1`、`/v0.1/guide/a`，
+ *   非 root 语言 `/en/v0.1`、`/en/v0.1/guide/a`；
+ * - 版本页侧栏 / 上下页 / 面包屑与品牌链接全部在版本空间内闭环；
+ * - 版本页正常进入 HTML、`sitemap.xml`、canonical 与 Pagefind 搜索；
+ *   `llms.txt` / `llms-full.txt` 与每页 `.md` 镜像聚焦当前主版本内容
+ *   （避免旧版内容混入主版 llms 干扰 AI 检索）；
+ * - 未配置（或缺省 / `items` 为空）时保持原 `version` 文字徽标行为不变。
+ */
+export interface VersionsConfig {
+  /**
+   * 当前主版本在下拉中的显示名。缺省回退顺序：`config.version` 的 text
+   * （string 或 `{ text }`）→ `'latest'`。
+   */
+  currentLabel?: string
+  /**
+   * 历史 / 其它版本列表（顺序即菜单顺序；当前主版本固定显示在菜单第一项，
+   * 其后按本数组顺序列出）。
+   */
+  items: VersionItem[]
+}
+
+/**
  * 站点生命周期插件（`DocsConfig.plugins` 数组项）：按数组顺序串行执行。
  *
  * - `transformHead` / `transformHtml` 在 build 与 dev 全链路一致生效
@@ -618,6 +675,14 @@ export interface DocsConfig {
    * HTML / head / 构建收尾扩展走 `plugins`。
    */
   plugins?: DocsPlugin[]
+  /**
+   * 多版本文档（站点级，第 34 个配置字段）：历史版本以本地内容目录（`dir` +
+   * `prefix`）或外链（`href`）共存，顶栏版本徽标升级为版本切换下拉（当前项
+   * 打勾）。路由规则：版本前缀在语言前缀之后（`/v0.1/...`、`/en/v0.1/...`）；
+   * 未配置时保持原 `version` 文字徽标行为一字不变。详见 `VersionsConfig` 与
+   * README「多版本文档（versions）」。
+   */
+  versions?: VersionsConfig
 }
 
 /** 页内标题（h2/h3），用于右侧目录。 */

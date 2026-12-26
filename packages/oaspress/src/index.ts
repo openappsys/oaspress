@@ -27,6 +27,8 @@ export type {
   DocsPlugin,
   DocsPluginBuildEndContext,
   DocsPluginContext,
+  VersionItem,
+  VersionsConfig,
 } from './types.js'
 export { loadConfig, type LoadedConfig } from './config.js'
 export { normalizeHeadTags, resolvePageMetaExtras } from './page-meta.js'
@@ -110,3 +112,19 @@ export {
 export { slugify, SlugAllocator } from './toc.js'
 export { extractDemoBlocks, restoreDemoBlocks } from './demo-source.js'
 export { initProject, packageNameFromDir, type InitProjectOptions, type InitProjectResult } from './init.js'
+export {
+  buildVersionConfigView,
+  computeVersionSwitchLinks,
+  filterMainContentFiles,
+  isInsideDir,
+  localVersionPrefixes,
+  normalizeVersions,
+  resolveCurrentVersionLabel,
+  resolveLocalVersions,
+  resolveVersionRoute,
+  versionFileRoute,
+  versionInnerLink,
+  type LocalVersion,
+  type VersionMenuEntry,
+  type VersionRouteHit,
+} from './versions.js'

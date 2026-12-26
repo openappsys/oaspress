@@ -5,6 +5,7 @@ import path from 'node:path'
 import { loadConfigFromFile } from 'vite'
 import type { DocsConfig, DocsSpacing, EditLinkConfig, SocialLink } from './types.js'
 import { normalizeHeadTags } from './page-meta.js'
+import { normalizeVersions } from './versions.js'
 
 /** 非空字符串（trim 后）守卫。 */
 function nonEmptyString(value: unknown): string | undefined {
@@ -261,6 +262,14 @@ export function normalizeUserConfig(raw: unknown): DocsConfig {
     markdown: normalizeMarkdown(user.markdown),
     // 生命周期插件数组：逐项浅构造保留函数引用（name 缺失且无任何钩子的空插件跳过）
     plugins: normalizePlugins(user.plugins),
+    // 多版本文档：非对象 / items 非法形态静默未启用；item 级非法（dir/href 二选一、
+    // prefix 与 locale 冲突或重复）在配置早期抛清晰中文错误。纯数据输出，JSON 去重比较不受影响
+    versions: normalizeVersions(
+      user.versions,
+      user.locales !== undefined && user.locales !== null && !Array.isArray(user.locales)
+        ? Object.keys(user.locales)
+        : [],
+    ),
   }
   return config
 }

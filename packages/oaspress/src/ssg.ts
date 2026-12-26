@@ -9,13 +9,21 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { build } from 'vite'
 import { collectLanguages, createHighlighterFor, MarkdownPipeline, parseFrontmatter, renderCustomHtmlPage } from './markdown.js'
-import { buildPager, relPrefix, renderLayout, type PageAssets } from './layout.js'
+import { buildPager, relPrefix, renderLayout, type LayoutInput, type PageAssets } from './layout.js'
 import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar, effectiveUiStrings } from './i18n.js'
 import { buildSearchIndex } from './search-index.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, userClientEntryPath } from './client-plugin.js'
 import { resolvePageMetaExtras } from './page-meta.js'
 import { collectDeadLinks } from './dead-links.js'
 import { runBuildEndHooks, runTransformHeadHooks, runTransformHtmlHooks } from './plugins.js'
+import {
+  buildVersionConfigView,
+  computeVersionSwitchLinks,
+  filterMainContentFiles,
+  localVersionPrefixes,
+  resolveLocalVersions,
+  versionFileRoute,
+} from './versions.js'
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -272,7 +280,14 @@ export async function buildSite(options: {
   const { contentDir, outDir } = resolvePaths(config, configDir)
   const { locales, localeDirKeys } = resolveLocales(config)
 
-  const files = await scanContentFiles(contentDir)
+  // 本地版本目录：主内容扫描先剔除版本目录子树（防嵌套版本目录被扫成重复页面），
+  // 版本页单独扫描后按 /<prefix>/... 路由构建一次
+  const localVersions = resolveLocalVersions(config, configDir)
+  const files = filterMainContentFiles(await scanContentFiles(contentDir), config, configDir)
+  const versionFiles: Array<{ version: (typeof localVersions)[number]; files: string[] }> = []
+  for (const version of localVersions) {
+    versionFiles.push({ version, files: await scanContentFiles(version.dirAbs) })
+  }
   // 站点自定义客户端入口（存在才参与门禁与打包语义）；缺省走包内默认入口
   //（虚拟模块引用包内 dist 产物，自身只用子路径导入，天然满足门禁）
   const clientEntry = userClientEntryPath(contentDir)
@@ -280,17 +295,21 @@ export async function buildSite(options: {
     await assertSubpathImports(clientEntry, config.allowBarrelImport === true)
   }
 
-  // 高亮语言集合只来自 markdown 页（自定义 HTML 页不参与 markdown 管线）
+  // 高亮语言集合只来自 markdown 页（自定义 HTML 页不参与 markdown 管线）；
+  // 版本页 markdown 一并收集（版本页同样构建期高亮）
   const mdFiles = files.filter((file) => file.endsWith('.md'))
+  const versionMdFiles = versionFiles.flatMap(({ files: vFiles }) =>
+    vFiles.filter((file) => file.endsWith('.md')),
+  )
   const mdSources = new Map(
     await Promise.all(
-      mdFiles.map(async (file) => [file, await readFile(file, 'utf8')] as const),
+      [...mdFiles, ...versionMdFiles].map(async (file) => [file, await readFile(file, 'utf8')] as const),
     ),
   )
   const highlighter = await createHighlighterFor(collectLanguages([...mdSources.values()]))
   const pipeline = new MarkdownPipeline(highlighter, config)
 
-  const pages: Array<{ route: string; rendered: RenderedPage }> = []
+  const pages: Array<{ route: string; rendered: RenderedPage; versionConfig?: DocsConfig }> = []
   const mdSourceByRoute = new Map<string, { source: string; file: string }>()
   // 页面源文件路径（.md 与 .html 都记录）：「编辑此页 / 最后更新」按源文件解析
   const sourceFileByRoute = new Map<string, string>()
@@ -307,6 +326,27 @@ export async function buildSite(options: {
       const source = mdSources.get(file) ?? ''
       mdSourceByRoute.set(route, { source, file })
       pages.push({ route, rendered: pipeline.render(source, route, locale) })
+    }
+  }
+  // 主站页面清单（llms.txt / llms-full.txt / .md 镜像只聚焦当前主版本内容）
+  const mainPages = [...pages]
+  // 路由 → 所属版本 prefix（版本页面包屑 / 品牌链接回版本首页用）
+  const versionPrefixByRoute = new Map<string, string>()
+  // 本地版本页：route = 语言前缀 + 版本前缀 + 版本内路径（如 /v0-1/guide/a、/en/v0-2/x）；
+  // 渲染走版本配置视图（侧栏套版本前缀，localeLink 再加语言前缀），
+  // markdownHref 不传（版本页不写 .md 镜像，llms 也不收录——避免旧版内容混入主版）
+  for (const { version, files: vFiles } of versionFiles) {
+    const versionConfig = buildVersionConfigView(config, version.item)
+    if (versionConfig === null) continue
+    for (const file of vFiles) {
+      const route = versionFileRoute(localeDirKeys, version.prefix, version.dirAbs, file)
+      const locale = localeForRoute(locales, route)
+      sourceFileByRoute.set(route, file)
+      versionPrefixByRoute.set(route, version.prefix)
+      const rendered = file.endsWith('.html')
+        ? renderCustomHtmlPage(await readFile(file, 'utf8'), route, versionConfig, locale)
+        : pipeline.render(mdSources.get(file) ?? '', route, locale)
+      pages.push({ route, rendered, versionConfig })
     }
   }
   const localeRoutes = groupRoutesByLocale(
@@ -409,9 +449,32 @@ export async function buildSite(options: {
   }
 
   // 每页套 layout 写 HTML（资源用页面深度对应的相对路径）
-  const writePage = async (page: { route: string; rendered: RenderedPage }): Promise<void> => {
+  // 版本切换下拉菜单项按当前路由逐页计算（目标 URL 回退链保证全部真实路由），
+  // 按 route 缓存避免重复计算
+  const allRoutes = new Set(pages.map((page) => page.route))
+  const versionDropdownEnabled = (config.versions?.items.length ?? 0) > 0
+  const dropdownCache = new Map<string, NonNullable<LayoutInput['versionDropdown']>>()
+  const versionDropdownFor = (route: string): NonNullable<LayoutInput['versionDropdown']> | undefined => {
+    if (!versionDropdownEnabled) return undefined
+    const cached = dropdownCache.get(route)
+    if (cached !== undefined) return cached
+    const items = computeVersionSwitchLinks(config, route, allRoutes)
+    // 宿主 value = 当前路由所属版本那项的 value（路由本身就是那一项的目标集合），
+    // 与客户端 syncVersionDropdown 归属判定同口径
+    const current = items.find((entry) => entry.value === route)?.value ?? items[0]?.value ?? '/'
+    const data: NonNullable<LayoutInput['versionDropdown']> = {
+      items,
+      current,
+      prefixes: localVersionPrefixes(config),
+      locales: [...localeDirKeys],
+    }
+    dropdownCache.set(route, data)
+    return data
+  }
+  const writePage = async (page: { route: string; rendered: RenderedPage; versionConfig?: DocsConfig }): Promise<void> => {
     const rel = relPrefix(page.route)
     const locale = localeForRoute(locales, page.route)
+    const pageConfig = page.versionConfig ?? config
     // 页面脚本抽取的 css 并入该页样式（与客户端 css 去重）
     const pageStyles = [...new Set([...(entry.css ?? []), ...(pageScriptCssByRoute.get(page.route) ?? [])])]
     const assets: PageAssets = {
@@ -419,6 +482,13 @@ export async function buildSite(options: {
       styles: pageStyles.map((css) => rel + css),
     }
     const mdFile = mdSourceByRoute.get(page.route)?.file
+    // 版本页面包屑 / 品牌链接指向版本首页（该路由真实存在才覆写，防死链）
+    let homeHrefOverride: string | undefined
+    const hitPrefix = versionPrefixByRoute.get(page.route)
+    if (hitPrefix !== undefined) {
+      const homeCandidate = `${locale.prefix === '' ? '' : locale.prefix}/${hitPrefix}`
+      if (allRoutes.has(homeCandidate)) homeHrefOverride = homeCandidate
+    }
     // 插件钩子（transformHead → renderLayout 注入 head → transformHtml）：
     // transformHtml 发生在写文件与死链检查之前，插件注入的内部 <a> 链接
     // 同样被默认死链检查覆盖
@@ -427,18 +497,21 @@ export async function buildSite(options: {
     const html = await runTransformHtmlHooks(
       renderLayout({
         ...page.rendered,
-        config,
+        config: pageConfig,
         assets,
-        pager: buildPager(effectiveSidebar(locale, config), page.route),
+        pager: buildPager(effectiveSidebar(locale, pageConfig), page.route),
         localeRoutes,
         // markdown 镜像 href 按真实源文件路径给出（如 /components → components/index.md），
-        // 保证 head alternate 与实际落盘的镜像文件一致
+        // 保证 head alternate 与实际落盘的镜像文件一致；版本页不在 mdSourceByRoute
+        // （不写镜像、不进 llms），markdownHref 自然为 undefined
         markdownHref: mdFile ? `/${path.relative(contentDir, mdFile).replace(/\\/g, '/')}` : undefined,
         // 索引在本函数末尾随构建产出：入口地址交给客户端动态加载
         searchReady: config.search !== false,
         // 编辑此页 / 最后更新（按源文件解析；404 页不传）
         pageMeta: resolvePageMetaExtras(config, configDir, sourceFileByRoute.get(page.route)),
         extraHead,
+        homeHrefOverride,
+        versionDropdown: versionDropdownFor(page.route),
       }),
       config.plugins,
       pluginCtx,
@@ -483,6 +556,8 @@ export async function buildSite(options: {
       noindex: true,
       // 404 不进索引（searchIgnore），但搜索入口与弹层与常规页一致（索引随站点产出）
       searchReady: config.search !== false,
+      // 多版本站点：404 壳层同样渲染版本切换下拉（勾选态落在当前主版本项）
+      versionDropdown: versionDropdownFor('/404'),
       bodyOverride: [
         `<h1>404</h1>`,
         `<p class="docs-404-text">${t404.notFoundText}</p>`,
@@ -528,14 +603,15 @@ export async function buildSite(options: {
         }))
       : undefined
 
-    // llms.txt / llms-full.txt：条目取自渲染完成的页面（title / description 与页面一致）
-    const llmsPages = pages.map((page) => ({
+    // llms.txt / llms-full.txt：条目取自渲染完成的页面（title / description 与页面一致）；
+    // 只收录主站页面——本地版本页不进 llms（避免旧版内容混入主版 llms-full 干扰 AI 检索）
+    const llmsPages = mainPages.map((page) => ({
       route: page.route,
       title: page.rendered.title,
       description: page.rendered.description,
     }))
     await writeFile(path.join(outDir, 'llms.txt'), buildLlmsTxt(config, llmsPages, sections), 'utf8')
-    const llmsFullPages = pages.flatMap((page) => {
+    const llmsFullPages = mainPages.flatMap((page) => {
       const md = mdSourceByRoute.get(page.route)
       // .html 自定义页没有 markdown 原文，不进 llms-full
       if (md === undefined) return []

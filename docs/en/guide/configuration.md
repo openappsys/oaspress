@@ -11,7 +11,7 @@ In `dev`, editing the config file (or a local file it imports) automatically rel
 
 ## Field reference
 
-This table covers all 33 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
+This table covers all 34 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -48,6 +48,7 @@ This table covers all 33 `DocsConfig` fields. Fields marked "site-level" are set
 | `ignoreDeadLinks` | `boolean \| string[]` | `false` | Build-time internal dead-link check (on by default; dead links fail the `build` with a per-link list of source page / href / reason); `true` skips the check entirely; a string array is an exemption list (exact match against the full href or its path part, a trailing `*` makes it a prefix match, e.g. `'/archive/*'`) |
 | `markdown` | `{ options?, config? }` | — | Markdown pipeline extension (site-level): `options.html` / `options.linkify` override the underlying markdown-it flags (both default `true`); `config(md)` registers custom markdown-it plugins or overrides renderer rules (runs after all built-in rules). Editing the `config` function body in `dev` reloads automatically — see "Markdown pipeline extension" below |
 | `plugins` | `DocsPlugin[]` | — | Site lifecycle plugin array (site-level, executed serially in array order): `transformHead` / `transformHtml` run identically in `dev` and `build`; `buildEnd` runs only once in `oaspress build` after all artifacts are written and the dead-link check passes (never in `dev`). A throwing hook fails the build with an error that names the plugin and the cause; editing plugin function bodies in `dev` reloads automatically — see "Plugins and lifecycle hooks" below |
+| `versions` | `VersionsConfig` | — | Multi-version docs (site-level): local versions `{ label, prefix, dir, sidebar? }` or external links `{ label, href }` (`dir` and `href` are mutually exclusive). Upgrades the top-bar version badge into a version switcher dropdown; version prefixes sit after the locale prefix (`/v0.1/...`, `/en/v0.1/...`); when unset the plain `version` badge behavior is preserved unchanged — see "Multi-version docs (`versions`)" below |
 
 ## Markdown pipeline extension
 
@@ -373,6 +374,67 @@ copy, copyCodeLabel, langSwitchLabel, searchLabel, searchTooltip, searchPrompt,
 searchNoResults, searchPreparing, searchUnavailable, searchLoadFailed, otherGroup,
 taskCompletedLabel, taskIncompleteLabel, editLink, lastUpdated
 ```
+
+## Multi-version docs `versions`
+
+`versions` (site-level) lets archived versions live alongside the current one:
+local versions provide `label` + `prefix` + `dir` (content directory relative to
+the config file directory); external versions provide `label` + `href`;
+`dir` and `href` are mutually exclusive. Once set, the top-bar version badge is
+upgraded into a **version switcher dropdown** (current item checked; the first
+menu entry is always the current version). Without `versions` the plain
+`version` badge behavior is preserved unchanged.
+
+```ts
+versions: {
+  // Current version display label; falls back to version.text, then 'latest'
+  currentLabel: 'v1.2',
+  items: [
+    { label: 'v0.9', prefix: 'v0.9', dir: './versions/v0.9' },
+    { label: 'Legacy site', href: 'https://v0.example.com/' },
+  ],
+}
+```
+
+Routing (version prefix sits **after** the locale prefix, orthogonal to locales):
+
+| Page | Root locale | Non-root locale (version dir has an `en/` subdirectory) |
+| --- | --- | --- |
+| Current version | `/guide/a` | `/en/guide/a` |
+| Local version (prefix = `v0.9`) | `/v0.9`, `/v0.9/guide/a` | `/en/v0.9`, `/en/v0.9/guide/a` |
+
+- **Version directory layout** matches a regular `contentDir` (`.md` / `.html`
+  files; top level is the default locale, `en/` etc. are locale subdirectories);
+  non-page directories such as `assets/` are not scanned; static assets come from
+  the shared top-level `public/`.
+- **Validation** (clear errors thrown at config load): non-empty `label` required;
+  `dir` and `href` mutually exclusive; `prefix` must match
+  `/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/` and must not clash with any locale key
+  (including `root`) or another version; external `href` must start with
+  `http(s)://` or `/` and must not repeat.
+- **Version page shell**: sidebar / pager / breadcrumb stay inside the version
+  space (sidebar links get the version prefix, then the locale prefix;
+  `item.sidebar` may override the sidebar for that version, falling back to the
+  top-level `sidebar`); breadcrumb and brand link point at the version home;
+  top-bar `nav` and footer keep pointing at the main site.
+- **Version switcher**: each menu target follows the fallback chain "same-locale
+  counterpart page → same-locale version home → root-locale version home",
+  always resolving to a real route (zero dead links); checked state and trigger
+  label re-sync after SPA navigations; external entries open in a new window.
+- **SEO**: version pages emit canonical / og:url with the versioned path, enter
+  `sitemap.xml`, and are indexed by Pagefind; `llms.txt` / `llms-full.txt` and
+  per-page `.md` mirrors stay focused on the current version (version pages are
+  excluded from llms and emit no mirror alternate).
+- **Main scan exclusion**: version directory subtrees (inside or outside
+  `contentDir`) are excluded from the main content scan, so each archived version
+  is built exactly once under `/<prefix>/...`; the build-time dead-link check
+  covers every rendered link on version pages.
+- **dev support**: version routes render live; `.md` / `.html` changes inside
+  version directories (even outside `contentDir`) follow the same hot-update
+  path; config hot-reload picks up `versions.items` changes automatically.
+- Version content comes from local directories or external links; the framework
+  does **not** auto-build from git branches (check out the branch in CI and hand
+  the directory to `dir` when needed).
 
 ## Complete configuration example
 
