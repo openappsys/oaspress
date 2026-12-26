@@ -9,7 +9,7 @@ import MarkdownIt from 'markdown-it'
 import type { MarkdownIt as MarkdownItInstance, StateBlock, StateCore, Token } from 'markdown-it'
 import footnotePlugin from 'markdown-it-footnote'
 import { bundledLanguages, createHighlighter } from 'shiki'
-import type { ShikiTransformer } from 'shiki'
+import type { BundledLanguage, ShikiTransformer } from 'shiki'
 import {
   transformerMetaDiff,
   transformerMetaFocus,
@@ -958,6 +958,48 @@ export class MarkdownPipeline {
     const code = token.content.replace(/\n$/, '')
     const lineNumbers = hasMetaToken(meta, 'line-numbers')
     return renderCodeBlockContainer(lang, this.renderCodeInner(lang, meta, code), lineNumbers, this.strings)
+  }
+
+  /** 查询语言是否已加载：先做别名规范化（小写 + LANG_ALIAS 映射；空回落 'text'）再判断。 */
+  hasLanguage(lang: string): boolean {
+    const raw = lang.trim().toLowerCase()
+    const normalized = (LANG_ALIAS[raw] ?? raw) || 'text'
+    return this.knownLangs.has(normalized)
+  }
+
+  /**
+   * 按需补载高亮语言（dev 内容热更新路径）：输入语言名做别名规范化去重后，
+   * 只补「尚未加载且为 Shiki 内置语言表内」的语言；单个语法包加载失败仅跳过
+   * 该语言（渲染回退纯文本），不影响其余候选。完成后把高亮器实际加载的全部
+   * 语言名（含随语法自动带入的关联别名）同步进 knownLangs。返回本次新加载
+   * 成功的语言 id——已加载语言重复调用返回 []（幂等，不重复加载）。
+   */
+  async ensureLanguagesLoaded(languages: readonly string[]): Promise<string[]> {
+    const candidates = new Set<BundledLanguage>()
+    for (const lang of languages) {
+      const raw = lang.trim().toLowerCase()
+      const normalized = (LANG_ALIAS[raw] ?? raw) || 'text'
+      if (normalized === 'text' || this.knownLangs.has(normalized)) continue
+      // in 检查已证明是内置语言表的键，断言仅为类型收窄
+      if (normalized in bundledLanguages) candidates.add(normalized as BundledLanguage)
+    }
+    if (candidates.size === 0) return []
+    const loadedBefore = new Set(this.highlighter.getLoadedLanguages())
+    const added: string[] = []
+    for (const lang of candidates) {
+      try {
+        await this.highlighter.loadLanguage(lang)
+        // 未抛异常且补载前未加载 → 计入本次实际新补载的语言
+        if (!loadedBefore.has(lang) && !added.includes(lang)) added.push(lang)
+      } catch {
+        // 单个语言语法包加载失败：跳过该语言（渲染回退纯文本），不阻塞其余候选
+      }
+    }
+    // 同步高亮器实际语言表（含自动带入的关联别名，如 ruby → rb）
+    for (const lang of this.highlighter.getLoadedLanguages()) {
+      this.knownLangs.add(lang)
+    }
+    return added
   }
 
   /** 渲染一个 markdown 页面（locale 决定描述回退与界面文案；locale.ui 覆写生效）。 */

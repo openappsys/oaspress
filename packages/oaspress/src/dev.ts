@@ -8,6 +8,8 @@
  * - 配置文件（及其本地依赖）变更 → 进程内关闭并重建 Vite server（close + recreate 热重载模型），自动应用新 contentDir / host；
  * - markdown / 自定义 HTML 内容变更 → 自定义 HMR 事件 `oaspress:content-changed`，
  *   客户端对当前路由原地换内容（保留滚动位置与焦点），不整页刷新；
+ *   变更引入启动时未加载的高亮语言时，推送前先动态 `loadLanguage` 补载，
+ *   客户端拉到的新 HTML 直接就是高亮结果（新增语言免重启自动着色）；
  *   站点样式（site.css）等仍整页刷新；
  * - dev 搜索：启动后台对全部路由渲染轻量 HTML 到临时目录并用 Pagefind 建索引，
  *   中间件服务 `/pagefind/*`（内容变更后防抖重建），dev 下搜索真实可用。
@@ -128,8 +130,11 @@ async function createSiteViteServer(
     name: 'oaspress:site-middlewares',
     async configureServer(devServer) {
       const { locales, localeDirKeys } = resolveLocales(config)
-      // 预加载高亮器（首扫内容目录全部围栏语言；新增语言需重启 dev）
+      // 预加载高亮器（首扫内容目录全部围栏语言；dev 期间新增语言由内容热更新路径动态补载）
       const files = await scanContentFiles(contentDir)
+      // 启动时刻的内容文件快照：chokidar 初始扫描会对这些既有文件补发一轮 'add'，
+      // onAdd 用本快照精确过滤补发（快照之外的 add 都是启动后真正新增的文件）
+      const initialContentFiles = new Set(files.map((file) => path.normalize(file)))
       const mdSources = await Promise.all(
         files.filter((file) => file.endsWith('.md')).map((file) => readFile(file, 'utf8')),
       )
@@ -555,19 +560,64 @@ async function createSiteViteServer(
 
       // 内容变更（md / 自定义 HTML）→ 自定义 HMR 事件：客户端对当前路由原地换内容
       // （保留滚动位置与焦点），不整页刷新；同一瞬间的多文件变更合并为一次通知（120ms）。
+      // 变更引入新高亮语言时在发送事件前动态补载（客户端拉到的新 HTML 直接带高亮）。
       // 站点样式 / 配置等结构性变更仍走整页刷新（Vite 对入口虚拟模块 import 的
       // site.css 有原生 CSS 热替换，此处 full-reload 兜底覆盖 /docs.css 合成样式路径）。
       const contentChangedPaths = new Set<string>()
       let contentNotifyTimer: NodeJS.Timeout | null = null
+
+      /**
+       * 防抖到期后的异步 flush：先补载变更文件里新增的高亮语言（任何补载异常
+       * 都不阻塞热更新），再推送内容热更新事件并防抖重建搜索索引。补载必须在
+       * ws.send 之前完成——客户端收到事件拉新 HTML 时，服务端渲染的直接就是
+       * 新语言的高亮结果。异步补载期间新进来的变更由 notifyContentChanged
+       * 另起定时器触发下一轮 flush，不丢通知。
+       */
+      const flushContentChanged = async (): Promise<void> => {
+        if (genClosed) return
+        const paths = [...contentChangedPaths]
+        contentChangedPaths.clear()
+        const candidateLangs = new Set<string>()
+        for (const file of paths) {
+          if (!file.endsWith('.md')) continue
+          try {
+            for (const lang of collectLanguages([await readFile(file, 'utf8')])) {
+              candidateLangs.add(lang)
+            }
+          } catch {
+            // 文件读取失败（如已被删除）：跳过该文件，不影响本次热更新通知
+          }
+        }
+        if (candidateLangs.size > 0) {
+          try {
+            const added = await pipeline.ensureLanguagesLoaded([...candidateLangs])
+            // await 期间本代可能已被 server.close 关闭：不再向已关闭的 ws 发事件
+            if (genClosed) return
+            if (added.length > 0) {
+              devServer.config.logger.info(
+                `oaspress: 已动态补载高亮语言 ${added.join(', ')}（无需重启 dev）`,
+                { timestamp: true },
+              )
+            }
+          } catch {
+            // 补载整体异常不阻塞内容热更新（未加载语言保持纯文本回退）
+          }
+        }
+        if (genClosed) return
+        devServer.ws.send({ type: 'custom', event: 'oaspress:content-changed', data: {} })
+        scheduleSearchRebuild()
+      }
+
       const notifyContentChanged = (): void => {
         if (genClosed) return
         if (contentNotifyTimer !== null) clearTimeout(contentNotifyTimer)
         contentNotifyTimer = setTimeout(() => {
-          if (genClosed) return
+          // 触发即置空句柄：异步补载期间新进来的变更能另起定时器，不丢后续通知
           contentNotifyTimer = null
-          contentChangedPaths.clear()
-          devServer.ws.send({ type: 'custom', event: 'oaspress:content-changed', data: {} })
-          scheduleSearchRebuild()
+          if (genClosed) return
+          void flushContentChanged().catch(() => {
+            // flush 内部已逐段兜底；此处仅防未捕获 rejection
+          })
         }, 120)
       }
 
@@ -589,17 +639,14 @@ async function createSiteViteServer(
         }
       }
       devServer.watcher.on('change', onWatch)
-      // chokidar 初始扫描会对既有文件补发一轮 'add'：就绪前的 'add' 不算「新增内容页」
-      //（否则 dev 启动即多发一次热更新事件 + 多跑一次索引重建）；'ready' 事件兜底定时器双保险
-      let watcherReady = false
-      const markWatcherReady = (): void => {
-        watcherReady = true
-      }
-      devServer.watcher.once('ready', markWatcherReady)
-      const readyFallbackTimer = setTimeout(markWatcherReady, 3000)
-      readyFallbackTimer.unref?.()
+      // chokidar 初始扫描会对既有文件补发一轮 'add'：启动快照里的文件补发 add
+      // 不算「新增内容页」（否则 dev 启动即多发一次热更新事件 + 多跑一次索引重建）。
+      // 快照之外的新文件一律正常处理——不按 chokidar ready 事件 / 固定时长兜底门控
+      //（ready 触发时机不稳定，时间窗门控会把启动后头几秒内真正新建文件的 add
+      // 整个丢掉，语言补载与热更新都不发生）。
       const onAdd = (changed: string): void => {
-        if (!watcherReady || genClosed) return
+        if (genClosed) return
+        if (initialContentFiles.has(path.normalize(changed))) return
         onWatch(changed)
       }
       devServer.watcher.on('add', onAdd)
@@ -616,7 +663,6 @@ async function createSiteViteServer(
       const cleanupGeneration = (): void => {
         if (genClosed) return
         genClosed = true
-        clearTimeout(readyFallbackTimer)
         if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
         if (contentNotifyTimer !== null) clearTimeout(contentNotifyTimer)
         if (devSearchRoot !== null) {
