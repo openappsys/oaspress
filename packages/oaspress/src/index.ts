@@ -24,6 +24,9 @@ export type {
   SidebarLink,
   SocialLink,
   UiStrings,
+  DocsPlugin,
+  DocsPluginBuildEndContext,
+  DocsPluginContext,
 } from './types.js'
 export { loadConfig, type LoadedConfig } from './config.js'
 export { normalizeHeadTags, resolvePageMetaExtras } from './page-meta.js'

@@ -91,6 +91,16 @@ export default {
 构建失败并逐条列出源页面、链接与原因。`ignoreDeadLinks` 可配置：`true` 完全跳过；
 字符串数组为豁免名单（精确匹配完整 href 或路径部分，尾部 `*` 为前缀匹配）。
 
+## 生命周期插件（`plugins`）
+
+配置 `plugins` 数组可挂生命周期插件（按数组顺序串行执行）：`transformHead` 注入
+`<head>` 标签（配置级 `head` 之后、页级 frontmatter `head` 之前，SPA 换页自动同步、
+script 不重复执行）、`transformHtml` 改写整页 HTML（build 下发生在死链检查之前，
+插件注入的内部链接同样被死链检查覆盖）、`buildEnd` 仅 build 死链检查通过后执行
+一次（dev 不触发，适合产出 RSS 等附加文件）。钩子抛错使构建失败且错误信息定位到
+插件名与原因；dev 下修改插件函数体保存自动热重载。详见仓库根 README「插件与
+生命周期钩子」。
+
 ## 编程接口
 
 包根导出 `DocsConfig` 等类型以及 `loadConfig`、`buildSite`、`startDevServer`、`startPreviewServer` 等接口（详见 `dist/types/index.d.ts`）。另有子路径导出：

@@ -167,6 +167,7 @@ server {
 | 站点样式变更 | `assets/site.css` 修改会触发整页刷新 | 重新 build 后生效 |
 | 站内搜索 | 启动时后台建轻量索引，内容变更防抖重建（就绪前弹层提示「准备中」） | 构建末尾生成 Pagefind 正式索引 |
 | `llms` / `sitemap` / `.md` 镜像 | 按请求动态生成，内容与 build 一致 | 写入 `outDir` 静态文件 |
+| `plugins` 生命周期钩子 | `transformHead` / `transformHtml` 每页实时生效；**`buildEnd` 不触发** | `transformHead` / `transformHtml` 构建每页时执行（`transformHtml` 在写文件与死链检查之前）；`buildEnd` 在死链检查通过后执行一次 |
 
 配置与高亮语言的 dev 生效规则：
 

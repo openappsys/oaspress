@@ -167,6 +167,7 @@ server {
 | Site stylesheet edits | `assets/site.css` changes trigger a full page reload | Takes effect after rebuild |
 | Search | Lightweight background index at startup, debounced rebuild on edits ("preparing" message until ready) | Official Pagefind index built at build time |
 | `llms` / `sitemap` / `.md` mirrors | Generated dynamically per request | Written as static files in `outDir` |
+| `plugins` lifecycle hooks | `transformHead` / `transformHtml` apply live per page; **`buildEnd` never fires** | `transformHead` / `transformHtml` run per page at build time (`transformHtml` before files are written and before the dead-link check); `buildEnd` runs once after the dead-link check passes |
 
 How config and highlighting updates apply in `dev`:
 

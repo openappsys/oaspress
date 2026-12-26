@@ -286,6 +286,13 @@ export interface LayoutInput extends RenderedPage {
    * 404 页等无源文件的页面不传（不渲染对应内容）。
    */
   pageMeta?: { editLinkHref?: string; lastUpdatedMs?: number }
+  /**
+   * 插件 `transformHead` 产出的额外 head 标签（`DocsConfig.plugins`）。
+   * 渲染位置在配置级 `head` 之后、页级 frontmatter `head` 之前；
+   * 复用 scope='config' 的同步标记（`data-oas-head-config`），SPA 换页时
+   * 非 script 标签自动同步、script 不重复执行。
+   */
+  extraHead?: HeadTag[]
 }
 
 /** 主题初始化：早于首帧应用 dark 类，避免闪烁。
@@ -885,9 +892,14 @@ export function renderLayout(input: LayoutInput): string {
       ? hreflangAlternates(locales, locale, route, input.localeRoutes, siteUrl)
       : [],
   })
-  // 自定义 head 标签：站点级在前、页级在后（都带 data-oas-head 标记，SPA 换页
-  // 同步非 script 标签；script 仅页面首次直接加载时执行，见 README 安全规则）
-  const customHeadHtml = [renderHeadTags(config.head, 'config'), renderHeadTags(input.head, 'page')]
+  // 自定义 head 标签：站点级在前、插件级居中（transformHead 产出，复用 config
+  // scope 标记）、页级在后（都带 data-oas-head 标记，SPA 换页同步非 script
+  // 标签；script 仅页面首次直接加载时执行，见 README 安全规则）
+  const customHeadHtml = [
+    renderHeadTags(config.head, 'config'),
+    renderHeadTags(input.extraHead, 'config'),
+    renderHeadTags(input.head, 'page'),
+  ]
     .filter((html) => html !== '')
     .join('\n  ')
 

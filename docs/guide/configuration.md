@@ -11,7 +11,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 
 ## 全字段速查
 
-下表覆盖 `DocsConfig` 的全部 32 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
+下表覆盖 `DocsConfig` 的全部 33 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -47,6 +47,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `lastUpdated` | `boolean` | `false` | 显示「最后更新」时间（源文件 git 最后提交时间）；非 git 环境静默不显示 |
 | `ignoreDeadLinks` | `boolean \| string[]` | `false` | 构建期内部死链检查（默认开启，死链让 `build` 失败并逐条列出源页 / 链接 / 原因）；`true` 完全跳过；字符串数组为豁免名单（精确匹配完整 href 或路径部分，尾部 `*` 为前缀匹配，如 `'/archive/*'`） |
 | `markdown` | `{ options?, config? }` | — | markdown 管线扩展（站点级）：`options.html` / `options.linkify` 覆盖底层 markdown-it 基础开关（缺省均为 `true`）；`config(md)` 钩子注册自定义 markdown-it 插件或覆写渲染规则（在框架全部内置规则之后执行）。dev 下修改 `config` 函数体保存自动重建重载生效，见下方「markdown 管线扩展」 |
+| `plugins` | `DocsPlugin[]` | — | 站点生命周期插件数组（站点级，按数组顺序串行执行）：`transformHead` / `transformHtml` 在 build 与 dev 全链路一致生效，`buildEnd` 仅 `oaspress build` 死链检查通过后执行一次（dev 不触发）。钩子抛错使构建失败且错误信息定位到插件名与原因；dev 下修改插件函数体保存自动热重载。见下方「插件与生命周期钩子」 |
 
 ## markdown 管线扩展
 
@@ -76,6 +77,84 @@ markdown: {
 - **dev 下修改 `config` 函数体保存会自动触发重建重载**：函数型配置不走
   JSON 相等的去重判断，只改函数体也一定生效（build / preview 产物需重新 build）。
 - `options` 逐键布尔清洗：非 boolean 值忽略；整体不是对象时忽略并保持默认。
+
+## 插件与生命周期钩子（`plugins`）
+
+`plugins` 数组给站点挂生命周期插件，**按数组顺序串行执行**；三个钩子全部可选，
+插件就是一个带可选 `name` 与钩子函数的普通对象：
+
+```ts
+import type { DocsConfig, DocsPlugin } from 'oaspress'
+
+const analytics: DocsPlugin = {
+  name: 'analytics', // 报错定位用；缺省报错用 plugin-<序号> 占位（序号从 0 开始）
+  // 返回追加到 <head> 的标签（可 async）；渲染在配置级 head 之后、页级 frontmatter head 之前
+  transformHead(ctx) {
+    return [
+      ['meta', { name: 'site-verify', content: 'verify-token' }],
+      // script 仅页面首次直接加载时执行一次，SPA 换页不重复注入、不重复执行
+      ['script', { defer: '' }, '/* 全局统计 */'],
+    ]
+  },
+}
+
+const banner: DocsPlugin = {
+  name: 'banner',
+  // 接收完整 HTML 返回新 HTML（可 async；返回非字符串视为不变更）
+  transformHtml(html, ctx) {
+    // ctx.route：正常页是页面规范路由（如 /guide/a），404 页固定 '/404'
+    const notice = `<div class="site-banner">维护公告</div>`
+    return html.replace('</main>', `${notice}\n</main>`)
+  },
+}
+
+const feed: DocsPlugin = {
+  name: 'feed',
+  // 仅 oaspress build 全部产物落盘且死链检查通过后执行一次（dev 不触发）
+  async buildEnd(ctx) {
+    const { writeFile } = await import('node:fs/promises')
+    const { join } = await import('node:path')
+    await writeFile(
+      join(ctx.outDir, 'feed.json'),
+      JSON.stringify({ pages: ctx.routes, count: ctx.pageCount }),
+      'utf8',
+    )
+  },
+}
+
+export default {
+  // ...
+  plugins: [analytics, banner, feed],
+} satisfies DocsConfig
+```
+
+行为要点：
+
+- **执行时机**：`transformHead` / `transformHtml` 在 build 与 dev 全链路一致生效
+  （每页渲染时逐页执行）；`buildEnd` 仅 `oaspress build` 末尾、全部产物落盘且
+  死链检查**通过后**执行一次（dev 不触发），`ctx` 含 `config` / `configDir` /
+  `outDir` / `pageCount`（不含 404 的页数）/ `routes`（全部正常页路由）。
+- **串行可组合**：`transformHtml` 按数组顺序执行，后一个插件拿到的是前一个改写
+  后的 HTML（可依赖前序插件插入的占位符继续替换）。
+- **head 白名单清洗**：`transformHead` 返回值与配置级 `head` 同一套清洗规则
+  （tag 限 meta / link / style / script + 属性名白名单 + script 防闭合转义），
+  非法标签静默丢弃。
+- **死链检查覆盖插件注入的链接**：build 下 `transformHtml` 发生在写文件与死链
+  检查之前——插件往正文注入的内部 `<a>` 链接同样被默认死链检查校验，注入坏链
+  会让构建失败。
+- **错误定位**：某个钩子抛错 → 构建失败（exit 1），错误信息含插件名与原始原因
+  （如 `插件 bad-plugin 的 transformHtml 执行失败：boom`，原始错误经 `cause` 保留）。
+- **dev 热重载**：dev 下修改插件函数体保存会自动触发热重载（函数型配置不走
+  JSON 相等的去重判断），无需重启；`buildEnd` 仅 build 触发。
+- **SPA 同步边界**：插件注入的非 script head 标签带同步标记，SPA 换页自动同步；
+  script 仅首次直接加载执行一次。`transformHtml` 注入的节点建议放进 `<head>` 或
+  `main.docs-content` 内部（换页同步范围，如上例插在 `</main>` 之前），body 壳
+  骨架之外的常驻节点不在同步范围内，仅整页直载一致。
+- **归一规则**：非数组忽略；数组项须为普通对象，只保留非空 `name` 与三个钩子的
+  函数引用；既无 `name` 也无任何钩子的空插件跳过。
+- **与 `markdown.config` 的分工**：markdown-it 插件 / 渲染规则覆写（改 markdown
+  源 → 正文 HTML 的管线）走 `markdown.config(md)`；产出 HTML / head / 构建收尾的
+  扩展走 `plugins`。两者可并存。
 
 ## Frontmatter 页面元信息
 

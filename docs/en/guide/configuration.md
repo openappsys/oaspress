@@ -11,7 +11,7 @@ In `dev`, editing the config file (or a local file it imports) automatically rel
 
 ## Field reference
 
-This table covers all 32 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
+This table covers all 33 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -47,6 +47,7 @@ This table covers all 32 `DocsConfig` fields. Fields marked "site-level" are set
 | `lastUpdated` | `boolean` | `false` | Show a "last updated" time (last git commit of the source file); silently hidden outside a git repository |
 | `ignoreDeadLinks` | `boolean \| string[]` | `false` | Build-time internal dead-link check (on by default; dead links fail the `build` with a per-link list of source page / href / reason); `true` skips the check entirely; a string array is an exemption list (exact match against the full href or its path part, a trailing `*` makes it a prefix match, e.g. `'/archive/*'`) |
 | `markdown` | `{ options?, config? }` | — | Markdown pipeline extension (site-level): `options.html` / `options.linkify` override the underlying markdown-it flags (both default `true`); `config(md)` registers custom markdown-it plugins or overrides renderer rules (runs after all built-in rules). Editing the `config` function body in `dev` reloads automatically — see "Markdown pipeline extension" below |
+| `plugins` | `DocsPlugin[]` | — | Site lifecycle plugin array (site-level, executed serially in array order): `transformHead` / `transformHtml` run identically in `dev` and `build`; `buildEnd` runs only once in `oaspress build` after all artifacts are written and the dead-link check passes (never in `dev`). A throwing hook fails the build with an error that names the plugin and the cause; editing plugin function bodies in `dev` reloads automatically — see "Plugins and lifecycle hooks" below |
 
 ## Markdown pipeline extension
 
@@ -78,6 +79,96 @@ markdown: {
   function-body-only change always takes effect (build / preview output requires a rebuild).
 - `options` values are sanitized per key: non-boolean values are ignored; a
   non-object `markdown` is ignored entirely.
+
+## Plugins and lifecycle hooks (`plugins`)
+
+The `plugins` array attaches site lifecycle plugins, **executed serially in array
+order**; all three hooks are optional — a plugin is a plain object with an optional
+`name` and hook functions:
+
+```ts
+import type { DocsConfig, DocsPlugin } from 'oaspress'
+
+const analytics: DocsPlugin = {
+  name: 'analytics', // used to locate errors; unnamed plugins fall back to plugin-<index> (from 0)
+  // Return tags appended to <head> (may be async); rendered after the site-level
+  // `head` and before the page-level frontmatter `head`
+  transformHead(ctx) {
+    return [
+      ['meta', { name: 'site-verify', content: 'verify-token' }],
+      // script runs only on the page's first direct load; SPA navigations never re-inject it
+      ['script', { defer: '' }, '/* global analytics */'],
+    ]
+  },
+}
+
+const banner: DocsPlugin = {
+  name: 'banner',
+  // Receives the full HTML and returns new HTML (may be async; a non-string return is a no-op)
+  transformHtml(html, ctx) {
+    // ctx.route: the page's canonical route (e.g. /guide/a); the 404 page is always '/404'
+    const notice = `<div class="site-banner">Maintenance notice</div>`
+    return html.replace('</main>', `${notice}\n</main>`)
+  },
+}
+
+const feed: DocsPlugin = {
+  name: 'feed',
+  // Runs only once in `oaspress build` after all artifacts are written and the
+  // dead-link check passes (never in dev)
+  async buildEnd(ctx) {
+    const { writeFile } = await import('node:fs/promises')
+    const { join } = await import('node:path')
+    await writeFile(
+      join(ctx.outDir, 'feed.json'),
+      JSON.stringify({ pages: ctx.routes, count: ctx.pageCount }),
+      'utf8',
+    )
+  },
+}
+
+export default {
+  // ...
+  plugins: [analytics, banner, feed],
+} satisfies DocsConfig
+```
+
+Behavior notes:
+
+- **Timing**: `transformHead` / `transformHtml` run identically in `dev` and `build`
+  (per page, at render time); `buildEnd` runs once at the end of `oaspress build`
+  after all artifacts are written and the dead-link check **passes** (never in
+  `dev`). Its `ctx` carries `config` / `configDir` / `outDir` / `pageCount`
+  (excluding the 404 page) / `routes` (all normal page routes).
+- **Serial composition**: `transformHtml` runs in array order — the next plugin
+  receives the previous plugin's output (later plugins can keep replacing
+  placeholders inserted by earlier ones).
+- **Head sanitization**: `transformHead` return values go through the same
+  sanitization as the site-level `head` (tags limited to meta / link / style /
+  script, attribute-name allowlist, script content escaped against `</script>`
+  breakouts); invalid tags are dropped silently.
+- **Dead-link check covers plugin-injected links**: in `build`, `transformHtml`
+  runs before files are written and before the dead-link check — internal `<a>`
+  links injected by plugins are checked too, so a bad injected link fails the build.
+- **Error location**: a throwing hook fails the build (exit 1) with an error naming
+  the plugin and the cause (e.g. `插件 bad-plugin 的 transformHtml 执行失败：boom`;
+  the original error is preserved via `cause`).
+- **Hot reload in dev**: editing a plugin function body in `dev` triggers an
+  automatic reload (function-typed config is exempt from the JSON-equality dedup),
+  no restart needed; `buildEnd` is build-only.
+- **SPA sync boundary**: non-script head tags injected by plugins carry the sync
+  marker and follow SPA navigations; script runs once on first direct load only.
+  Nodes injected by `transformHtml` should go inside `<head>` or
+  `main.docs-content` (the SPA sync scope — the banner above is inserted before
+  `</main>`); persistent nodes outside the body shell skeleton are outside the
+  sync scope and are only guaranteed for full page loads.
+- **Normalization rules**: non-arrays are ignored; array items must be plain
+  objects — only a non-empty `name` and the three hook function references are
+  kept; an entry with no `name` and no hooks at all is skipped.
+- **Division of labor vs `markdown.config`**: markdown-it plugins / renderer rule
+  overrides (the markdown source → body HTML pipeline) belong in
+  `markdown.config(md)`; extensions to the final HTML / head / build output belong
+  in `plugins`. Both can coexist.
 
 ## Page frontmatter
 

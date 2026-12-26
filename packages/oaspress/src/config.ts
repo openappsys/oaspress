@@ -151,6 +151,43 @@ function normalizeMarkdown(raw: unknown): DocsConfig['markdown'] | undefined {
   return Object.keys(result).length > 0 ? result : undefined
 }
 
+/**
+ * 生命周期插件数组归一：非数组 → undefined；数组项须为普通对象，浅构造
+ * 新对象只保留非空 `name` 字符串与三个钩子的函数引用（白名单逐字段构造会
+ * 丢弃函数型字段，这里显式保留引用，绝不做深拷贝抹函数）；既无 name 也无
+ * 任何钩子的空插件跳过；全部非法 / 空数组返回 undefined（与其余可选字段
+ * 「未配置不设键」的归一口径一致）。
+ */
+function normalizePlugins(raw: unknown): DocsConfig['plugins'] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: NonNullable<DocsConfig['plugins']> = []
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+    const record = entry as Record<string, unknown>
+    const plugin: NonNullable<DocsConfig['plugins']>[number] = {}
+    const name = nonEmptyString(record.name)
+    if (name !== undefined) plugin.name = name
+    if (typeof record.transformHead === 'function') {
+      plugin.transformHead = record.transformHead as NonNullable<DocsConfig['plugins']>[number]['transformHead']
+    }
+    if (typeof record.transformHtml === 'function') {
+      plugin.transformHtml = record.transformHtml as NonNullable<DocsConfig['plugins']>[number]['transformHtml']
+    }
+    if (typeof record.buildEnd === 'function') {
+      plugin.buildEnd = record.buildEnd as NonNullable<DocsConfig['plugins']>[number]['buildEnd']
+    }
+    if (
+      plugin.name !== undefined ||
+      plugin.transformHead !== undefined ||
+      plugin.transformHtml !== undefined ||
+      plugin.buildEnd !== undefined
+    ) {
+      out.push(plugin)
+    }
+  }
+  return out.length > 0 ? out : undefined
+}
+
 export interface LoadedConfig {
   config: DocsConfig
   /** 配置文件所在目录（contentDir / outDir 的基准）。 */
@@ -222,6 +259,8 @@ export function normalizeUserConfig(raw: unknown): DocsConfig {
     ignoreDeadLinks: normalizeIgnoreDeadLinks(user.ignoreDeadLinks),
     // markdown 管线扩展：options 布尔清洗，config 函数引用原样保留
     markdown: normalizeMarkdown(user.markdown),
+    // 生命周期插件数组：逐项浅构造保留函数引用（name 缺失且无任何钩子的空插件跳过）
+    plugins: normalizePlugins(user.plugins),
   }
   return config
 }

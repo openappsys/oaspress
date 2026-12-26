@@ -45,7 +45,8 @@ import {
   type LlmsLocaleSection,
 } from './seo.js'
 import { loadConfig } from './config.js'
-import type { DocsConfig, RenderedPage } from './types.js'
+import { runTransformHeadHooks, runTransformHtmlHooks } from './plugins.js'
+import type { DocsConfig, DocsPluginContext, RenderedPage } from './types.js'
 
 /** 路由 → 内容文件；不存在返回 null。 */
 function resolveRouteFile(contentDir: string, route: string): string | null {
@@ -205,22 +206,31 @@ async function createSiteViteServer(
           page = pipeline.render(await readFile(file, 'utf8'), route, locale)
         }
         const assets: PageAssets = { scripts: [clientScriptUrl], styles: ['/docs.css'] }
-        const html = renderLayout({
-          ...page,
-          config,
-          assets,
-          pager: buildPager(effectiveSidebar(locale, config), route),
-          localeRoutes: await currentLocaleRoutes(),
-          // markdown 镜像 href 按真实源文件路径给出，与 build 落盘位置 / head alternate 一致
-          markdownHref: file.endsWith('.md')
-            ? `/${path.relative(contentDir, file).replace(/\\/g, '/')}`
-            : undefined,
-          // dev 搜索：入口可加载（索引由后台建，dev 中间件服务 /pagefind/*），
-          // data-search-dev 让客户端在索引未就绪时不作永久失败
-          searchReady: config.search !== false,
-          searchDev: config.search !== false,
-          pageMeta: resolvePageMetaExtras(config, ctx.configDir, file),
-        })
+        // 插件钩子（与 build 全链路一致）：transformHead → renderLayout 注入 head
+        // → transformHtml；ctx.configDir 用当代配置目录（热重载后闭包随代更新）
+        const pluginCtx: DocsPluginContext = { config, configDir: ctx.configDir, route }
+        const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
+        const html = await runTransformHtmlHooks(
+          renderLayout({
+            ...page,
+            config,
+            assets,
+            pager: buildPager(effectiveSidebar(locale, config), route),
+            localeRoutes: await currentLocaleRoutes(),
+            // markdown 镜像 href 按真实源文件路径给出，与 build 落盘位置 / head alternate 一致
+            markdownHref: file.endsWith('.md')
+              ? `/${path.relative(contentDir, file).replace(/\\/g, '/')}`
+              : undefined,
+            // dev 搜索：入口可加载（索引由后台建，dev 中间件服务 /pagefind/*），
+            // data-search-dev 让客户端在索引未就绪时不作永久失败
+            searchReady: config.search !== false,
+            searchDev: config.search !== false,
+            pageMeta: resolvePageMetaExtras(config, ctx.configDir, file),
+            extraHead,
+          }),
+          config.plugins,
+          pluginCtx,
+        )
         return { body: html, contentType: 'text/html', notFound: false }
       }
 
@@ -228,29 +238,37 @@ async function createSiteViteServer(
       const notFoundHtml = async (): Promise<string> => {
         const t = effectiveUiStrings(locales[0]!)
         const assets: PageAssets = { scripts: [clientScriptUrl], styles: ['/docs.css'] }
-        return renderLayout({
-          route: '/',
-          title: t.notFoundTitle,
-          description: '',
-          headings: [],
-          bodyHtml: '',
-          config,
-          assets,
-          pager: { prev: null, next: null },
-          localeRoutes: await currentLocaleRoutes(),
-          // 与 build 的 404 同构：robots noindex
-          noindex: true,
-          // 404 页不存在于侧栏：不传激活值，任何侧栏条目都不高亮
-          sidebarActive: '',
-          // dev 404 同样给可用的搜索入口（索引随 dev 中间件可用）
-          searchReady: config.search !== false,
-          searchDev: config.search !== false,
-          bodyOverride: [
-            `<h1>404</h1>`,
-            `<p class="docs-404-text">${t.notFoundText}</p>`,
-            `<p><a href="/">${t.backHome}</a></p>`,
-          ].join('\n'),
-        })
+        // 404 页同样过插件钩子：ctx.route 固定 '/404'（与 build 口径一致）
+        const pluginCtx: DocsPluginContext = { config, configDir: ctx.configDir, route: '/404' }
+        const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
+        return runTransformHtmlHooks(
+          renderLayout({
+            route: '/',
+            title: t.notFoundTitle,
+            description: '',
+            headings: [],
+            bodyHtml: '',
+            config,
+            assets,
+            pager: { prev: null, next: null },
+            localeRoutes: await currentLocaleRoutes(),
+            // 与 build 的 404 同构：robots noindex
+            noindex: true,
+            // 404 页不存在于侧栏：不传激活值，任何侧栏条目都不高亮
+            sidebarActive: '',
+            // dev 404 同样给可用的搜索入口（索引随 dev 中间件可用）
+            searchReady: config.search !== false,
+            searchDev: config.search !== false,
+            bodyOverride: [
+              `<h1>404</h1>`,
+              `<p class="docs-404-text">${t.notFoundText}</p>`,
+              `<p><a href="/">${t.backHome}</a></p>`,
+            ].join('\n'),
+            extraHead,
+          }),
+          config.plugins,
+          pluginCtx,
+        )
       }
 
       /* ── dev 站内搜索：后台轻量索引（临时目录）+ /pagefind/* 中间件 ──────────
@@ -285,7 +303,11 @@ async function createSiteViteServer(
           const page = file.endsWith('.html')
             ? renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
             : pipeline.render(await readFile(file, 'utf8'), route, locale)
-          // 索引副本不带脚本资源（爬虫只读 HTML 正文与声明式属性）
+          // 索引副本不带脚本资源（爬虫只读 HTML 正文与声明式属性）；
+          // 这里刻意不跑插件 transformHead / transformHtml：本 renderLayout 仅产出
+          // dev 搜索索引的内部 HTML 副本（写临时目录供 Pagefind 爬取建索引用），
+          // 不是返回给用户的响应——用户页面走上方 renderRoute / notFoundHtml 已过
+          // 钩子；给索引副本再注入横幅等装饰只会污染搜索摘要，无收益。
           const html = renderLayout({
             ...page,
             config,
@@ -712,15 +734,13 @@ async function createSiteViteServer(
 }
 
 /**
- * 配置是否含函数型扩展字段（当前为 `markdown.config`；`plugins` 数组预留给
- * 后续插件钩子批次）。JSON.stringify 会静默丢弃函数字段——只改函数体保存时
- * 序列化结果不变，若照走 JSON 相等去重会误判「配置未变」跳过重载，函数型
- * 配置因此永不参与该去重分支。
+ * 配置是否含函数型扩展字段（`markdown.config` 与 `plugins` 数组）。
+ * JSON.stringify 会静默丢弃函数字段——只改函数体保存时序列化结果不变，若照走
+ * JSON 相等去重会误判「配置未变」跳过重载，函数型配置因此永不参与该去重分支。
  */
 function hasFunctionConfig(cfg: DocsConfig): boolean {
   if (Boolean(cfg.markdown?.config)) return true
-  const plugins = (cfg as { plugins?: unknown }).plugins
-  return Array.isArray(plugins) && plugins.length > 0
+  return Array.isArray(cfg.plugins) && cfg.plugins.length > 0
 }
 
 /**

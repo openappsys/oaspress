@@ -227,6 +227,7 @@ export default {
 | `lastUpdated` | `boolean` | 显示「最后更新」时间（源文件的 git 最后一次提交时间），默认 `false`；与 `editLink` 同排两端对齐展示。需要 git 环境（非 git 仓 / 取不到时间静默不显示，绝不影响构建）。 |
 | `ignoreDeadLinks` | `boolean \| string[]` | 构建期内部死链检查，默认开启（见下方「构建期死链检查」）：`true` 完全跳过检查；字符串数组为豁免名单——每个模式与链接完整 `href` 或其去掉 hash / query 的路径部分精确相等，以 `*` 结尾则做前缀匹配（如 `'/archive/*'` 豁免 `/archive/` 下全部链接），空字符串模式被过滤。发现死链时 `build` 失败并逐条列出源页面、链接与原因（exit 1）。 |
 | `markdown` | `{ options?, config? }` | markdown 管线扩展（站点级）。`options.html` / `options.linkify` 覆盖底层 markdown-it 基础开关（缺省均为 `true`）；`config(md)` 钩子拿到管线内部的 markdown-it 实例，可注册自定义插件、覆写渲染规则或追加 core 规则——在框架全部内置规则（表格、标题锚点、容器、代码组、脚注、提示块、任务列表、代码高亮）**之后**执行，方便覆写。dev 下修改 `config` 函数体保存会自动触发重建重载（函数型配置不走 JSON 相等的去重判断）。 |
+| `plugins` | `DocsPlugin[]` | 站点生命周期插件数组（按数组顺序串行执行）：`transformHead(ctx)` 返回追加到 `<head>` 的标签（渲染在配置级 `head` 之后、页级 frontmatter `head` 之前；经白名单清洗转义；非 script 标签 SPA 换页自动同步、script 不重复执行）；`transformHtml(html, ctx)` 接收完整 HTML 返回新 HTML（返回非字符串视为不变更；build 下发生在写文件与死链检查之前，插件注入的内部 `<a>` 链接同样被死链检查覆盖）；`buildEnd(ctx)` 仅 `oaspress build` 全部产物落盘且死链检查通过后执行一次（dev 不触发），适合产出 RSS / 附加静态文件。某个钩子抛错 → 构建失败（exit 1），错误信息含插件名（`name` 缺省用 `plugin-<序号>` 占位）与原始原因。dev 下修改插件函数体保存自动热重载。与 `markdown.config` 的分工：markdown-it 插件走 `markdown.config`，HTML / head / 构建收尾扩展走 `plugins`。详见「插件与生命周期钩子（plugins）」。 |
 
 ## 构建期死链检查
 
@@ -249,6 +250,83 @@ export default {
 多语言站建议每个 locale 配齐真实存在的 sidebar 链接（locale 侧栏回退产生的未
 翻译页死链会被本检查直接拦截）；确需保留的例外用 `ignoreDeadLinks` 精确豁免，
 不建议直接 `true` 全关。
+
+## 插件与生命周期钩子（`plugins`）
+
+`plugins` 数组给站点挂生命周期插件，**按数组顺序串行执行**；适合注入 head 标签
+（统计 / 字体预加载 / 验证 meta）、改写产出 HTML（横幅 / 装饰 / 结构调整）、
+构建收尾产出附加文件（RSS / JSON feed / 重建索引通知）。
+
+```ts
+import type { DocsConfig, DocsPlugin } from 'oaspress'
+
+// 插件就是一个普通对象：name 用于报错定位，三个钩子全部可选
+const analytics: DocsPlugin = {
+  name: 'analytics',
+  // 返回追加到 <head> 的标签（可 async；经 tag 白名单清洗与 script 防闭合转义）
+  transformHead(ctx) {
+    return [
+      ['meta', { name: 'plausible-site', content: 'docs.example.com' }],
+      // script 仅在页面首次直接加载时执行一次，SPA 换页不重复注入、不重复执行
+      ['script', { defer: '' }, '/* 统计脚本 */'],
+    ]
+  },
+}
+
+const banner: DocsPlugin = {
+  name: 'banner',
+  // 接收完整 HTML 返回新 HTML（可 async；返回非字符串视为不变更）
+  transformHtml(html, ctx) {
+    // ctx.route：正常页是页面规范路由（如 /guide/a），404 页固定 '/404'
+    const notice = `<div class="site-banner">维护公告</div>`
+    return html.replace('</main>', `${notice}\n</main>`)
+  },
+}
+
+const feed: DocsPlugin = {
+  name: 'feed',
+  // 仅 oaspress build 全部产物落盘且死链检查通过后执行一次（dev 不触发）
+  async buildEnd(ctx) {
+    const { writeFile } = await import('node:fs/promises')
+    const { join } = await import('node:path')
+    await writeFile(
+      join(ctx.outDir, 'feed.json'),
+      JSON.stringify({ pages: ctx.routes, generatedAt: new Date().toISOString() }),
+      'utf8',
+    )
+  },
+}
+
+export default {
+  // ...
+  plugins: [analytics, banner, feed],
+} satisfies DocsConfig
+```
+
+### 执行时机与顺序
+
+| 钩子 | 执行时机 | dev | build |
+| --- | --- | --- | --- |
+| `transformHead` | 每页渲染时，产物插在配置级 `head` 之后、页级 frontmatter `head` 之前 | ✅ | ✅ |
+| `transformHtml` | 每页 layout 产出的完整 HTML 上，按数组顺序串行（前一个的输出是后一个的输入） | ✅ | ✅（在写文件与死链检查**之前**） |
+| `buildEnd` | 全部产物落盘且死链检查**通过后**执行一次 | ❌ 不触发 | ✅ |
+
+- **顺序可组合**：后一个插件 `transformHtml` 拿到的是前一个改写后的 HTML（可依赖前序插件插入的占位符继续替换）。
+- **死链检查覆盖插件注入的链接**：`transformHtml` 发生在写文件与死链检查之前，插件往正文注入的内部 `<a>` 链接同样被默认死链检查校验——注入坏链会让构建失败（这正是想要的门禁效果）。
+- **错误定位**：某个插件钩子抛错 → 构建失败（exit 1），错误信息含插件名（`name` 缺省用 `plugin-<序号>` 占位，序号从 0 开始）与原始原因，如 `插件 bad-plugin 的 transformHtml 执行失败：boom`（原始错误经 `cause` 保留）。
+- **dev 热重载**：dev 下修改插件函数体保存会自动触发热重载（函数型配置不走 JSON 相等的去重判断），无需重启。
+
+### SPA 换页同步边界（诚实边界）
+
+- 插件 `transformHead` 产出的**非 script 标签**（meta / link / style）带同步标记，SPA 换页随新页 HTML 自动同步；**script 仅页面首次直接加载时执行一次**，换页不重复注入、不重复执行（与配置级 / 页级 head script 同一安全规则）。
+- 插件 `transformHtml` 对服务端输出的完整 HTML 生效：dev 下浏览器 SPA 换页 / 内容热更新重新 fetch 页面 HTML 时同样已应用（客户端按既有范围同步内容区 / TOC / 上下页 / 页脚 / head 元信息）。
+- 注入节点建议放进 `<head>` 或 `main.docs-content` **内部**（SPA 换页同步范围）——如上例把横幅插在 `</main>` 之前，换页后新页同样带有横幅。往 body 壳骨架之外插入的常驻节点不在同步范围内，仅整页直载一致；这类需求请优先考虑注入 head 样式或内容区内部节点。
+
+### 与 `markdown.config` 的分工
+
+- markdown-it 插件 / 渲染规则覆写（改 **markdown 源 → 正文 HTML** 的管线）走 `markdown.config(md)`；
+- **产出 HTML / head / 构建收尾**的扩展（改 layout 之后的最终 HTML、追加 head 标签、构建后产出文件）走 `plugins`。
+两者可并存：先 `markdown.config` 改正文管线，再 `plugins.transformHtml` 改整页产物。
 
 ## 左侧边栏
 
@@ -974,7 +1052,9 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 
 ## 非目标（M0 不做）
 
-版本化、插件系统、MDX/组件式 markdown 扩展。
+版本化、npm 插件包市场与版本化插件（已支持基础生命周期钩子 `plugins`：
+transformHead / transformHtml / buildEnd，以及 `markdown.config` 钩子）、
+MDX/组件式 markdown 扩展。
 这些属于后续里程碑。
 
 ## 已知限制（当前实现）

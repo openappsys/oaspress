@@ -342,6 +342,69 @@ export interface MarkdownPipelineConfig {
   config?: (md: MarkdownIt) => void
 }
 
+/**
+ * 生命周期钩子的上下文（`transformHead` / `transformHtml` 共用）。
+ */
+export interface DocsPluginContext {
+  /** 站点生效配置（归一后）。 */
+  config: DocsConfig
+  /** 配置文件所在目录。 */
+  configDir: string
+  /**
+   * 当前渲染页面的规范路由：正常页为页面路由（如 `/guide/a`），
+   * 404 页固定为 `'/404'`。
+   */
+  route: string
+}
+
+/**
+ * `buildEnd` 钩子的上下文：仅在 `oaspress build` 全部产物落盘且死链检查
+ * 通过后触发一次（dev 不触发）。
+ */
+export interface DocsPluginBuildEndContext {
+  /** 站点生效配置（归一后）。 */
+  config: DocsConfig
+  /** 配置文件所在目录。 */
+  configDir: string
+  /** 构建输出目录绝对路径。 */
+  outDir: string
+  /** 正常构建页数（不含 404）。 */
+  pageCount: number
+  /** 全部正常页面规范路由列表（不含 404）。 */
+  routes: readonly string[]
+}
+
+/**
+ * 站点生命周期插件（`DocsConfig.plugins` 数组项）：按数组顺序串行执行。
+ *
+ * - `transformHead` / `transformHtml` 在 build 与 dev 全链路一致生效
+ *   （dev 修改插件函数体保存会触发热重载）；
+ * - `buildEnd` 仅 `oaspress build` 触发，dev 不触发；
+ * - 某个插件抛错 → 构建失败（exit 1），错误信息含插件名（`name` 缺省用
+ *   `plugin-<序号>` 占位，序号从 0 开始）与原始原因。
+ */
+export interface DocsPlugin {
+  /** 插件名（出错时报错信息定位用；缺省报错用 `plugin-<序号>` 占位）。 */
+  name?: string
+  /**
+   * 返回追加到 `<head>` 的标签列表（可 async）。渲染位置在配置级 `head`
+   * 之后、页级 frontmatter `head` 之前；返回值经 head 白名单清洗与 script
+   * 内容防闭合转义；非 script 标签 SPA 换页自动同步、script 不重复执行。
+   */
+  transformHead?(ctx: DocsPluginContext): HeadTag[] | undefined | void | Promise<HeadTag[] | undefined | void>
+  /**
+   * 接收完整 HTML 返回新 HTML（可 async）。返回非字符串视为不变更；
+   * 按 plugins 数组顺序串行执行。build 下发生在写文件与死链检查之前——
+   * 插件注入的内部 `<a>` 链接同样被默认死链检查覆盖。
+   */
+  transformHtml?(html: string, ctx: DocsPluginContext): string | void | Promise<string | void>
+  /**
+   * 仅 `oaspress build` 全部产物落盘且死链检查通过后执行一次（dev 不触发），
+   * 适合产出 RSS / 附加静态文件；抛错使构建失败（exit 非零）。
+   */
+  buildEnd?(ctx: DocsPluginBuildEndContext): void | Promise<void>
+}
+
 /** oaspress.config.ts 的 default 导出类型。 */
 export interface DocsConfig {
   /** 站点标题（顶栏与页面 title 后缀）。 */
@@ -532,6 +595,29 @@ export interface DocsConfig {
    * 执行，方便覆写）。dev 下修改 `config` 函数体保存会自动重建重载生效。
    */
   markdown?: MarkdownPipelineConfig
+  /**
+   * 站点生命周期插件数组（按顺序串行执行；站点级，不按语言分别覆写）：
+   * - `transformHead(ctx)`：返回追加到 `<head>` 的标签（`HeadTag[]`，可 async），
+   *   渲染位置在配置级 `head` 之后、页级 frontmatter `head` 之前；返回值经
+   *   head 白名单清洗（tag 限 meta / link / style / script + 属性名白名单）与
+   *   script 内容防闭合转义。非 script 标签带同步标记，SPA 换页随新页 HTML
+   *   自动同步；script 仅页面首次直接加载时执行一次，换页不重复注入、不重复执行。
+   * - `transformHtml(html, ctx)`：接收完整 HTML 返回新 HTML（可 async；返回
+   *   非字符串视为不变更），按数组顺序串行执行。build 与 dev 全链路一致生效
+   *   （dev 下 SPA 换页 / 内容热更新重新 fetch 页面 HTML 时同样已应用）；
+   *   build 下发生在写文件与死链检查之前——插件注入的内部 `<a>` 链接同样被
+   *   默认死链检查覆盖。建议把注入节点放进 `<head>` 或 `main.docs-content`
+   *   内部（换页同步范围），body 壳骨架之外的常驻节点仅整页直载一致。
+   * - `buildEnd(ctx)`：仅 `oaspress build` 全部产物落盘且死链检查通过后执行
+   *   一次（dev 不触发），适合产出 RSS / 附加静态文件；抛错使构建失败。
+   *
+   * 某个插件钩子抛错时构建失败（exit 1），错误信息含插件名（`name` 缺省用
+   * `plugin-<序号>` 占位，序号从 0 开始）与原始原因。dev 下修改插件函数体
+   * 保存会自动触发热重载（函数型配置不走 JSON 相等的去重判断）。
+   * 与 `markdown.config` 的分工：markdown-it 插件走 `markdown.config`，
+   * HTML / head / 构建收尾扩展走 `plugins`。
+   */
+  plugins?: DocsPlugin[]
 }
 
 /** 页内标题（h2/h3），用于右侧目录。 */

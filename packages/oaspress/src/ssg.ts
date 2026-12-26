@@ -15,6 +15,7 @@ import { buildSearchIndex } from './search-index.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, userClientEntryPath } from './client-plugin.js'
 import { resolvePageMetaExtras } from './page-meta.js'
 import { collectDeadLinks } from './dead-links.js'
+import { runBuildEndHooks, runTransformHeadHooks, runTransformHtmlHooks } from './plugins.js'
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -418,20 +419,30 @@ export async function buildSite(options: {
       styles: pageStyles.map((css) => rel + css),
     }
     const mdFile = mdSourceByRoute.get(page.route)?.file
-    const html = renderLayout({
-      ...page.rendered,
-      config,
-      assets,
-      pager: buildPager(effectiveSidebar(locale, config), page.route),
-      localeRoutes,
-      // markdown 镜像 href 按真实源文件路径给出（如 /components → components/index.md），
-      // 保证 head alternate 与实际落盘的镜像文件一致
-      markdownHref: mdFile ? `/${path.relative(contentDir, mdFile).replace(/\\/g, '/')}` : undefined,
-      // 索引在本函数末尾随构建产出：入口地址交给客户端动态加载
-      searchReady: config.search !== false,
-      // 编辑此页 / 最后更新（按源文件解析；404 页不传）
-      pageMeta: resolvePageMetaExtras(config, configDir, sourceFileByRoute.get(page.route)),
-    })
+    // 插件钩子（transformHead → renderLayout 注入 head → transformHtml）：
+    // transformHtml 发生在写文件与死链检查之前，插件注入的内部 <a> 链接
+    // 同样被默认死链检查覆盖
+    const pluginCtx = { config, configDir, route: page.route }
+    const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
+    const html = await runTransformHtmlHooks(
+      renderLayout({
+        ...page.rendered,
+        config,
+        assets,
+        pager: buildPager(effectiveSidebar(locale, config), page.route),
+        localeRoutes,
+        // markdown 镜像 href 按真实源文件路径给出（如 /components → components/index.md），
+        // 保证 head alternate 与实际落盘的镜像文件一致
+        markdownHref: mdFile ? `/${path.relative(contentDir, mdFile).replace(/\\/g, '/')}` : undefined,
+        // 索引在本函数末尾随构建产出：入口地址交给客户端动态加载
+        searchReady: config.search !== false,
+        // 编辑此页 / 最后更新（按源文件解析；404 页不传）
+        pageMeta: resolvePageMetaExtras(config, configDir, sourceFileByRoute.get(page.route)),
+        extraHead,
+      }),
+      config.plugins,
+      pluginCtx,
+    )
     const outFile =
       page.route === '/' ? path.join(outDir, 'index.html') : path.join(outDir, page.route, 'index.html')
     await mkdir(path.dirname(outFile), { recursive: true })
@@ -447,8 +458,10 @@ export async function buildSite(options: {
   const rootLocale = locales[0]!
   const t404 = effectiveUiStrings(rootLocale)
   const rel = relPrefix('/')
-  await writeFile(
-    path.join(outDir, '404.html'),
+  // 404 页同样过插件钩子（ctx.route 固定 '/404'，与正常页区分）
+  const pluginCtx404 = { config, configDir, route: '/404' }
+  const extraHead404 = await runTransformHeadHooks(config.plugins, pluginCtx404)
+  const html404 = await runTransformHtmlHooks(
     renderLayout({
       route: '/',
       title: t404.notFoundTitle,
@@ -475,9 +488,12 @@ export async function buildSite(options: {
         `<p class="docs-404-text">${t404.notFoundText}</p>`,
         `<p><a href="/">${t404.backHome}</a></p>`,
       ].join('\n'),
+      extraHead: extraHead404,
     }),
-    'utf8',
+    config.plugins,
+    pluginCtx404,
   )
+  await writeFile(path.join(outDir, '404.html'), html404, 'utf8')
 
   // ── SEO / 发现性产出（404 不进 sitemap；siteUrl 缺省时跳过依赖绝对 URL 的输出）──
   const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
@@ -588,6 +604,16 @@ export async function buildSite(options: {
     throw err
   }
   console.log(`oaspress links: 死链检查通过（${deadLinks.checkedLinks} 个链接 / ${deadLinks.checkedPages} 个页面）`)
+
+  // 插件 buildEnd：仅在全部产物落盘且死链检查通过后执行一次（dev 不触发）；
+  // 抛错自然向上使构建失败（exit 非零）
+  await runBuildEndHooks(config.plugins, {
+    config,
+    configDir,
+    outDir,
+    pageCount: pages.length,
+    routes: pages.map((page) => page.route),
+  })
 
   return {
     outDir,
