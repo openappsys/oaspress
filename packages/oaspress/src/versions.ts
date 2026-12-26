@@ -304,16 +304,47 @@ export function resolveCurrentVersionLabel(config: DocsConfig): string {
 }
 
 /**
+ * 从 allRoutes 过滤出属于某本地版本命名空间的全部路由（内部纯 helper）：
+ * 每条路由剥离语言前缀段（首段是 locale 目录键时）后，首段 === prefix 即命中。
+ * 返回顺序：root 语言版本路由在前、各语言版本路由在后，各自按字典序排列——
+ * 优先把用户缺省语言（root）的真实路由作为末级回退目标，且整体确定可复现。
+ */
+function routesForLocalVersion(
+  allRoutes: ReadonlySet<string>,
+  prefix: string,
+  localeDirKeys: readonly string[],
+): string[] {
+  const rootRoutes: string[] = []
+  const localized: string[] = []
+  for (const route of allRoutes) {
+    const segs = route.split('/').filter(Boolean)
+    if (segs.length === 0) continue
+    if (localeDirKeys.includes(segs[0]!)) {
+      if (segs.length > 1 && segs[1] === prefix) localized.push(route)
+    } else if (segs[0] === prefix) {
+      rootRoutes.push(route)
+    }
+  }
+  return [...rootRoutes.sort(), ...localized.sort()]
+}
+
+/**
  * 版本切换下拉菜单项计算（纯函数，build 与 dev 共用同一口径）：
  * - 菜单第 0 项固定为当前主版本，其后按 `versions.items` 顺序（外链项 value =
  *   item.href，kind 由渲染层标为 action）；
  * - 先从当前路由剥离语言前缀再剥离版本前缀得到核心内页路由 coreRoute；
  *   当前路由属于某本地版本空间时，该版本菜单项勾选（宿主 value = 其目标值）；
- * - 每个菜单项目的 URL 按回退链取**真实存在的路由**（零 404）：
- *   ① 目标版本同语言对应页（路由集合含）→ ② 目标版本同语言首页（路由集合含）
- *   → ③ 目标版本 root 语言首页 `/{prefix}`；当前主版本项同理（同语言对应页 →
- *   同语言首页 → 站点根 `/`）。
+ * - 每个站内菜单项目的 URL 按回退链取**真实存在的路由**（零死链——每一级都必须
+ *   通过 `allRoutes.has` 校验，否则继续降级）：
+ *   本地版本项 ① 同语言对应页 → ② 同语言版本首页 → ③ root 语言版本首页
+ *   `/{prefix}` → ④ 该版本真实存在的第一个路由（`routesForLocalVersion` 排序
+ *   后首项，root 语言优先）→ ⑤ 该版本一个页面路由都没有（空版本目录）时跳过
+ *   该项不生成菜单项（绝不塞死链进菜单 JSON）；
+ *   当前主版本项 ① 同语言对应页 → ② 同语言首页 → ③ 站点根 `/` → ④ 全部路由中
+ *   不属于任何本地版本命名空间的第一个已排序路由（主版本页面；全空才回落
+ *   排序后 `allRoutes` 首个元素；`allRoutes` 为空才用 `'/'`）。
  *
+ * 保证：只要 `allRoutes` 非空，每个非外链菜单项 `value` 都满足 `allRoutes.has(value)`。
  * `allRoutes`：全部已构建页面路由集合（主站 + 全部本地版本页的完整路由）。
  */
 export function computeVersionSwitchLinks(
@@ -323,7 +354,7 @@ export function computeVersionSwitchLinks(
 ): VersionMenuEntry[] {
   const versions = config.versions
   if (!versions || versions.items.length === 0) return []
-  const { locales } = resolveLocales(config)
+  const { locales, localeDirKeys } = resolveLocales(config)
   const locale = localeForRoute(locales, currentRoute)
   const localePrefix = locale.prefix
   const inner = stripLocalePrefix(locale, currentRoute)
@@ -340,10 +371,21 @@ export function computeVersionSwitchLinks(
   }
   const suffix = coreRoute === '/' ? '' : coreRoute
 
-  // 菜单第 0 项：当前主版本（同语言对应页 → 同语言首页 → 站点根）
+  // 菜单第 0 项：当前主版本回退链（见上方 JSDoc ①②③④，全部真实路由）
   let mainTarget = `${localePrefix}${suffix}`
   if (!allRoutes.has(mainTarget)) mainTarget = localePrefix === '' ? '/' : localePrefix
   if (!allRoutes.has(mainTarget)) mainTarget = '/'
+  if (!allRoutes.has(mainTarget)) {
+    // ④ 不属于任何本地版本命名空间的第一个已排序路由（主版本页面）
+    const localPrefixes = localVersionPrefixes(config)
+    const sorted = [...allRoutes].sort()
+    const mainRoute = sorted.find((route) => {
+      const segs = route.split('/').filter(Boolean)
+      const innerSegs = segs.length > 0 && localeDirKeys.includes(segs[0]!) ? segs.slice(1) : segs
+      return !localPrefixes.includes(innerSegs[0] ?? '')
+    })
+    mainTarget = mainRoute ?? sorted[0] ?? '/'
+  }
   const entries: VersionMenuEntry[] = [{ label: resolveCurrentVersionLabel(config), value: mainTarget }]
 
   for (const item of versions.items) {
@@ -352,18 +394,56 @@ export function computeVersionSwitchLinks(
       continue
     }
     const prefix = item.prefix!
-    // 回退链：同语言对应页 → 同语言版本首页 → root 语言版本首页
+    // 回退链：同语言对应页 → 同语言版本首页 → root 语言版本首页 → 该版本真实
+    // 存在的第一个路由；空版本目录（一个页面路由都没有）→ 跳过该项不生成死链
     let target = `${localePrefix}/${prefix}${suffix}`
     if (!allRoutes.has(target)) target = `${localePrefix}/${prefix}`
     if (!allRoutes.has(target)) target = `/${prefix}`
+    if (!allRoutes.has(target)) {
+      const versionRoutes = routesForLocalVersion(allRoutes, prefix, localeDirKeys)
+      if (versionRoutes.length === 0) continue
+      target = versionRoutes[0]!
+    }
     entries.push({ label: item.label, value: target })
   }
   return entries
 }
 
-/** 版本下拉宿主上的本地版本 prefix 清单（顺序与菜单第 1..N 项对齐）。 */
+/**
+ * 本地版本 prefix 成员清单（供客户端判断当前路径所属版本前缀用；与菜单下标
+ * 无一一对应关系，客户端须按目标 URL 命名空间匹配）。
+ */
 export function localVersionPrefixes(config: DocsConfig): string[] {
   return (config.versions?.items ?? [])
     .filter((item) => item.prefix !== undefined)
     .map((item) => item.prefix!)
+}
+
+/**
+ * 检测本地版本 prefix 与主内容顶层路由段同名冲突（纯函数，build 与 dev 启动共用）：
+ * 主内容页面的顶层路径段（语言目录下的首段，如 `/en/v1/x` 的 `v1`）与任一本地
+ * 版本 prefix 相同 → 版本页与主内容页会写同一 dist 路径（build 静默互相覆盖、
+ * dev 互抢路由）。返回冲突 prefix 的排序清单（去重），无冲突返回空数组。
+ */
+export function findMainVersionRouteConflicts(
+  mainFiles: readonly string[],
+  contentDir: string,
+  config: DocsConfig,
+): string[] {
+  const localPrefixes = new Set(localVersionPrefixes(config))
+  if (localPrefixes.size === 0) return []
+  const { localeDirKeys } = resolveLocales(config)
+  const conflicts = new Set<string>()
+  for (const file of mainFiles) {
+    const route = routeFromPath(contentDir, file, localeDirKeys)
+    const segs = route.split('/').filter(Boolean)
+    if (segs.length === 0) continue
+    const candidate = localeDirKeys.includes(segs[0]!)
+      ? segs.length > 1
+        ? segs[1]
+        : undefined
+      : segs[0]
+    if (candidate !== undefined && localPrefixes.has(candidate)) conflicts.add(candidate)
+  }
+  return [...conflicts].sort()
 }

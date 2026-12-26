@@ -4,16 +4,20 @@
  * 随机端口（不碰 5175 / 4180 运行中进程）：
  *  1. build 产物：版本页路由（版本前缀在语言前缀之后）、主扫描排除嵌套版本目录（无双份路由）、
  *     sitemap / canonical / og:url 覆盖版本页、版本页侧栏 / 上下页 / 面包屑在版本空间内闭环、
- *     llms 与 .md 镜像不收录版本内容、版本切换下拉 SSR（5 项菜单 / 外链 action / 勾选态）；
+ *     llms 与 .md 镜像不收录版本内容、版本切换下拉 SSR（5 项菜单 / 外链项排最前 / 勾选态）、
+ *     版本 prefix 与主内容顶层段同名冲突 build 明确报错；
  *  2. preview 浏览器：真鼠标点击切换版本（SPA 换页 / 回退版本首页 / 外链新窗口捕获）、
  *     多语言组合路由（en 页切版本回退 root 语言首页 / 命中 en 版本页）、
+ *     外链项在前时版本页触发器 / 宿主 value / 菜单勾选都落在正确版本（不下标错位）、
  *     菜单全部站内目标 fetch 200（零死链）、axe light / dark 0 violation、console 0 告警、截图；
  *  3. dev：版本路由访问、版本目录内容热更新原地生效（window 标记存活 = 未整页刷新）、
- *     配置热重载新增版本自动生效（PID 不变）、.md 镜像一致（版本路由 .md 不服务）、
- *     dev sitemap / llms 与 build 同口径。
+ *     配置热重载新增版本自动生效（PID 不变）、冲突配置热重载保留旧服务并告警、
+ *     版本页增删实时反映到下拉路由集、版本目录穿越编码路径不泄露内容、
+ *     .md 镜像一致（版本路由 .md 不服务）、dev sitemap / llms 与 build 同口径。
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import http from 'node:http'
 import { spawn, spawnSync } from 'node:child_process'
 import net from 'node:net'
 import { fileURLToPath } from 'node:url'
@@ -32,6 +36,7 @@ const SHOTS_DIR = path.join(ROOT, 'scripts', 'tmp-preview-shots', 'versions')
 const TMP = path.join(ROOT, `.tmp-versions-${process.pid}-${Date.now()}`)
 const CONFIG_PATH = path.join(TMP, 'oaspress.config.ts')
 const CONTROL_CONFIG_PATH = path.join(TMP, 'oaspress.control.config.ts')
+const CONFLICT_CONFIG_PATH = path.join(TMP, 'oaspress.conflict.config.ts')
 const DIST = path.join(TMP, 'dist')
 const CONTROL_DIST = path.join(TMP, 'dist-control')
 
@@ -93,13 +98,13 @@ function writeConfig(extraVersionItem) {
     '  versions: {',
     "    currentLabel: 'v1.0',",
     '    items: [',
+    "      { label: '旧版外链', href: 'https://old.example.com/' },",
     "      { label: 'v0.1', prefix: 'v0-1', dir: './versions/v0-1' },",
     "      { label: 'v0.2', prefix: 'v0-2', dir: './versions/v0-2' },",
     "      { label: 'v0.0', prefix: 'v0-0', dir: './content/legacy-v0', sidebar: [{ text: '旧版指南', items: [",
     "        { text: '首页', link: '/' },",
     "        { text: 'X 页', link: '/guide/x' },",
     '      ] }] },',
-    "      { label: '旧版外链', href: 'https://old.example.com/' },",
     extra +
     '    ],',
     '  },',
@@ -107,6 +112,44 @@ function writeConfig(extraVersionItem) {
     '',
   ].join('\n')
   fs.writeFileSync(CONFIG_PATH, src, 'utf8')
+}
+
+/**
+ * 冲突配置：本地版本 prefix `guide` 与主内容顶层段 `guide/` 同名
+ * （其余 items 与主配置一致，prefix 互不重复），dir 指向临时建好的小目录。
+ */
+function writeConflictConfig() {
+  const src = [
+    "import type { DocsConfig } from 'oaspress'",
+    '',
+    'export default {',
+    "  title: 'VersionsSite',",
+    "  lang: 'zh-CN',",
+    "  contentDir: './content',",
+    "  siteUrl: 'https://versions.example.com',",
+    '  sidebar: [{ text: \'指南\', items: [',
+    "    { text: '首页', link: '/' },",
+    "    { text: '开始', link: '/guide/start' },",
+    '  ] }],',
+    '  locales: {',
+    "    root: { label: '简体中文' },",
+    "    en: { label: 'English' },",
+    '  },',
+    "  version: { text: 'v1.0.0' },",
+    '  versions: {',
+    "    currentLabel: 'v1.0',",
+    '    items: [',
+    "      { label: '旧版外链', href: 'https://old.example.com/' },",
+    "      { label: 'v0.1', prefix: 'v0-1', dir: './versions/v0-1' },",
+    "      { label: 'v0.2', prefix: 'v0-2', dir: './versions/v0-2' },",
+    "      { label: 'v0.0', prefix: 'v0-0', dir: './content/legacy-v0' },",
+    "      { label: '指南冲突版', prefix: 'guide', dir: './versions/conflict-guide' },",
+    '    ],',
+    '  },',
+    '} satisfies DocsConfig',
+    '',
+  ].join('\n')
+  fs.writeFileSync(CONFLICT_CONFIG_PATH, src, 'utf8')
 }
 
 function writeControlConfig() {
@@ -155,12 +198,16 @@ function writeContent() {
   fs.mkdirSync(path.join(TMP, 'versions', 'v0-2', 'en', 'guide'), { recursive: true })
   fs.writeFileSync(path.join(TMP, 'versions', 'v0-2', 'index.md'), md('v0.2 首页', 'OLD_V02_HOME_MARK'), 'utf8')
   fs.writeFileSync(path.join(TMP, 'versions', 'v0-2', 'guide', 'start.md'), md('v0.2 开始', 'OLD_V02_START_MARK'), 'utf8')
+  fs.writeFileSync(path.join(TMP, 'versions', 'v0-2', 'guide', 'shared-live.md'), md('v0.2 共享页', 'SHARED_LIVE_V02_MARK'), 'utf8')
   fs.writeFileSync(path.join(TMP, 'versions', 'v0-2', 'en', 'index.md'), md('v0.2 Home', 'OLD_V02_HOME_MARK'), 'utf8')
   fs.writeFileSync(path.join(TMP, 'versions', 'v0-2', 'en', 'guide', 'start.md'), md('v0.2 Get started', 'OLD_V02_START_MARK'), 'utf8')
   // 版本 C（嵌套在 contentDir 内部）：验证主扫描排除，不产生 /legacy-v0 双份路由
   fs.mkdirSync(path.join(TMP, 'content', 'legacy-v0', 'guide'), { recursive: true })
   fs.writeFileSync(path.join(TMP, 'content', 'legacy-v0', 'index.md'), md('v0.0 首页', 'OLD_V00_HOME_MARK'), 'utf8')
   fs.writeFileSync(path.join(TMP, 'content', 'legacy-v0', 'guide', 'x.md'), md('v0.0 X', 'OLD_V00_X_MARK'), 'utf8')
+  // 冲突版本目录（build / dev 冲突检查的目标目录；冲突报错前不会被扫描）
+  fs.mkdirSync(path.join(TMP, 'versions', 'conflict-guide'), { recursive: true })
+  fs.writeFileSync(path.join(TMP, 'versions', 'conflict-guide', 'index.md'), md('冲突版本首页', 'CONFLICT_GUIDE_HOME_MARK'), 'utf8')
 }
 
 const spawned = []
@@ -265,6 +312,7 @@ async function main() {
   writeContent()
   writeConfig(false)
   writeControlConfig()
+  writeConflictConfig()
 
   /* ── 断言组 1：build 产物与 SEO / sitemap / llms / 死链 ─────────────────── */
   const build1 = runCli(['build', '--config', CONFIG_PATH])
@@ -383,6 +431,19 @@ async function main() {
       !controlIndex.includes('docs-version-dropdown'),
   )
 
+  // build 冲突报错：本地版本 prefix 与主内容顶层段同名 → 非零退出 + 清晰中文错误
+  const conflictBuild = spawnSync(process.execPath, [CLI_PATH, 'build', '--config', CONFLICT_CONFIG_PATH], {
+    cwd: TMP,
+    encoding: 'utf8',
+    timeout: 120000,
+  })
+  const conflictOutput = `${conflictBuild.stdout ?? ''}\n${conflictBuild.stderr ?? ''}`
+  check(
+    'build 版本 prefix 与主内容段同名冲突：非零退出且报错含段名与「冲突」',
+    conflictBuild.status !== 0 && conflictOutput.includes('guide') && conflictOutput.includes('冲突'),
+    `status=${conflictBuild.status} tail=${conflictOutput.slice(-220).replace(/\n/g, ' | ')}`,
+  )
+
   /* ── 断言组 2：preview 浏览器真实交互 ──────────────────────────────────── */
   const previewPort = await findFreePort()
   const preview = startLongCli(['preview', '--config', CONFIG_PATH, '--port', String(previewPort)])
@@ -449,12 +510,12 @@ async function main() {
   check('真鼠标点击触发器打开菜单（portal 面板可见）', menuVisible)
   const menuRead = await readMenu()
   check(
-    '菜单项文案含当前版与全部版本（v1.0 / v0.1 / v0.2 / v0.0 / 旧版外链）',
+    '菜单项文案顺序（外链在前不占版本下标）：v1.0 / 旧版外链 / v0.1 / v0.2 / v0.0',
     Array.isArray(menuRead) && menuRead.length === 5 &&
-      menuRead.map((i) => i.label).join(',') === 'v1.0,v0.1,v0.2,v0.0,旧版外链',
+      menuRead.map((i) => i.label).join(',') === 'v1.0,旧版外链,v0.1,v0.2,v0.0',
     JSON.stringify(menuRead),
   )
-  check('菜单当前项（v1.0）处于勾选态（aria-checked=true）', menuRead?.[0]?.checked === true)
+  check('菜单第 0 项（当前主版本 v1.0）处于勾选态（aria-checked=true）', menuRead?.[0]?.checked === true)
 
   await page.evaluate(() => { window.__spaMark = 'kept' })
   await clickMenuItem('v0.1')
@@ -502,6 +563,34 @@ async function main() {
   const afterFallbackUrl = new URL(page.url()).pathname
   const afterFallbackText = (await page.textContent('main')) || ''
   check('缺页回退：/only-current 切 v0.1 → 落到版本首页 /v0-1（含 OLD_V01_HOME_MARK）', afterFallbackUrl === '/v0-1' && afterFallbackText.includes('OLD_V01_HOME_MARK'), afterFallbackUrl)
+
+  // 外链项排在版本项前面时客户端 syncVersionDropdown 不得错位指向外链：
+  // 直接打开版本页 → 触发器/宿主 value/勾选项都必须落在 v0.1（旧 bug 会把外链项标 checked）
+  await page.goto(`${previewBase}/v0-1/guide/start`, { waitUntil: 'networkidle' })
+  await openVersionMenu()
+  const v01MenuRead = await readMenu()
+  const checkedLabels = (v01MenuRead ?? []).filter((i) => i.checked).map((i) => i.label)
+  const v01Trigger = (await page.textContent('.docs-version-trigger'))?.trim()
+  const v01HostValue = await page.evaluate(
+    () => document.querySelector('.docs-version-dropdown')?.getAttribute('value') ?? '',
+  )
+  check('直接打开 /v0-1/guide/start：版本下拉触发器文字为 v0.1（非外链 label）', v01Trigger === 'v0.1', `trigger=${v01Trigger}`)
+  check('直接打开版本页：宿主 value 以 /v0-1 开头（不是 https://old.example.com/）', v01HostValue.startsWith('/v0-1'), `value=${v01HostValue}`)
+  check(
+    '打开菜单：checked=true 的项恰好是 v0.1（外链项在前不得误导下标勾选）',
+    checkedLabels.length === 1 && checkedLabels[0] === 'v0.1',
+    `checked=${JSON.stringify(checkedLabels)} menu=${JSON.stringify(v01MenuRead)}`,
+  )
+  // 在该页经真实点击菜单切到 v0.2（有对应页 /v0-2/guide/start），覆盖 SPA after-swap 的 syncVersionDropdown
+  await clickMenuItem('v0.2')
+  await page.waitForFunction(() => location.pathname === '/v0-2/guide/start', null, { timeout: 15000 })
+  await page.waitForFunction(() => document.querySelector('main')?.textContent?.includes('OLD_V02_START_MARK'), null, { timeout: 15000 })
+  const v02Trigger = (await page.textContent('.docs-version-trigger'))?.trim()
+  const v02HostValue = await page.evaluate(
+    () => document.querySelector('.docs-version-dropdown')?.getAttribute('value') ?? '',
+  )
+  check('SPA 切到 v0.2 后触发器文字为 v0.2（after-swap 重算归属版本）', v02Trigger === 'v0.2', `trigger=${v02Trigger}`)
+  check('SPA 切到 v0.2 后宿主 value 以 /v0-2 开头', v02HostValue.startsWith('/v0-2'), `value=${v02HostValue}`)
 
   // 外链版本：菜单点击新窗口打开（捕获 popup，stub 响应不真实访问外网）
   await page.goto(`${previewBase}/`, { waitUntil: 'networkidle' })
@@ -633,6 +722,106 @@ async function main() {
     Array.isArray(reloadDropdown) && reloadDropdown.length === 6 && reloadDropdown.some((i) => i.label === 'v0.3'),
     JSON.stringify(reloadDropdown?.map((i) => i.label)),
   )
+
+  // dev 热重载遇冲突：保留当前运行中的服务（旧 server 不关闭、PID 不变）+ 输出警告
+  const configBackup = fs.readFileSync(CONFIG_PATH, 'utf8')
+  fs.writeFileSync(CONFIG_PATH, fs.readFileSync(CONFLICT_CONFIG_PATH, 'utf8'), 'utf8')
+  await waitUntil(async () => dev.getOutput().includes('冲突'), {
+    timeoutMs: 25000,
+    intervalMs: 200,
+    label: 'dev 冲突警告出现',
+  })
+  const conflictKeep = await fetchOk(`${devBase}/v0-1/guide/start`)
+  check(
+    '冲突配置热重载：旧服务保留（/v0-1/guide/start 仍 200 且含版本内容）',
+    conflictKeep.status === 200 && conflictKeep.text.includes('OLD_V01_START_MARK'),
+    `status=${conflictKeep.status}`,
+  )
+  check('冲突配置热重载：dev 进程未退出（PID 不变）', dev.child.pid === devPid && dev.child.exitCode === null)
+  // 恢复原配置：还原后重读结果与当前生效配置一致 → 走跳过分支，服务无扰动
+  fs.writeFileSync(CONFIG_PATH, configBackup, 'utf8')
+  await waitUntil(async () => (await fetchOk(`${devBase}/v0-3`)).status === 200, {
+    timeoutMs: 30000,
+    intervalMs: 200,
+    label: '恢复配置后服务仍可用',
+  })
+  const afterRestoreV03 = await fetchOk(`${devBase}/v0-3`)
+  check('冲突恢复：还原原配置后服务继续可用（/v0-3 200）', afterRestoreV03.status === 200, `status=${afterRestoreV03.status}`)
+
+  // dev 版本页增删实时反映到下拉路由集：版本 A 新建与版本 B 同路径页面 → v0.1 项指向真实新页
+  fs.writeFileSync(path.join(TMP, 'versions', 'v0-1', 'guide', 'shared-live.md'), md('v0.1 共享页', 'SHARED_LIVE_V01_MARK'), 'utf8')
+  let sharedAddedValue = null
+  await waitUntil(async () => {
+    const r = await fetchOk(`${devBase}/v0-2/guide/shared-live`)
+    if (r.status !== 200) return false
+    const items = dropdownItems(r.text)
+    const v01 = (items ?? []).find((i) => i.label === 'v0.1')
+    sharedAddedValue = v01?.value
+    return v01?.value === '/v0-1/guide/shared-live'
+  }, { timeoutMs: 15000, intervalMs: 300, label: '新增版本 A 页面后 v0.1 项指向真实对应页' })
+  check(
+    '新增 /v0-1/guide/shared-live 后：/v0-2/guide/shared-live 下拉 v0.1 项指向真实新页（非回退 /v0-1）',
+    sharedAddedValue === '/v0-1/guide/shared-live',
+    `value=${sharedAddedValue}`,
+  )
+  // 删除版本 A 页面 → 清单刷新 → v0.1 项回退 /v0-1
+  fs.rmSync(path.join(TMP, 'versions', 'v0-1', 'guide', 'shared-live.md'))
+  let sharedRemovedValue = null
+  await waitUntil(async () => {
+    const r = await fetchOk(`${devBase}/v0-2/guide/shared-live`)
+    if (r.status !== 200) return false
+    const items = dropdownItems(r.text)
+    const v01 = (items ?? []).find((i) => i.label === 'v0.1')
+    sharedRemovedValue = v01?.value
+    return v01?.value === '/v0-1'
+  }, { timeoutMs: 15000, intervalMs: 300, label: '删除版本 A 页面后 v0.1 项回退 /v0-1' })
+  check(
+    '删除 /v0-1/guide/shared-live 后：下拉 v0.1 项回退到 /v0-1（版本清单已刷新）',
+    sharedRemovedValue === '/v0-1',
+    `value=${sharedRemovedValue}`,
+  )
+
+  // 目录穿越加固（dev）：版本目录外哨兵文件经编码穿越路径不可达（node:http 裸 path 请求）
+  const sentinelFile = path.join(TMP, 'versions', 'outside-v-sentinel.md')
+  fs.writeFileSync(sentinelFile, 'VERSION_OUTSIDE_SENTINEL_MARKER', 'utf8')
+  const rawGetOn = (hostname, rawPath) =>
+    new Promise((resolve) => {
+      const req = http.request({ hostname, port: devPort, path: rawPath, method: 'GET', timeout: 8000 }, (res) => {
+        let body = ''
+        res.on('data', (c) => { body += c.toString() })
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body }))
+      })
+      req.on('error', (e) => resolve({ status: 0, body: '', err: String(e && e.message ? e.message : e) }))
+      req.on('timeout', () => { req.destroy(); resolve({ status: 0, body: '', err: 'timeout' }) })
+      req.end()
+    })
+  // dev 包装进程缺省绑 localhost（本机可能只监听 IPv6 ::1 回环）：按
+  // localhost → IPv4 → IPv6 顺序尝试，全部失败时把各栈错误一并报出
+  const rawGet = async (rawPath) => {
+    const attempts = []
+    for (const hostname of ['localhost', '127.0.0.1', '::1']) {
+      const r = await rawGetOn(hostname, rawPath)
+      if (r.status !== 0) return r
+      attempts.push(`${hostname}: ${r.err ?? '?'}`)
+    }
+    return { status: 0, body: '', err: attempts.join(' | ') }
+  }
+  // 健康探针：同一通道先请求真实版本页，确认 rawGet 本身连通（排除假绿）
+  const sanity = await rawGet('/v0-1/guide/start')
+  check(
+    'rawGet 通道健康探针：/v0-1/guide/start 200 且含版本内容',
+    sanity.status === 200 && sanity.body.includes('OLD_V01_START_MARK'),
+    `status=${sanity.status} err=${sanity.err ?? 'none'} len=${sanity.body.length} devExit=${dev.child.exitCode}`,
+  )
+  const trav1 = await rawGet('/v0-1/..%2foutside-v-sentinel.md')
+  const trav2 = await rawGet('/v0-1/%2e%2e%2foutside-v-sentinel')
+  check(
+    '目录穿越加固：/v0-1/..%2f 与 %2e%2e%2f 编码路径不泄露版本目录外哨兵内容且非 200',
+    trav1.status !== 200 && !trav1.body.includes('VERSION_OUTSIDE_SENTINEL') &&
+      trav2.status !== 200 && !trav2.body.includes('VERSION_OUTSIDE_SENTINEL'),
+    `s1=${trav1.status} s2=${trav2.status} err1=${trav1.err ?? 'none'} err2=${trav2.err ?? 'none'} len1=${trav1.body.length} len2=${trav2.body.length}`,
+  )
+  fs.rmSync(sentinelFile, { force: true })
 
   const failed = results.filter((r) => !r.ok)
   console.log(`\n[versions-test] 结果：${results.length - failed.length}/${results.length} 通过`)

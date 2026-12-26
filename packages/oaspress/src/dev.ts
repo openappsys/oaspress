@@ -50,6 +50,8 @@ import {
   buildVersionConfigView,
   computeVersionSwitchLinks,
   filterMainContentFiles,
+  findMainVersionRouteConflicts,
+  isInsideDir,
   localVersionPrefixes,
   resolveLocalVersions,
   resolveVersionRoute,
@@ -57,9 +59,24 @@ import {
 } from './versions.js'
 import type { DocsConfig, DocsPluginContext, RenderedPage } from './types.js'
 
+/**
+ * 请求 URL → 解码后的 pathname；畸形 `%` 序列（decodeURIComponent 抛 URIError）
+ * 返回 null，由调用方统一回 400，避免异常同步抛进 Connect 变 500。
+ */
+function decodeRequestPathname(rawUrl: string): string | null {
+  try {
+    return decodeURIComponent(new URL(rawUrl, 'http://localhost').pathname)
+  } catch {
+    return null
+  }
+}
+
 /** 路由 → 内容文件；不存在返回 null。 */
 function resolveRouteFile(contentDir: string, route: string): string | null {
+  // 防目录穿越（防御纵深）：反斜杠（Windows 分隔符逃逸）与 NUL 直接拒绝
+  if (route.includes('\\') || route.includes('\0')) return null
   const cleaned = route.replace(/\.html?$/, '').replace(/\/+$/, '') || '/'
+  const rootAbs = path.resolve(contentDir)
   const candidates =
     cleaned === '/'
       ? [path.join(contentDir, 'index.md')]
@@ -70,7 +87,11 @@ function resolveRouteFile(contentDir: string, route: string): string | null {
           path.join(contentDir, cleaned, 'index.html'),
         ]
   for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate
+    const abs = path.resolve(candidate)
+    // 防目录穿越：解析结果必须落在内容根内（`..` / 绝对路径 → 逃逸候选跳过）
+    const rel = path.relative(rootAbs, abs)
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) continue
+    if (existsSync(abs)) return abs
   }
   return null
 }
@@ -144,9 +165,49 @@ async function createSiteViteServer(
       // 版本目录单独显式挂到当代 watcher（与配置文件同策略，随本代关闭自动解绑）
       const localVersions = resolveLocalVersions(config, ctx.configDir)
       const mainFiles = filterMainContentFiles(await scanContentFiles(contentDir), config, ctx.configDir)
+      // 本地版本 prefix 与主内容顶层路由段同名 → dev 启动直接失败退出并打印原因
+      //（与 build 同口径；同名会让版本页与主内容页互抢同一路由）
+      const startupConflicts = findMainVersionRouteConflicts(mainFiles, contentDir, config)
+      if (startupConflicts.length > 0) {
+        throw new Error(
+          'versions 本地版本 prefix 与主内容路由段冲突：' + startupConflicts.join('、') +
+            '（这些顶层路径段已被主内容占用，请修改 versions.items 的 prefix 或主内容目录/文件名）',
+        )
+      }
       const versionFileLists: Array<{ version: (typeof localVersions)[number]; files: string[] }> = []
       for (const version of localVersions) {
         versionFileLists.push({ version, files: await scanContentFiles(version.dirAbs) })
+      }
+      // 版本文件清单新鲜度：dev 期间版本目录内增删页面后按需重扫（清单只在
+      // 启动扫描一次会让 data-routes / hreflang / 版本下拉目标 / sitemap 用旧路由集）
+      let versionListsDirty = false
+      let versionListsRefreshPromise: Promise<void> | null = null
+      const ensureVersionListsFresh = async (): Promise<void> => {
+        if (!versionListsDirty) return
+        if (versionListsRefreshPromise !== null) {
+          // 并发调用共享同一次重扫（扫描出错时 await 同一 rejection，不重复扫描）；
+          // 若共享扫描期间又有新变更把脏标记重新置起，接着补扫一次保证读到最新
+          await versionListsRefreshPromise
+          if (versionListsDirty) await ensureVersionListsFresh()
+          return
+        }
+        // 扫描前先清脏标记：扫描 await 期间新文件事件置起的 dirty 会保留下来，
+        // 不会被扫描末尾的复位覆盖丢失（扫描失败在 catch 里重新置脏供下次重试）
+        versionListsDirty = false
+        versionListsRefreshPromise = (async () => {
+          try {
+            for (const entry of versionFileLists) {
+              entry.files = await scanContentFiles(entry.version.dirAbs)
+            }
+          } catch (error) {
+            versionListsDirty = true
+            throw error
+          } finally {
+            versionListsRefreshPromise = null
+          }
+        })()
+        await versionListsRefreshPromise
+        // rejection 由调用方的 async 上下文（中间件 .catch / 渲染 500）接住，不产生未处理拒绝
       }
       // 预加载高亮器（主内容 + 版本页全部围栏语言；dev 期间新增语言由内容热更新路径动态补载）
       const files = mainFiles
@@ -195,6 +256,7 @@ async function createSiteViteServer(
       // 主内容 + 本地版本页全部纳入：版本页跨语言切换保持版本空间（目标语言
       // 版本页存在则前缀互换，否则回退语言首页），hreflang 按真实路由输出
       const currentLocaleRoutes = async (): Promise<Record<string, string[]>> => {
+        await ensureVersionListsFresh()
         const currentFiles = filterMainContentFiles(
           await scanContentFiles(contentDir),
           config,
@@ -505,13 +567,20 @@ async function createSiteViteServer(
           next()
           return
         }
-        const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+        const pathname = decodeRequestPathname(req.url ?? '/')
+        if (pathname === null) {
+          res.statusCode = 400
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+          res.end('Bad Request')
+          return
+        }
         if (!pathname.startsWith('/pagefind/')) {
           next()
           return
         }
         void (async () => {
-          const rel = decodeURIComponent(pathname.slice('/pagefind/'.length))
+          // pathname 已经安全解码过一次，这里直接截取不再二次解码
+          const rel = pathname.slice('/pagefind/'.length)
           const base = path.join(devSearchRoot, 'pagefind')
           const filePath = path.resolve(base, rel)
           // 防目录穿越：解析结果必须落在索引目录内
@@ -531,7 +600,14 @@ async function createSiteViteServer(
             res.setHeader('Content-Type', 'text/plain; charset=utf-8')
             res.end('pagefind index not ready')
           }
-        })()
+        })().catch(() => {
+          // 兜底捕获任何意外异常，绝不产生未处理拒绝（Node 下未处理拒绝会终止 dev 进程）
+          if (!res.writableEnded) {
+            res.statusCode = 500
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+            res.end('Internal Server Error')
+          }
+        })
       }
 
       // dev 首帧样式（先于 markdown 路由处理）
@@ -540,7 +616,13 @@ async function createSiteViteServer(
           next()
           return
         }
-        const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+        const pathname = decodeRequestPathname(req.url ?? '/')
+        if (pathname === null) {
+          res.statusCode = 400
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+          res.end('Bad Request')
+          return
+        }
         if (pathname !== '/docs.css') {
           next()
           return
@@ -572,7 +654,13 @@ async function createSiteViteServer(
             next()
             return
           }
-          const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+          const pathname = decodeRequestPathname(req.url ?? '/')
+          if (pathname === null) {
+            res.statusCode = 400
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+            res.end('Bad Request')
+            return
+          }
           const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
           const notFound = (text: string): void => {
             res.statusCode = 404
@@ -591,6 +679,8 @@ async function createSiteViteServer(
               return
             }
             // 与 build 一致：主内容 + 本地版本页全部真实路由都进 sitemap
+            //（版本目录近期有增删时先刷新清单再读，保证路由集不过期）
+            await ensureVersionListsFresh()
             const mainRoutes = filterMainContentFiles(
               await scanContentFiles(contentDir),
               config,
@@ -679,7 +769,14 @@ async function createSiteViteServer(
           return
         }
         void (async () => {
-          const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+          const pathname = decodeRequestPathname(req.url ?? '/')
+          // 畸形 % 序列（解码失败）与反斜杠 / NUL（Windows 分隔符逃逸源头）→ 400
+          if (pathname === null || pathname.includes('\0') || pathname.includes('\\')) {
+            res.statusCode = 400
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+            res.end('Bad Request')
+            return
+          }
           const page = await renderRoute(pathname)
           if (page) {
             res.setHeader('Content-Type', `${page.contentType}; charset=utf-8`)
@@ -778,6 +875,15 @@ async function createSiteViteServer(
           return
         }
         if (changed.endsWith('.md') || changed.endsWith('.html')) {
+          // 版本目录内的内容增删使版本文件清单过期：标记脏，下次取路由集
+          //（data-routes / hreflang / 版本下拉目标 / sitemap）前重扫
+          const normalizedChanged = path.normalize(changed)
+          for (const { version } of versionFileLists) {
+            if (isInsideDir(normalizedChanged, version.dirAbs)) {
+              versionListsDirty = true
+              break
+            }
+          }
           contentChangedPaths.add(changed)
           notifyContentChanged()
         }
@@ -794,8 +900,14 @@ async function createSiteViteServer(
         onWatch(changed)
       }
       devServer.watcher.on('add', onAdd)
-      // 删除内容文件同样通知（当前路由可能已不存在 → 客户端回退整页刷新）
-      devServer.watcher.on('unlink', onWatch)
+      // 删除内容文件同样通知（当前路由可能已不存在 → 客户端回退整页刷新）；
+      // 同时把删除路径移出启动快照：删后以同名路径重建的 add 不得再被快照吞掉
+      const onUnlink = (changed: string): void => {
+        if (genClosed) return
+        initialContentFiles.delete(path.normalize(changed))
+        onWatch(changed)
+      }
+      devServer.watcher.on('unlink', onUnlink)
 
 
       if (devSearchRoot !== null) enqueueSearchRebuild()
@@ -965,6 +1077,34 @@ export async function startDevServer(options: {
             configDeps = nextConfigDeps
             for (const p of configDeps) server.watcher.add(p)
             continue
+          }
+          // 新配置存在版本 prefix 与主内容路由段冲突：保留当前运行中的服务（不关闭
+          // 旧 server、不修改当前生效 config），输出警告等用户修正保存后自动重载；
+          // 注意必须放在上面「配置相等跳过」之后、下方 `config = loaded.config` 之前
+          const nextPaths = resolvePaths(loaded.config, configDir)
+          let nextMainFiles: string[] | null = null
+          try {
+            nextMainFiles = filterMainContentFiles(
+              await scanContentFiles(nextPaths.contentDir),
+              loaded.config,
+              configDir,
+            )
+          } catch {
+            // 新 contentDir 本身不可扫描（不存在等）：不做冲突检查，交由下方常规
+            // 重建路径按原有行为处理，不让本检查引入新的未处理拒绝
+          }
+          if (nextMainFiles !== null) {
+            const nextConflicts = findMainVersionRouteConflicts(nextMainFiles, nextPaths.contentDir, loaded.config)
+            if (nextConflicts.length > 0) {
+              server.config.logger.warn(
+                'oaspress: 版本前缀与主内容路由冲突，保留当前运行中的服务（修正后自动重载）：' + nextConflicts.join('、'),
+                { timestamp: true },
+              )
+              // 新配置新增的本地依赖文件仍需纳入 watcher：用户改依赖文件修正冲突时可自动重载
+              configDeps = nextConfigDeps
+              for (const p of configDeps) server.watcher.add(p)
+              continue
+            }
           }
           config = loaded.config
           configDeps = nextConfigDeps

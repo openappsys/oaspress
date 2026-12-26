@@ -6,7 +6,9 @@
  *  3. 搜索懒加载升级后摘要高亮观察器已挂载：结果描述节点被后续重渲染清空后自动补回 <mark>；
  *  4. SPA 换页后 head 的 <link rel="alternate" type="text/markdown"> href 同步为新页镜像；
  *  5. dev 下先预取 /page-b 入缓存再改磁盘 page-b.md：点击侧栏跳过去拿到新内容而非旧缓存；
- *  6. 顶栏分组下拉鼠标点击与键盘 Enter 选中子项：pushState 恰 1 次（不叠历史记录）。
+ *  6. 顶栏分组下拉鼠标点击与键盘 Enter 选中子项：pushState 恰 1 次（不叠历史记录）；
+ *  7. SPA 同帧快速连续导航（applyA 已捕获时 applyB 接管）：最终停在最后点击的页面内容；
+ *  8. dev 删后重建同名内容文件：unlink 移出启动快照，重建内容原地热更不被吞。
  */
 import fs from 'node:fs'
 import net from 'node:net'
@@ -264,6 +266,52 @@ export async function search(term) {
     await ctx.close()
   }
 
+  // A6：SPA 同帧快速连续导航（applyA 已捕获待调度时 applyB 同步接管）——
+  // 旧实现浏览器随后仍执行旧 updateCallback 把 DOM 覆盖回 A 页（URL=B 内容=A），
+  // 代次守卫下旧回调变 no-op，最终停在最后点击的 B 页内容
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const page = await ctx.newPage()
+    const rapidErrors = []
+    page.on('pageerror', (e) => rapidErrors.push(e.message))
+    await page.goto(`${base}/`, { waitUntil: 'networkidle' })
+    // 先真实预取 A / B 两页进 router 缓存：后续两次点击都走纯缓存同步路径，
+    // click A 的 pushState 与 startViewTransition（applyA 捕获）在同一任务内完成
+    for (const href of ['/guide/getting-started', '/components/demo']) {
+      const resp = page.waitForResponse((r) => r.url().includes(href) && r.request().resourceType() === 'fetch' && r.status() === 200, { timeout: 15000 })
+      await page.locator(`#docs-nav-desktop a.oas-sidenav-link[href="${href}"]`).dispatchEvent('pointerenter')
+      await resp
+    }
+    await sleep(300) // 等 prefetch .then 写 cache 完成
+    await page.evaluate(() => {
+      // sidenav 是 light-DOM 组件（connectedCallback 直写 innerHTML，无 shadowRoot）：
+      // 锚点直接从宿主 light DOM 取
+      const linkA = document.querySelector('#docs-nav-desktop a[href="/guide/getting-started"]')
+      const linkB = document.querySelector('#docs-nav-desktop a[href="/components/demo"]')
+      if (!linkA || !linkB) throw new Error('sidenav 链接缺失')
+      window.__rapidMark = 'kept'
+      linkA.click() // 缓存命中：pushState + startViewTransition 同步完成，applyA 已捕获
+      if (location.pathname !== '/guide/getting-started') {
+        throw new Error('A 页 pushState 未在同一任务内同步完成（预取缓存未命中）')
+      }
+      linkB.click() // 同一同步任务内立即接管：applyB 取代 applyA
+    })
+    await page.waitForFunction(() => location.pathname === '/components/demo', null, { timeout: 10000 })
+    await sleep(800) // 等被调度的旧 updateCallback 落定（旧实现此处会把 DOM 覆盖回 A）
+    const rapid = await page.evaluate(() => ({
+      path: location.pathname,
+      h1: document.querySelector('main.docs-content h1')?.textContent?.trim() ?? '',
+      mark: window.__rapidMark ?? null,
+    }))
+    check(
+      '同帧快速连续导航：最终停在最后点击的 B 页（URL 与正文 h1 一致，不回跳 A 页内容）',
+      rapid.path === '/components/demo' && rapid.h1 === '组件演示' && rapid.mark === 'kept',
+      JSON.stringify(rapid),
+    )
+    check('快速连续导航全程无 pageerror', rapidErrors.length === 0, rapidErrors.slice(0, 2).join(' | '))
+    await ctx.close()
+  }
+
   await browser.close()
   browser = null
   previewServer.close()
@@ -290,6 +338,8 @@ export async function search(term) {
   )
   fs.writeFileSync(path.join(CONTENT, 'index.md'), '---\ntitle: 首页\n---\n\n# 首页\n\n起点。\n', 'utf8')
   fs.writeFileSync(path.join(CONTENT, 'page-b.md'), '---\ntitle: 第二页\n---\n\n# 第二页\n\nOLD_B_CONTENT_MARKER\n', 'utf8')
+  // 回归前置：dev 启动前就存在 reborn.md（进入启动内容快照），之后删后重建
+  fs.writeFileSync(path.join(CONTENT, 'reborn.md'), '---\ntitle: 重生页\n---\n\n# 重生页\n\nREBORN_V1\n', 'utf8')
 
   const devPort = await findFreePort()
   devChild = spawn(process.execPath, [CLI, 'dev', '--config', path.join(TMP, 'oaspress.config.ts'), '--port', String(devPort), '--host', '127.0.0.1'], { cwd: TMP, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -329,6 +379,39 @@ export async function search(term) {
     spa: window.__cacheSpaMarker === 'kept',
   }))
   check('dev 预取过其它页后发生内容变更：点击跳转拿到新内容而非旧预取缓存', state.hasNew && !state.hasOld, JSON.stringify(state))
+
+  // ── 删后重建回归：unlink 把路径移出启动快照，同名重建文件的热更新不被吞 ──
+  await page.goto(`${devBase}/reborn`, { waitUntil: 'networkidle' })
+  await page.evaluate(() => { window.__rebornMark = 'pre' })
+  fs.unlinkSync(path.join(CONTENT, 'reborn.md'))
+  // 等 dev 服务端对该路由返回 404，且客户端已按兜底整页刷新落到 404 页
+  await (async () => {
+    const end = Date.now() + 15000
+    while (Date.now() < end) {
+      try {
+        const r = await fetch(`${devBase}/reborn`, { cache: 'no-store', signal: AbortSignal.timeout(3000) })
+        if (r.status === 404) return
+      } catch {}
+      await sleep(200)
+    }
+    throw new Error('删除后 dev 未在限时内对 /reborn 返回 404')
+  })()
+  await page.waitForFunction(() => (document.querySelector('main')?.textContent ?? '').includes('404'), null, { timeout: 15000 })
+  // 404 兜底整页刷新已发生：此刻设置标记，后续「原地热更」必须保留它（再整页刷新即失败）
+  await page.evaluate(() => { window.__rebornMark = 'kept' })
+  // 同路径重建文件：修复后 add 事件正常处理 → 原地热更出现新内容；旧快照 bug 会把 add 吞掉
+  fs.writeFileSync(path.join(CONTENT, 'reborn.md'), '---\ntitle: 重生页\n---\n\n# 重生页\n\nREBORN_V2_UNIQUE\n', 'utf8')
+  await page.waitForFunction(
+    () => (document.querySelector('main')?.textContent ?? '').includes('REBORN_V2_UNIQUE') && window.__rebornMark === 'kept',
+    null,
+    { timeout: 15000 },
+  )
+  const rebornState = await page.evaluate(() => ({
+    hasNew: (document.querySelector('main')?.textContent ?? '').includes('REBORN_V2_UNIQUE'),
+    kept: window.__rebornMark === 'kept',
+  }))
+  check('删后重建同名文件：原地热更出现新内容且标记保留（启动快照不再吞重建的 add）', rebornState.hasNew && rebornState.kept, JSON.stringify(rebornState))
+  fs.rmSync(path.join(CONTENT, 'reborn.md'), { force: true })
 
   const failed = results.filter((r) => !r.ok)
   console.log(`\n[review-regression] 结果：${results.length - failed.length}/${results.length} 通过`)

@@ -262,6 +262,32 @@ describe('MarkdownPipeline：任务列表', () => {
   })
 })
 
+describe('MarkdownPipeline：容器嵌套深度封顶', () => {
+  it('400 层深嵌套不栈溢出：不抛错、最里层正文保留、层数受 maxNesting 封顶', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    const depth = 400
+    const source = '::: tip\n'.repeat(depth) + 'DEEP_NEST_INNER_TEXT_MARK\n' + ':::\n'.repeat(depth)
+    let html = ''
+    expect(() => {
+      html = pipeline.render(source, '/demo').bodyHtml
+    }).not.toThrow()
+    expect(html.length).toBeGreaterThan(0)
+    // 超出 maxNesting（markdown-it 缺省 100）的容器按普通文本降级，正文不吞
+    expect(html).toContain('DEEP_NEST_INNER_TEXT_MARK')
+    // 封顶生效：0..99 层正常渲染为容器（100 个），更深层降级为段落文本
+    expect((html.match(/<oas-alert/g) ?? []).length).toBe(100)
+  })
+
+  it('5 层正常嵌套不受封顶影响（5 个 oas-alert 全部渲染）', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    const depth = 5
+    const source = '::: tip\n'.repeat(depth) + '普通嵌套正文\n' + ':::\n'.repeat(depth)
+    const html = pipeline.render(source, '/demo').bodyHtml
+    expect((html.match(/<oas-alert/g) ?? []).length).toBe(depth)
+    expect(html).toContain('普通嵌套正文')
+  })
+})
+
 describe('MarkdownPipeline：代码块回退', () => {
   it('未知语言回退纯文本 docs-code-plain，语言名进 data-lang', () => {
     const pipeline = new MarkdownPipeline(highlighter, siteConfig)

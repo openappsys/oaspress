@@ -13,7 +13,8 @@
  * 临时配置写 os.tmpdir() 下 mkdtemp 子目录，finally 清理；测试前需先 pnpm build。
  */
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -261,6 +262,72 @@ async function main() {
         const out = entry.getOutput()
         check('CLI --host 0.0.0.0：dev 输出含 Vite 地址列表（Network 行）', out.includes('Network:'))
 
+        // ── dev 目录穿越加固：contentDir 外哨兵文件经编码穿越路径不可达 ──
+        // 哨兵目录放 contentDir 同盘父级（跨盘时 path.relative 返回绝对路径不成
+        // `..` 形态，会让测试构造本身失效）；请求用 node:http 裸 path，避免客户端
+        // URL 解析改写请求行
+        {
+          const travDir = path.join(ROOT, `.tmp-host-traversal-${process.pid}`)
+          mkdirSync(travDir, { recursive: true })
+          const secretMd = `HOST_TRAVERSAL_SECRET_MD_${process.pid}`
+          const secretHtml = `HOST_TRAVERSAL_SECRET_HTML_${process.pid}`
+          writeFileSync(path.join(travDir, 'outside-secret.md'), secretMd, 'utf8')
+          writeFileSync(path.join(travDir, 'outside-secret.html'), secretHtml, 'utf8')
+          const travRel = path.relative(DOCS_DIR, travDir).split(path.sep).join('/')
+          // 测试构造自检：相对路径必须真在 contentDir 外（.. 开头），否则断言无效
+          check('穿越测试构造自检：哨兵相对路径以 .. 开头（确在 contentDir 外）', travRel.startsWith('..'), travRel)
+          const rawHttpGet = (rawPath) =>
+            new Promise((resolve) => {
+              const req = http.request({ hostname: '127.0.0.1', port, path: rawPath, method: 'GET', timeout: 8000 }, (res) => {
+                let body = ''
+                res.on('data', (c) => { body += c.toString() })
+                res.on('end', () => resolve({ status: res.statusCode ?? 0, body }))
+              })
+              req.on('error', () => resolve({ status: 0, body: '' }))
+              req.on('timeout', () => { req.destroy(); resolve({ status: 0, body: '' }) })
+              req.end()
+            })
+          // ① / + travRel（/ 全替换 %2f）+ /outside-secret.md
+          const r1 = await rawHttpGet(`/${travRel.split('/').join('%2f')}/outside-secret.md`)
+          check(
+            '穿越 %2f 编码 .md：非 200 且不泄露哨兵内容',
+            r1.status !== 200 && !r1.body.includes(secretMd),
+            `status=${r1.status}`,
+          )
+          // ② travRel 段用 %5c（反斜杠）连接 + %5coutside-secret.md（前导 /）
+          const r2 = await rawHttpGet(`/${travRel.split('/').filter(Boolean).join('%5c')}%5coutside-secret.md`)
+          check(
+            '穿越 %5c 反斜杠分隔 .md：400 拒绝且不泄露哨兵内容',
+            r2.status !== 200 && !r2.body.includes(secretMd),
+            `status=${r2.status}`,
+          )
+          // ③ / + %2f 编码 travRel + /outside-secret（解析到 .html）
+          const r3 = await rawHttpGet(`/${travRel.split('/').join('%2f')}/outside-secret`)
+          check(
+            '穿越编码路径解析 .html：非 200 且不泄露 HTML 哨兵内容',
+            r3.status !== 200 && !r3.body.includes(secretHtml),
+            `status=${r3.status}`,
+          )
+          // ④ 双编码 %252f 版本路径（解码一次后仍是字面 %2f，不构成真实穿越段）
+          const r4 = await rawHttpGet(`/${travRel.split('/').join('%252f')}/outside-secret.md`)
+          check('双编码 %252f 路径：不泄露哨兵内容', !r4.body.includes(secretMd), `status=${r4.status}`)
+          // ⑤ 畸形 % 序列 → 400（URIError 不再 500）
+          const r5a = await rawHttpGet('/%E0%A4%A')
+          const r5b = await rawHttpGet('/%')
+          check(
+            '畸形 % 序列路径：/ %E0%A4%A 与 /% 均 400',
+            r5a.status === 400 && r5b.status === 400,
+            `s1=${r5a.status} s2=${r5b.status}`,
+          )
+          const r5c = await rawHttpGet('/pagefind/%zz')
+          check('pagefind 索引路径畸形 % 编码返回 400（不抛未处理拒绝）', r5c.status === 400, `status=${r5c.status}`)
+          // ⑥ 随后正常请求仍 200：证明 server 健康、未被畸形请求打崩
+          const r6 = await rawHttpGet('/components/demo')
+          check('穿越/畸形请求后正常页面仍 200（server 健康未崩）', r6.status === 200 && r6.body.includes('组件演示'), `status=${r6.status}`)
+          check('畸形请求后 dev 子进程仍存活（exitCode 为 null）', entry.child.exitCode === null, `exitCode=${entry.child.exitCode}`)
+          rmSync(travDir, { recursive: true, force: true })
+        }
+
         let browser
         try {
           browser = await chromium.launch()
@@ -447,6 +514,10 @@ async function main() {
     for (const child of [...liveChildren]) await stopChild(child)
     try {
       rmSync(tempRoot, { recursive: true, force: true })
+    } catch { /* 清理失败不影响判定 */ }
+    // 穿越哨兵目录兜底清理（正常路径已在用完即删）
+    try {
+      rmSync(path.join(ROOT, `.tmp-host-traversal-${process.pid}`), { recursive: true, force: true })
     } catch { /* 清理失败不影响判定 */ }
   }
 

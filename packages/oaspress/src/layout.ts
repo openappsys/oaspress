@@ -305,7 +305,8 @@ export interface LayoutInput extends RenderedPage {
    * 顶栏版本切换下拉数据（站点配置了有效 `versions` 时由调用方传入）：
    * `items` 为菜单项（第 0 项固定当前主版本），`current` 为当前页所属版本的
    * 菜单项 value（宿主 value，勾选态与触发器文字依据），`prefixes` 为本地
-   * 版本 prefix 清单（与 items 第 1..N 项对齐，客户端 SPA 换页后归属判定用），
+   * 版本 prefix 成员清单（供客户端 SPA 换页后判断当前路径所属版本前缀用；
+   * 与菜单项下标无一一对应关系，客户端按目标 URL 命名空间匹配），
    * `locales` 为 locale 前缀段清单。传入后替代原 `version` 文字徽标；
    * 缺省时保持原徽标渲染一字不变。
    */

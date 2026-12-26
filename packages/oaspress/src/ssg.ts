@@ -20,6 +20,7 @@ import {
   buildVersionConfigView,
   computeVersionSwitchLinks,
   filterMainContentFiles,
+  findMainVersionRouteConflicts,
   localVersionPrefixes,
   resolveLocalVersions,
   versionFileRoute,
@@ -284,6 +285,15 @@ export async function buildSite(options: {
   // 版本页单独扫描后按 /<prefix>/... 路由构建一次
   const localVersions = resolveLocalVersions(config, configDir)
   const files = filterMainContentFiles(await scanContentFiles(contentDir), config, configDir)
+  // 本地版本 prefix 与主内容顶层路由段同名 → 版本页与主内容页写同一 dist 路径
+  // 静默互相覆盖：构建期明确报错中止，不静默吞掉（dev 启动同口径检查）
+  const conflicts = findMainVersionRouteConflicts(files, contentDir, config)
+  if (conflicts.length > 0) {
+    throw new Error(
+      'versions 本地版本 prefix 与主内容路由段冲突：' + conflicts.join('、') +
+        '（这些顶层路径段已被主内容占用，请修改 versions.items 的 prefix 或主内容目录/文件名）',
+    )
+  }
   const versionFiles: Array<{ version: (typeof localVersions)[number]; files: string[] }> = []
   for (const version of localVersions) {
     versionFiles.push({ version, files: await scanContentFiles(version.dirAbs) })

@@ -26,6 +26,13 @@ import type { DocsConfig, Heading, RenderedPage } from './types.js'
 /** createHighlighter 的返回实例类型（不直引内部命名，随版本演进稳定）。 */
 export type ShikiHighlighter = Awaited<ReturnType<typeof createHighlighter>>
 
+/**
+ * 容器嵌套深度计数键：挂在单次 render 独享的 `state.env` 上随递归传递
+ * （env 每次渲染独立创建，计数天然按次隔离），递归进入容器子块前 +1、
+ * finally 恢复原值，配合 markdown-it `maxNesting` 封顶递归深度防栈溢出。
+ */
+const CONTAINER_DEPTH_ENV_KEY = '__oasContainerNestingDepth'
+
 /** 代码围栏语言别名 → Shiki bundled 语言 id。 */
 const LANG_ALIAS: Record<string, string> = {
   ts: 'typescript',
@@ -355,6 +362,20 @@ function containerBlockRule(
   const title = (openMatch[3] ?? '').trim()
   if (silent) return true
 
+  // 递归深度封顶（防栈溢出）：嵌套计数挂在单次 render 独享的 state.env 上，
+  // 达到 maxNesting 时本容器按普通文本降级（`:::` 字面量保留在段落里，
+  // 优雅降级不抛错、不吞内容）
+  const env = state.env as Record<string, unknown>
+  const depth =
+    typeof env[CONTAINER_DEPTH_ENV_KEY] === 'number'
+      ? (env[CONTAINER_DEPTH_ENV_KEY] as number)
+      : 0
+  const maxNesting =
+    typeof state.md.options.maxNesting === 'number' && state.md.options.maxNesting > 0
+      ? state.md.options.maxNesting
+      : 100
+  if (depth >= maxNesting) return false
+
   // 栈式扫描闭标记（跳过代码围栏段）：开栈记录各级冒号数，嵌套开容器入栈、
   // 裸闭标记先闭最内层（冒号数 ≥ 栈顶开冒号数才匹配），栈清空那一行才是外层闭标记——
   // 因此「外层 3 冒号 + 内层 3 冒号」同栈嵌套与「外层更多冒号」两种写法都原生支持。
@@ -397,8 +418,15 @@ function containerBlockRule(
   open.markup = ':'.repeat(colonCount)
   open.meta = { name, title }
   open.map = [startLine, innerEnd + 1]
-  // 内部行区间交给默认 block 解析器（子 tokens 追加到当前 token 流），嵌套容器随递归生效
-  state.md.block.parse(state.getLines(startLine + 1, innerEnd, 0, true), state.md, state.env, state.tokens)
+  // 内部行区间交给默认 block 解析器（子 tokens 追加到当前 token 流），嵌套容器随递归生效。
+  // 子块 level 由 block.parse 独立计数保留容器内段落标签；递归深度通过 env 计数受
+  // maxNesting 封顶防栈溢出（进入 +1，finally 恢复，兄弟分支互不串扰）
+  env[CONTAINER_DEPTH_ENV_KEY] = depth + 1
+  try {
+    state.md.block.parse(state.getLines(startLine + 1, innerEnd, 0, true), state.md, state.env, state.tokens)
+  } finally {
+    env[CONTAINER_DEPTH_ENV_KEY] = depth
+  }
   const close = state.push('oas_container_close', '', -1)
   close.block = true
   close.markup = ':'.repeat(colonCount)

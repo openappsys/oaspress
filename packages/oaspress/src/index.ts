@@ -116,6 +116,7 @@ export {
   buildVersionConfigView,
   computeVersionSwitchLinks,
   filterMainContentFiles,
+  findMainVersionRouteConflicts,
   isInsideDir,
   localVersionPrefixes,
   normalizeVersions,

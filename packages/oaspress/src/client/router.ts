@@ -136,12 +136,40 @@ interface ViewTransitionHost {
   startViewTransition?: (updateCallback: () => void) => DocsViewTransition
 }
 
-/** 当前在途的 ViewTransition（用于快速连续导航时不叠加新过渡）。 */
+/**
+ * 当前在途的 ViewTransition（用于快速连续导航时不叠加新过渡）。
+ */
 let activeViewTransition: DocsViewTransition | null = null
 
-/** 有 startViewTransition、文档可见且未开启减少动效时走过渡，否则直接替换 */
+/**
+ * DOM 应用代次令牌：每次 withViewTransition 自增。旧导航的 updateCallback 可能
+ * 已被 startViewTransition 捕获——skipTransition 只跳过过渡动画，规范不保证
+ * 尚未执行的旧 updateCallback 不再运行（浏览器随后仍会调度它）。代次检查保证
+ * 「即使旧回调在 skip 后仍被调度执行，也因 gen 已过期变成 no-op」，从根源杜绝
+ * 旧页 DOM 覆盖新页（快速连续导航时 URL=B 内容=A 的错位）。
+ */
+let applyGeneration = 0
+
 function withViewTransition(apply: () => void): void {
   const host = document as Document & ViewTransitionHost
+  const gen = ++applyGeneration
+  const guardedApply = (): void => {
+    // 已被更新的导航取代：旧回调永不覆盖新 DOM
+    if (gen !== applyGeneration) return
+    apply()
+  }
+  // 在途过渡干净收尾：主动 skip（动画不再盖住新 DOM）并立即清空在途引用——
+  // 旧过渡的 finished 可能迟迟不 settle，不清理会卡住后续导航的过渡分支（自愈）
+  const skipActive = (): void => {
+    if (activeViewTransition !== null) {
+      try {
+        activeViewTransition.skipTransition?.()
+      } catch {
+        /* 过渡已自行结束属正常竞态 */
+      }
+      activeViewTransition = null
+    }
+  }
   // 文档隐藏（后台标签 / headless 浏览器）时过渡没有可绘制画面：部分引擎会跳过
   // 过渡并在控制台记一条 InvalidStateError（"Skipped ViewTransition due to
   // document being hidden"）。此时直接替换 DOM——省一次无效过渡调用，也不让
@@ -149,10 +177,10 @@ function withViewTransition(apply: () => void): void {
   if (
     typeof host.startViewTransition === 'function' &&
     !prefersReducedMotion() &&
-    document.visibilityState === 'visible' &&
-    activeViewTransition === null
+    document.visibilityState === 'visible'
   ) {
-    const transition = host.startViewTransition(apply)
+    skipActive()
+    const transition = host.startViewTransition(guardedApply)
     // 快速连续导航会让进行中的过渡被跳过（ready / finished 拒绝，Chrome 提示
     // "Transition was skipped. New ViewTransition started"）：静默兜底，不让
     // 跳过竞态冒成未处理拒绝（pageerror）
@@ -168,18 +196,10 @@ function withViewTransition(apply: () => void): void {
         })
     }
   } else {
-    // 上一拍过渡仍在途（用户快速连续导航）或文档刚转为隐藏：不再叠加新的
-    // startViewTransition 调用（叠加或隐藏态跳过会被部分引擎向 console 记一条
-    // InvalidStateError）；若存在在途过渡先主动 skipTransition 干净收尾（动画
-    // 不再盖住新 DOM），再同步替换 DOM。
-    if (activeViewTransition !== null) {
-      try {
-        activeViewTransition.skipTransition?.()
-      } catch {
-        /* 过渡已自行结束属正常竞态 */
-      }
-    }
-    apply()
+    // 无 VT API / 减少动效 / 文档隐藏：直接替换 DOM；存在在途过渡时先 skip
+    // 干净收尾（隐藏态动画残留不再盖住新 DOM）
+    skipActive()
+    guardedApply()
   }
 }
 

@@ -10,6 +10,7 @@ import path from 'node:path'
 import {
   isInsideDir,
   filterMainContentFiles,
+  findMainVersionRouteConflicts,
   versionInnerLink,
   resolveCurrentVersionLabel,
   computeVersionSwitchLinks,
@@ -32,17 +33,21 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 describe('isInsideDir', () => {
   it('子文件在内（true）、目录本身与外部文件不在（false）', () => {
-    expect(isInsideDir('C:\\site\\ver\\a.md', 'C:\\site\\ver')).toBe(true)
-    expect(isInsideDir('C:\\site\\ver\\sub\\a.md', 'C:\\site\\ver')).toBe(true)
-    expect(isInsideDir('C:\\site\\ver', 'C:\\site\\ver')).toBe(false)
-    expect(isInsideDir('C:\\site\\a.md', 'C:\\site\\ver')).toBe(false)
-    expect(isInsideDir('C:\\other\\ver\\a.md', 'C:\\site\\ver')).toBe(false)
+    const site = path.join(tmpdir(), 'oaspress-isinside-site')
+    const ver = path.join(site, 'ver')
+    expect(isInsideDir(path.join(ver, 'a.md'), ver)).toBe(true)
+    expect(isInsideDir(path.join(ver, 'sub', 'a.md'), ver)).toBe(true)
+    expect(isInsideDir(ver, ver)).toBe(false)
+    expect(isInsideDir(path.join(site, 'a.md'), ver)).toBe(false)
+    expect(isInsideDir(path.join(tmpdir(), 'oaspress-isinside-other', 'ver', 'a.md'), ver)).toBe(false)
   })
 
-  it('前缀相似陷阱：/a/ver 与 /a/ver2 是兄弟目录，ver2 内文件不误判为 ver 子树', () => {
-    expect(isInsideDir('/a/ver2/b.md', '/a/ver')).toBe(false)
-    expect(isInsideDir('/a/ver/b.md', '/a/ver')).toBe(true)
-    expect(isInsideDir('/a/ver-x/c.md', '/a/ver')).toBe(false)
+  it('前缀相似陷阱：兄弟目录 ver 与 ver2 中 ver2 内文件不误判为 ver 子树', () => {
+    const base = path.join(tmpdir(), 'oaspress-isinside-similar', 'a')
+    const ver = path.join(base, 'ver')
+    expect(isInsideDir(path.join(base, 'ver2', 'b.md'), ver)).toBe(false)
+    expect(isInsideDir(path.join(ver, 'b.md'), ver)).toBe(true)
+    expect(isInsideDir(path.join(base, 'ver-x', 'c.md'), ver)).toBe(false)
   })
 
   it('filterMainContentFiles：临时目录下剔除版本目录子树、保留主内容', () => {
@@ -114,7 +119,7 @@ describe('resolveCurrentVersionLabel 优先级链', () => {
   })
 })
 
-describe('computeVersionSwitchLinks 三级回退链', () => {
+describe('computeVersionSwitchLinks 回退链', () => {
   /** 构造带一个本地版本的配置。 */
   function versionedConfig(): DocsConfig {
     return makeConfig({
@@ -161,6 +166,138 @@ describe('computeVersionSwitchLinks 三级回退链', () => {
     expect(entries[2]).toEqual({ label: '官网文档', value: 'https://docs.example.com' })
     for (const entry of entries) {
       expect(routes.has(entry.value) || /^https?:/.test(entry.value)).toBe(true)
+    }
+  })
+})
+
+/* ── versions.ts：回退链真实性与主内容路由冲突检测 ─────────────── */
+
+describe('computeVersionSwitchLinks 末级回退校验路由存在（零死链）', () => {
+  it('本地版本无 root 首页：回退到该版本真实存在的第一个路由（不生成死链 /v-noidx）', () => {
+    const config = makeConfig({
+      versions: { items: [{ label: 'v-noidx', prefix: 'v-noidx', dir: './ver' }] },
+    })
+    // 该版本只有 /v-noidx/guide/a，没有 root 首页 /v-noidx
+    const routes = new Set(['/guide', '/v-noidx/guide/a'])
+    const entries = computeVersionSwitchLinks(config, '/', routes)
+    const vEntry = entries.find((entry) => entry.label === 'v-noidx')
+    expect(vEntry?.value).toBe('/v-noidx/guide/a')
+    expect(routes.has(vEntry!.value)).toBe(true)
+  })
+
+  it('主版本第④级回退只按路径首段判定版本归属：中段含版本名的主页面不被误判为版本页', () => {
+    const config = makeConfig({
+      versions: { items: [{ label: 'v1', prefix: 'v1', dir: './v1-docs' }] },
+    })
+    // 无 / 与首页（①②③均 miss）；主版本页字典序排在版本路由之后且中段含 v1，首段是 z-guide
+    const routes = new Set(['/z-guide/v1/migration', '/v1/guide', '/v1'])
+    const entries = computeVersionSwitchLinks(config, '/z-guide/other', routes)
+    expect(entries[0]!.value).toBe('/z-guide/v1/migration')
+    expect(routes.has(entries[0]!.value)).toBe(true)
+  })
+
+  it('en 本地版本只有 en 对应页：root 与 en 视角都回退到真实路由（绝不含不存在的 /v-en）', () => {
+    const config = makeConfig({
+      locales: { root: { label: '中文' }, en: { label: 'English' } },
+      versions: { items: [{ label: 'v-en', prefix: 'v-en', dir: './ver' }] },
+    })
+    const routes = new Set(['/guide/x', '/en/guide/x', '/en/v-en/guide/a'])
+    // en 视角：①/en/v-en/guide/x ②/en/v-en ③/v-en 都不存在 → ④ 真实路由
+    const enEntries = computeVersionSwitchLinks(config, '/en/guide/x', routes)
+    expect(enEntries.find((entry) => entry.label === 'v-en')?.value).toBe('/en/v-en/guide/a')
+    // root 视角：①/v-en/guide/x ②/v-en ③/v-en 都不存在 → ④ 真实路由（root 语言优先无则取语言版）
+    const rootEntries = computeVersionSwitchLinks(config, '/guide/x', routes)
+    expect(rootEntries.find((entry) => entry.label === 'v-en')?.value).toBe('/en/v-en/guide/a')
+    for (const entry of [...enEntries, ...rootEntries]) {
+      expect(/^https?:/.test(entry.value) || routes.has(entry.value)).toBe(true)
+    }
+  })
+
+  it('空版本目录（allRoutes 无任何该版本路由）：跳过该项不生成菜单项（无死链）', () => {
+    const config = makeConfig({
+      versions: { items: [{ label: 'v-empty', prefix: 'v-empty', dir: './ver' }] },
+    })
+    const routes = new Set(['/guide'])
+    const entries = computeVersionSwitchLinks(config, '/guide', routes)
+    expect(entries.some((entry) => entry.label === 'v-empty')).toBe(false)
+    for (const entry of entries) {
+      expect(routes.has(entry.value)).toBe(true)
+    }
+  })
+
+  it('通用不变量：混合外链/多本地版本场景下所有站内 value 都真实存在于 allRoutes', () => {
+    const config = makeConfig({
+      locales: { root: { label: '中文' }, en: { label: 'English' } },
+      versions: {
+        items: [
+          { label: '官网文档', href: 'https://docs.example.com' },
+          { label: 'v0.1', prefix: 'v0-1', dir: './a' },
+          { label: 'v0.2', prefix: 'v0-2', dir: './b' },
+          { label: 'v-en', prefix: 'v-en', dir: './c' },
+        ],
+      },
+    })
+    const routes = new Set([
+      '/',
+      '/guide/x',
+      '/en/guide/x',
+      '/v0-1',
+      '/v0-1/guide/start',
+      '/en/v0-2/guide/start',
+      '/en/v-en/guide/a',
+    ])
+    for (const current of ['/', '/guide/x', '/en/guide/x', '/v0-1/guide/start', '/en/v-en/guide/a']) {
+      const entries = computeVersionSwitchLinks(config, current, routes)
+      for (const entry of entries) {
+        const ok = entry.value.startsWith('/') ? routes.has(entry.value) : /^https?:/.test(entry.value)
+        expect(ok).toBe(true)
+      }
+    }
+  })
+})
+
+describe('findMainVersionRouteConflicts', () => {
+  it('root 主内容顶层段与本地版本 prefix 同名 → 报冲突（v1/intro.md 与 v1.md 都算）', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'oaspress-conflict-'))
+    try {
+      mkdirSync(path.join(root, 'v1'), { recursive: true })
+      writeFileSync(path.join(root, 'v1', 'intro.md'), 'x', 'utf8')
+      writeFileSync(path.join(root, 'v1.md'), 'x', 'utf8')
+      const config = makeConfig({
+        versions: { items: [{ label: 'v1.0-old', prefix: 'v1', dir: './ver' }] },
+      })
+      // /v1/intro 与 /v1（v1.md）首段都是 v1，同样冲突
+      expect(findMainVersionRouteConflicts([path.join(root, 'v1', 'intro.md'), path.join(root, 'v1.md')], root, config)).toEqual(['v1'])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('语言目录下的首段同名同样冲突（en/v1/guide.md 的 v1）', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'oaspress-conflict-en-'))
+    try {
+      const config = makeConfig({
+        locales: { root: { label: '中文' }, en: { label: 'English' } },
+        versions: { items: [{ label: 'v1.0-old', prefix: 'v1', dir: './ver' }] },
+      })
+      expect(findMainVersionRouteConflicts([path.join(root, 'en', 'v1', 'guide.md')], root, config)).toEqual(['v1'])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('无关顶层段不冲突（v1-docs 前缀相似不误报；无 versions 配置返回空）', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'oaspress-conflict-none-'))
+    try {
+      const config = makeConfig({
+        versions: { items: [{ label: 'v1.0-old', prefix: 'v1', dir: './ver' }] },
+      })
+      // /v1-docs 首段是 v1-docs，与 prefix v1 不相等 → 不冲突
+      expect(findMainVersionRouteConflicts([path.join(root, 'v1-docs', 'intro.md')], root, config)).toEqual([])
+      // 未配置 versions：直接空数组
+      expect(findMainVersionRouteConflicts([path.join(root, 'v1', 'intro.md')], root, makeConfig())).toEqual([])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
     }
   })
 })

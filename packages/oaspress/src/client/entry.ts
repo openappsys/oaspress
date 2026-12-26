@@ -134,9 +134,11 @@ function syncLangIconControl(): void {
  * 版本切换下拉同步（配置 `versions` 的站点；未配置安全空跑）：
  * SPA 换页整体替换顶栏子节点后，新文档 HTML 已带服务端预算好的宿主 value 与
  * 触发器文字，这里按当前 pathname 重算归属版本做一致性兜底——归属判定与 SSR
- * 同口径：先剥语言段（data-version-locales），首段命中本地版本 prefix
- * （data-version-prefixes，第 i 个对应菜单第 i+1 项）→ 该项勾选；否则当前
- * 主版本项（第 0 项）勾选。宿主 value 与触发器文字变化才写入。
+ * 同口径：先剥语言段（data-version-locales），语言内路径首段命中本地版本 prefix
+ * （data-version-prefixes，仅作成员集合用）→ 在菜单 items 里按「目标 URL 属于
+ * 该版本命名空间」匹配勾选项（prefix 清单与菜单下标无对应关系，外链项排在前
+ * 面时按位次推算会错位指向外链）；否则当前主版本项（第 0 项）勾选。
+ * 宿主 value 与触发器文字变化才写入。
  */
 function syncVersionDropdown(): void {
   for (const dropdown of document.querySelectorAll('.docs-version-dropdown')) {
@@ -165,8 +167,24 @@ function syncVersionDropdown(): void {
     const segs = location.pathname.split('/').filter(Boolean)
     let rest = segs
     if (segs.length > 0 && localeKeys.includes(segs[0]!)) rest = segs.slice(1)
-    const versionIndex = rest.length > 0 ? prefixes.indexOf(rest[0]!) : -1
-    const index = versionIndex >= 0 ? versionIndex + 1 : 0
+    // prefixes 仅作成员集合用（与菜单下标无对应关系）：当前路径属于某本地版本
+    // 命名空间时，在 items 中按目标 URL 命名空间匹配菜单项下标（去 query/hash
+    // 后拆段，排除外链项）；未命中任何本地版本 → 当前主版本项（下标 0）
+    let index = 0
+    if (rest.length > 0 && prefixes.includes(rest[0]!)) {
+      const vp = rest[0]!
+      const found = items.findIndex((item) => {
+        if (typeof item.value !== 'string' || item.value === '' || !item.value.startsWith('/')) {
+          return false
+        }
+        const path = item.value.split(/[?#]/, 1)[0]!
+        const parts = path.split('/').filter(Boolean)
+        const innerParts =
+          parts.length > 0 && localeKeys.includes(parts[0]!) ? parts.slice(1) : parts
+        return innerParts[0] === vp
+      })
+      index = found >= 0 ? found : 0
+    }
     const hit = items[index]
     if (hit === undefined || typeof hit.value !== 'string' || hit.value === '') continue
     if (dropdown.getAttribute('value') !== hit.value) dropdown.setAttribute('value', hit.value)

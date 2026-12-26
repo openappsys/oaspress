@@ -411,15 +411,21 @@ Routing (version prefix sits **after** the locale prefix, orthogonal to locales)
   `dir` and `href` mutually exclusive; `prefix` must match
   `/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/` and must not clash with any locale key
   (including `root`) or another version; external `href` must start with
-  `http(s)://` or `/` and must not repeat.
+  `http(s)://` or `/` and must not repeat. A local version `prefix` must also
+  not share a name with any top-level main-content route segment (including the
+  first segment below locale directories): the build and dev startup fail with
+  a clear error on such conflicts, while a dev hot-reload hitting a conflict
+  keeps the running server and prints a warning instead.
 - **Version page shell**: sidebar / pager / breadcrumb stay inside the version
   space (sidebar links get the version prefix, then the locale prefix;
   `item.sidebar` may override the sidebar for that version, falling back to the
   top-level `sidebar`); breadcrumb and brand link point at the version home;
   top-bar `nav` and footer keep pointing at the main site.
 - **Version switcher**: each menu target follows the fallback chain "same-locale
-  counterpart page → same-locale version home → root-locale version home",
-  always resolving to a real route (zero dead links); checked state and trigger
+  counterpart page → same-locale version home → root-locale version home → the
+  first real route of that version", validated against the route set at every
+  step and always resolving to a real route (an empty version directory simply
+  gets no menu entry; zero dead links); checked state and trigger
   label re-sync after SPA navigations; external entries open in a new window.
 - **SEO**: version pages emit canonical / og:url with the versioned path, enter
   `sitemap.xml`, and are indexed by Pagefind; `llms.txt` / `llms-full.txt` and
