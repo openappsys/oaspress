@@ -20,6 +20,7 @@
 
 import { loadLocale, setLocale } from '@oas-ui/i18n/registry'
 import { navigateTo } from './router.js'
+import { ensureCommand } from './lazy-components.js'
 
 /** 弹层空态文案词表（layout 渲染在 data-search-strings 里，随 SPA 换页同步）。 */
 interface SearchStrings {
@@ -468,7 +469,29 @@ function onDocumentClick(event: MouseEvent): void {
   const target = event.target
   if (!(target instanceof Element)) return
   if (target.closest('#docs-search-trigger') === null) return
+  void openSearchOverlay()
+}
+
+/**
+ * 打开搜索弹层：弹层组件按需加载（首屏静态依赖不含 oas-command），升级完成
+ * 后再写 open 属性（组件接管后自动聚焦输入框）。重复调用共享同一加载 Promise。
+ */
+async function openSearchOverlay(): Promise<void> {
+  await ensureCommand()
   commandEl()?.setAttribute('open', '')
+}
+
+/**
+ * Ctrl/Cmd+K 兜底：弹层组件升级前（chunk 尚在加载 / 尚未空闲预取完成）内置
+ * hotkey 未生效，在此拦截并走按需加载后打开；组件升级后不再拦截，交给组件
+ * 内置 hotkey（toggle 语义 + preventDefault）处理，避免双触发。
+ */
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
+  if (event.key.toLowerCase() !== 'k') return
+  if (customElements.get('oas-command') !== undefined) return
+  event.preventDefault()
+  void openSearchOverlay()
 }
 
 /** 摘要高亮重应用兜底：组件 shadow 内任何重渲染（slot 更新 / 重渲染路径）后重放。 */
@@ -511,6 +534,7 @@ export function bootSearch(): void {
   document.documentElement.addEventListener('oas-input', onSearchInput)
   document.documentElement.addEventListener('oas-select', onResultSelect)
   document.addEventListener('click', onDocumentClick)
+  document.addEventListener('keydown', onDocumentKeydown, true)
   // html lang 是 SPA 换语言的权威信号（客户端路由换页时同步），属性变化即按新语言重建
   new MutationObserver(onLangChange).observe(document.documentElement, {
     attributes: true,

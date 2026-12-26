@@ -5,12 +5,14 @@
  */
 
 import { readdir, readFile, mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { build } from 'vite'
 import { collectLanguages, createHighlighterFor, MarkdownPipeline, parseFrontmatter, renderCustomHtmlPage } from './markdown.js'
 import { buildPager, relPrefix, renderLayout, type PageAssets } from './layout.js'
 import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar, effectiveUiStrings } from './i18n.js'
 import { buildSearchIndex } from './search-index.js'
+import { createClientPlugin, CLIENT_VIRTUAL_ID, userClientEntryPath } from './client-plugin.js'
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -97,6 +99,10 @@ interface ManifestEntry {
   file: string
   src?: string
   css?: string[]
+  isEntry?: boolean
+  name?: string
+  imports?: string[]
+  dynamicImports?: string[]
 }
 
 /** 读取 Vite manifest 并移除内部目录。 */
@@ -215,19 +221,56 @@ function findManifestEntry(
   return manifest[relPath] ?? Object.values(manifest).find((entry) => entry.src === relPath)
 }
 
+/**
+ * 从 manifest 定位客户端入口 entry。实测 Vite 8.4.5（rolldown）对虚拟模块入口
+ * 的 manifest：key 是 root 相对形态 `"../virtual:oaspress-client"`（虚拟 id 被
+ * 当作相对路径相对化），entry 字段 isEntry=true、name=input key（"client"）、
+ * src=同 key、css 为该入口全部 CSS 数组。因此按实测顺序兜底：
+ * ① input key 'client'（防未来版本回到以 input key 为键）；
+ * ② isEntry 且 name==='client' 或 src 匹配虚拟模块 id（实测命中的稳定路径）；
+ * ③ 旧版布局键 'assets/client.ts'（历史站点产物兼容路径，防御性保留）。
+ */
+function findClientManifestEntry(
+  manifest: Record<string, ManifestEntry>,
+): ManifestEntry | undefined {
+  return (
+    manifest['client'] ??
+    Object.values(manifest).find(
+      (entry) =>
+        entry.isEntry === true &&
+        (entry.name === 'client' || entry.src === CLIENT_VIRTUAL_ID),
+    ) ??
+    manifest['assets/client.ts']
+  )
+}
+
 /** 静态构建入口。 */
+export interface BuildSiteResult {
+  /** 构建输出目录绝对路径。 */
+  outDir: string
+  /** 构建的页面数（不含 404）。 */
+  pageCount: number
+  /** 首屏静态依赖图全部 JS 产物路径（相对 outDir 的正斜杠路径，含入口与 manifest imports 递归依赖）。 */
+  clientJs: string[]
+  /** 客户端入口关联的全部样式产物路径（相对 outDir 的正斜杠路径，按级联顺序）。 */
+  clientCss: string[]
+}
+
 export async function buildSite(options: {
   config: DocsConfig
   configDir: string
-}): Promise<void> {
+}): Promise<BuildSiteResult> {
   const { config, configDir } = options
   const { contentDir, outDir } = resolvePaths(config, configDir)
   const { locales, localeDirKeys } = resolveLocales(config)
 
   const files = await scanContentFiles(contentDir)
-  const clientEntry = path.join(contentDir, 'assets', 'client.ts')
-
-  await assertSubpathImports(clientEntry, config.allowBarrelImport === true)
+  // 站点自定义客户端入口（存在才参与门禁与打包语义）；缺省走包内默认入口
+  //（虚拟模块引用包内 dist 产物，自身只用子路径导入，天然满足门禁）
+  const clientEntry = userClientEntryPath(contentDir)
+  if (existsSync(clientEntry)) {
+    await assertSubpathImports(clientEntry, config.allowBarrelImport === true)
+  }
 
   // 高亮语言集合只来自 markdown 页（自定义 HTML 页不参与 markdown 管线）
   const mdFiles = files.filter((file) => file.endsWith('.md'))
@@ -267,9 +310,10 @@ export async function buildSite(options: {
     await assertSubpathImports(file, config.allowBarrelImport === true)
   }
 
-  // 1) 客户端资源（oas-ui 组件 + 主题 + 站点样式）+ 页面级模块脚本，
-  // 带 manifest 以便拿到 hash 文件名
-  const scriptInputs: Record<string, string> = { client: clientEntry }
+  // 1) 客户端资源（包内运行时 / 站点自定义入口 + oas-ui 组件 + 主题 + 基线样式）
+  //    与页面级模块脚本，带 manifest 以便拿到 hash 文件名；
+  //    client 入口用稳定虚拟模块 id（dev 由同一插件工厂解析，行为一致）
+  const scriptInputs: Record<string, string> = { client: CLIENT_VIRTUAL_ID }
   let pageScriptIndex = 0
   for (const file of pageScripts.bySrc.values()) {
     scriptInputs[`pageScript${pageScriptIndex++}`] = file
@@ -278,6 +322,7 @@ export async function buildSite(options: {
     root: contentDir,
     base: './',
     appType: 'custom',
+    plugins: [createClientPlugin({ contentDir })],
     build: {
       outDir,
       emptyOutDir: true,
@@ -289,10 +334,26 @@ export async function buildSite(options: {
   })
 
   const manifest = await consumeManifest(outDir)
-  const entry = manifest['assets/client.ts']
+  const entry = findClientManifestEntry(manifest)
   if (!entry) {
-    throw new Error(`构建产物缺少客户端入口（manifest 未找到 assets/client.ts）`)
+    throw new Error('构建产物缺少客户端入口（manifest 未找到 client 入口）')
   }
+  // 首屏静态依赖图（沿 manifest imports 递归，排除 dynamicImports 懒加载分包）：
+  // 供构建方 / 性能预算门禁精确统计首屏阻断 JS 与 CSS 产物文件
+  const clientJsFiles = new Set<string>()
+  const clientCssFiles: string[] = []
+  const visitStaticEntry = (key: string): void => {
+    const item = manifest[key]
+    if (!item || clientJsFiles.has(item.file)) return
+    clientJsFiles.add(item.file)
+    for (const css of item.css ?? []) {
+      if (!clientCssFiles.includes(css)) clientCssFiles.push(css)
+    }
+    for (const depKey of item.imports ?? []) visitStaticEntry(depKey)
+  }
+  const clientEntryKey = Object.keys(manifest).find((k) => manifest[k] === entry)
+  if (clientEntryKey) visitStaticEntry(clientEntryKey)
+  else for (const css of entry.css ?? []) if (!clientCssFiles.includes(css)) clientCssFiles.push(css)
 
   // 页面脚本产物：文件绝对路径 → manifest 条目（file 为站点根相对产物路径）
   const scriptManifestByFile = new Map<string, ManifestEntry>()
@@ -485,5 +546,12 @@ export async function buildSite(options: {
     console.log(
       `oaspress search: indexed ${indexed.pages} pages → ${path.relative(process.cwd(), indexed.outputDir)}`,
     )
+  }
+
+  return {
+    outDir,
+    pageCount: pages.length,
+    clientJs: [...clientJsFiles],
+    clientCss: clientCssFiles,
   }
 }

@@ -38,7 +38,7 @@ Markdown is rendered by `markdown-it` with `html: true` (raw HTML allowed in con
 
 ## Content containers
 
-Seven built-in `:::` containers map to oas-ui custom elements (register those components in `assets/client.ts`; the template registers `oas-alert` and `oas-collapsible` already):
+Seven built-in `:::` containers map to oas-ui custom elements (the client runtime loads and upgrades them on demand based on what the DOM contains — no manual registration needed):
 
 | Container syntax | Rendered element | Appearance / behavior |
 | --- | --- | --- |
@@ -121,14 +121,16 @@ Raw HTML is enabled, so you can write `<oas-button>` and other custom elements d
 <oas-button type="primary">Primary button</oas-button>
 ```
 
-::: warning Components must be registered via subpath imports
-Writing an `<oas-*>` tag in content does not register its JavaScript definition or styles on its own. Import the subpath in `assets/client.ts` (e.g. `import '@oas-ui/ui/basic/switch'` for `<oas-switch>`). The example site's `client.ts` already registers button, alert, drawer, tabs, app-bar, anchor, breadcrumb, back-top, command, dropdown, sidenav, select, code, and collapsible; import any other component there first.
+::: warning Component loading, and no barrel imports
+The client runtime loads and upgrades common content components on demand based on what the DOM actually contains (`oas-button` / `oas-alert` / `oas-collapsible` / `oas-tabs` / `oas-code` / `oas-dropdown` / `oas-select` and more; the same applies after SPA navigation) — just write the tags in your content. Shell components (`oas-app-bar` / `oas-sidenav` / `oas-anchor` / `oas-breadcrumb` / `oas-back-top` / `oas-drawer` / `oas-command`) are loaded by the runtime per scenario; no manual registration needed either.
+
+For components outside that list (e.g. `<oas-switch>`), import the subpath from an optional site-level `assets/client.ts`: `import '@oas-ui/ui/basic/switch'`. In all cases **`import '@oas-ui/ui'` (the barrel entry) is forbidden** (rejected by the build guard).
 :::
 
-## Demo blocks `<oaspress-demo>` (provided by the template)
+## Demo blocks `<oaspress-demo>` (built into the framework)
 
-::: info A template component, not built-in core syntax
-`<oaspress-demo>` is defined in the repository template at `docs/assets/demo-element.ts` and registered by the template `client.ts` via `defineDocsDemoElement()`. It is not part of core `oaspress` Markdown parsing. Sites starting from this repository's `docs/` template can use it directly; sites with a fully custom `client.ts` can skip this section.
+::: info A built-in framework container tag
+`<oaspress-demo>` is registered by the framework's client runtime (source capture happens at build time; the runtime renders the header with a "View source / Hide source" toggle, and source blocks load `oas-code` on demand). Sites built on this framework can use it directly; sites with a fully custom entry that never calls `bootDocsClient()` won't get it.
 :::
 
 **Opening and closing tags must each be on their own line** (content lines are unrestricted; mentioning the tag in inline code in prose is never mistaken for a block):
@@ -202,7 +204,7 @@ Instead of (or alongside) inline scripts, reference `.ts` / `.mts` / `.js` / `.m
 At build time (in `dev` Vite serves them directly as modules), the framework:
 
 1. Scans rendered `<script ... src="...">` tags in body HTML and collects only those with a `/` start (not `//`), an extension of `.ts` / `.mts` / `.js` / `.mjs`, and a real file inside `contentDir` (path-traversal safe);
-2. Bundles them as additional Vite entry points alongside `assets/client.ts`, merging any extracted CSS into that page's `<head>` (deduplicated);
+2. Bundles them as additional Vite entry points alongside the client entry (built-in runtime or a site-provided `assets/client.ts`), merging any extracted CSS into that page's `<head>` (deduplicated);
 3. Rewrites the page's `src` to the hashed asset's page-relative URL (matching exact `src="..."` / `src='...'` text; unmatched absolute paths are left untouched).
 
 ::: tip Showing script tags as text in HTML body

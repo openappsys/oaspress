@@ -1,34 +1,37 @@
+/// <reference types="vite/client" />
 /**
- * 站点客户端入口：注册 oas-ui 组件、载入主题 token 与站点样式，
- * 接上壳层交互（主题切换、语言切换、侧栏导航）与客户端路由（SPA 式换页）。
- * 零框架，仅原生自定义元素。
+ * 文档站客户端运行时入口：载入主题 token 与壳层基线组件，接上壳层交互
+ * （主题切换、语言切换、侧栏导航）与客户端路由（SPA 式换页）。零框架，
+ * 仅原生自定义元素。
+ *
+ * 启动方式：本模块只导出幂等的 `bootDocsClient()`，不在模块顶层自启——
+ * 由框架的客户端入口虚拟模块在页面加载时显式调用（见 client-plugin.ts）；
+ * 高级站点可用自定义入口 `assets/client.ts` 导入同一函数并自行编排
+ * （`import { bootDocsClient } from 'oaspress/client'`）。
+ *
+ * 首屏分包纪律：静态依赖只保留壳层视觉必需件（theme token / app-bar /
+ * sidenav / anchor / breadcrumb），其余组件按需加载（lazy-components.ts）。
  */
 
-// 按需子路径引入：只注册本站点用到的组件，避免全量入口打进整包
-// （顶栏 oas-dropdown 组件自身依赖 oas-menu 并会在其模块图内注册，站点侧无需显式引入）
-import '@oas-ui/icons/register'
-import '@oas-ui/ui/basic/button'
-import '@oas-ui/ui/feedback/alert'
-import '@oas-ui/ui/feedback/drawer'
-import '@oas-ui/ui/navigation/tabs'
+// 壳层视觉必需件：SSR 直出 DOM 依赖这些组件升级接管（sidenav / app-bar），
+// 目录（anchor）与面包屑（breadcrumb）缺位即首帧视觉抖动，保持静态导入
 import '@oas-ui/ui/navigation/app-bar'
 import '@oas-ui/ui/navigation/anchor'
 import '@oas-ui/ui/navigation/breadcrumb'
-import '@oas-ui/ui/navigation/back-top'
-import '@oas-ui/ui/navigation/command'
-import '@oas-ui/ui/navigation/dropdown'
 import '@oas-ui/ui/navigation/sidenav'
-import '@oas-ui/ui/form/select'
-import '@oas-ui/ui/data/code'
-import '@oas-ui/ui/data/collapsible'
 import '@oas-ui/theme'
-import './site.css'
 import { defineDocsDemoElement } from './demo-element.js'
 import { bootRouter, localeKeyFromPathname, navigateTo, refreshCurrentPageAsync } from './router.js'
 import { bootSearch, resetSearchIndex } from './search.js'
-import { MOON_ICON_SVG, SUN_ICON_SVG } from '../../packages/oaspress/src/theme-icons.js'
-
-defineDocsDemoElement()
+import { MOON_ICON_SVG, SUN_ICON_SVG } from '../theme-icons.js'
+import {
+  ensureContentComponents,
+  ensureDrawer,
+  loadBackTopOnDemand,
+  prefetchCommandOnIdle,
+  preloadDrawerForViewport,
+  registerShellIcons,
+} from './lazy-components.js'
 
 /* ── 主题三态（跟随系统 auto / 浅色 light / 深色 dark）────────────
  *
@@ -211,10 +214,13 @@ function bootShellControls(): void {
     }
   })
   // SPA 换页（含语言切换）整体替换顶栏子节点：新换入的控件按当前状态回填
-  //（新文档 HTML 里主题值恒为构建期缺省 auto，语言控件值由路由推出）
+  //（新文档 HTML 里主题值恒为构建期缺省 auto，语言控件值由路由推出）；
+  // 新内容区里的内容组件（tabs / code / alert / collapsible / button 等）按
+  // DOM 实际出现情况按需加载升级（dev 内容热更新同样经 replaceDocument 派发本事件）
   document.addEventListener('oaspress:after-swap', () => {
     syncThemeControl()
     syncLangIconControl()
+    void ensureContentComponents(document)
   })
   // 初始主题模式与语言控件回填（静态 HTML 不预知客户端主题偏好）
   syncThemeControl()
@@ -240,7 +246,7 @@ function bootShellControls(): void {
 
 /* ── 移动端抽屉（≤768px） ─────────────────────────────────
  *
- * 桌面侧栏列整体隐藏（site.css），导航由 body 末尾的 oas-drawer 单例承担：
+ * 桌面侧栏列整体隐藏（基线样式 styles.css），导航由 body 末尾的 oas-drawer 单例承担：
  * - 顶栏汉堡钮（oas-menu-toggle）开合 visible 属性；
  * - 抽屉 visible 属性变化（组件内 Esc / 遮罩 / ✕ 关闭自动移除）→ 回写顶栏
  *   menu-open（单一数据源：开与关都经 MutationObserver 观察同一属性）；
@@ -261,8 +267,17 @@ function bootMobileDrawer(): void {
   document.addEventListener('oas-menu-toggle', () => {
     const d = drawer()
     if (d === null) return
-    if (d.hasAttribute('visible')) d.removeAttribute('visible')
-    else d.setAttribute('visible', '')
+    // 抽屉组件按需加载：关闭方向直接移除属性；打开方向先等组件升级再写
+    // visible（首次点击即使 chunk 尚未加载完也不允许漏开）
+    if (d.hasAttribute('visible')) {
+      d.removeAttribute('visible')
+      return
+    }
+    void ensureDrawer().then(() => {
+      // 等待期间状态可能已被其他路径改变（如 SPA 换页前收起），按最新状态开
+      const current = drawer()
+      if (current !== null && !current.hasAttribute('visible')) current.setAttribute('visible', '')
+    })
   })
   // 组件在 Esc / 遮罩点击 / ✕ 自移除 visible → 回写顶栏 menu-open
   const d = drawer()
@@ -334,7 +349,20 @@ function bootCodeCopy(): void {
   })
 }
 
-function boot(): void {
+/** 启动状态标记（幂等：防重复绑定事件 / 重复注册元素）。 */
+let booted = false
+
+/**
+ * 文档站客户端启动（幂等，可重复调用）：完成组件按需注册、壳层交互接线、
+ * 路由与搜索启动、场景化懒加载调度；最后按首屏 DOM 实际出现情况升级内容组件。
+ * 首屏静态依赖（theme / app-bar / sidenav / anchor / breadcrumb）在模块加载期
+ * 已就绪，本函数不阻塞首帧绘制（module script defer，DOMContentLoaded 前执行）。
+ */
+export async function bootDocsClient(): Promise<void> {
+  if (booted) return
+  booted = true
+  registerShellIcons()
+  defineDocsDemoElement()
   bootRouter()
   bootShellControls()
   bootMobileDrawer()
@@ -342,6 +370,15 @@ function boot(): void {
   bootSearch()
   bootNavDropdowns()
   bootDevContentHotReload()
+  // 场景化懒加载：视口断点预加载抽屉、滚动/空闲加载回到顶部、空闲预取搜索弹层
+  //（各函数内部自带幂等与竞态保护；动态 import 不进首屏静态依赖图，空闲预取
+  // 只优化首次点击延迟，不计入首屏阻断）
+  preloadDrawerForViewport()
+  loadBackTopOnDemand()
+  prefetchCommandOnIdle()
+  // 首屏内容组件（alert / collapsible / tabs / code / button / dropdown / select）
+  // 按 DOM 实际出现情况加载升级；await 保证本函数返回时首屏组件全部就绪
+  await ensureContentComponents(document)
 }
 
 /* ── 顶栏导航分组下拉（oas-dropdown） ───────────────────────────
@@ -498,8 +535,5 @@ function bootDevContentHotReload(): void {
   })
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot)
-} else {
-  boot()
-}
+/* 启动时机由调用方决定：框架默认入口（虚拟模块）与自定义 `assets/client.ts`
+ * 都显式调用本函数；模块被多次加载 / 多次调用时由 booted 标记保证幂等。 */

@@ -1,6 +1,12 @@
 /**
- * oaspress 示例站样式：颜色一律引用 @oas-ui/theme 的 CSS 变量 token
- * （含 html.dark 暗色变体），不写死任何色值。
+ * oaspress 框架基线样式（包内默认基线，随 oaspress 分发）：
+ * 框架壳层 / 正文排版 / 代码块（Shiki）/ 响应式 / 骨架的默认样式。
+ * 颜色一律引用 @oas-ui/theme 的 CSS 变量 token（含 html.dark 暗色变体），
+ * 不写死任何色值。
+ *
+ * 加载顺序（dev 与 build 一致）：主题 token → 可选皮肤层 → 本基线样式 →
+ * 可选站点 `assets/site.css`（纯覆写层）。站点覆写放 `assets/site.css`
+ * 即可，无需复制本文件。
  */
 
 :root {
@@ -1226,4 +1232,24 @@ body[data-shell-layout='sidebar-first'] .docs-topbar {
   body[data-shell-layout='sidebar-first'] .docs-right-col .docs-toc {
     grid-column: auto;
   }
+}
+
+/* ── 组件按需加载（懒加载）升级前的防裸奔兜底 ─────────────────
+ *
+ * 框架客户端组件按需分包（对应 chunk 加载完成前自定义元素未升级）。未升级
+ * 元素的 light DOM 会按浏览器默认行为平铺显示，其中「平铺即严重错乱」的组件
+ * 在 JS 可用（html[data-oaspress-js]，由布局内联脚本在首帧前写入）时预隐藏，
+ * 等 chunk 加载升级后由组件自身接管显隐：
+ * - oas-drawer：宿主内是整棵移动导航树，平铺 = 导航裸奔在页尾；
+ * - oas-tabs：宿主内是全部标签面板，平铺 = 所有面板同时展开。
+ * 禁 JS 环境不带标记，本组规则不生效，内容保持 SSR 全展开（无 JS 可读可用）。
+ * oas-command（搜索弹层空态插槽）的升级前隐藏见上方搜索弹层段；
+ * alert / collapsible / button / dropdown / select 未升级时平铺形态接近最终
+ * 效果（文本可见、渐进增强），不预隐藏。 */
+html[data-oaspress-js] oas-drawer:not(:defined) {
+  display: none;
+}
+
+html[data-oaspress-js] oas-tabs:not(:defined) {
+  display: none;
 }

@@ -2,7 +2,9 @@
  * dev server：Vite dev server + markdown 路由中间件。
  *
  * - 访问 `/`、`/components/demo`、`/en/components/demo` 等路由实时渲染 markdown；
- * - 客户端入口 `/assets/client.ts` 走 Vite 转换管线（组件注册 / 主题 / 站点样式）；
+ * - 客户端入口走 Vite 虚拟模块 `virtual:oaspress-client`（与 build 共用同一
+ *   插件工厂，行为严格一致：站点有自定义 assets/client.ts 时由它接管，缺省
+ *   加载包内基线样式 + 客户端运行时）；
  * - 配置文件（及其本地依赖）变更 → 进程内关闭并重建 Vite server（close + recreate 热重载模型），自动应用新 contentDir / host；
  * - markdown / 自定义 HTML 内容变更 → 自定义 HMR 事件 `oaspress:content-changed`，
  *   客户端对当前路由原地换内容（保留滚动位置与焦点），不整页刷新；
@@ -29,6 +31,7 @@ import {
 import { buildPager, renderLayout, type PageAssets } from './layout.js'
 import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } from './i18n.js'
 import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
+import { createClientPlugin, CLIENT_VIRTUAL_ID, packageStylesPath } from './client-plugin.js'
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -117,6 +120,9 @@ async function createSiteViteServer(
 ): Promise<ViteDevServer> {
   const { contentDir } = resolvePaths(config, ctx.configDir)
   const { port, host } = ctx
+  // 客户端入口走虚拟模块（浏览器经 /@id/ 前缀请求，Vite 内部中间件直通插件
+  // resolveId/load；isViteInternalRequest 已放行 /@id/ 前缀）
+  const clientScriptUrl = `/@id/${CLIENT_VIRTUAL_ID}`
   const sitePlugin: Plugin = {
     name: 'oaspress:site-middlewares',
     async configureServer(devServer) {
@@ -130,9 +136,10 @@ async function createSiteViteServer(
       const pipeline = new MarkdownPipeline(highlighter, config)
 
       // dev 首帧样式：/docs.css = @oas-ui/theme token css + 可选皮肤层（fallback /
-      // skins / glass，theme 包提供则依次拼接，缺省跳过）+ 站点 assets/site.css。
-      // client.ts 里仍保留 CSS import（build 由 Vite 抽取为 stylesheet link；
-      // dev 下 Vite 会再注入一份 style，与 /docs.css 重复但无害）。
+      // skins / glass，theme 包提供则依次拼接，缺省跳过）+ 包内基线样式 +
+      // 可选站点 assets/site.css（纯覆写层，缺失跳过不报错）。
+      // build 侧同样顺序由客户端入口虚拟模块静态导入（Vite 抽取为 stylesheet
+      // link），dev 与 build 首帧样式一致。
       const require = createRequire(path.join(contentDir, 'package.json'))
       let themeCssPath: string
       try {
@@ -152,6 +159,8 @@ async function createSiteViteServer(
         }
       }
       const siteCssPath = path.join(contentDir, 'assets', 'site.css')
+      // 包内基线样式（与客户端入口虚拟模块引用同一文件，dev 下合成进 /docs.css）
+      const baselineCssPath = packageStylesPath()
 
       // 当前内容文件清单 → 路由 → 按 locale 分组（语言切换 / hreflang 数据源）
       const currentLocaleRoutes = async (): Promise<Record<string, string[]>> => {
@@ -189,7 +198,7 @@ async function createSiteViteServer(
         } else {
           page = pipeline.render(await readFile(file, 'utf8'), route, locale)
         }
-        const assets: PageAssets = { scripts: ['/assets/client.ts'], styles: ['/docs.css'] }
+        const assets: PageAssets = { scripts: [clientScriptUrl], styles: ['/docs.css'] }
         const html = renderLayout({
           ...page,
           config,
@@ -211,7 +220,7 @@ async function createSiteViteServer(
       // 404 布局（与 build 的 dist/404.html 同构：根路由、默认语言文案、无上下页、无面包屑）
       const notFoundHtml = async (): Promise<string> => {
         const t = effectiveUiStrings(locales[0]!)
-        const assets: PageAssets = { scripts: ['/assets/client.ts'], styles: ['/docs.css'] }
+        const assets: PageAssets = { scripts: [clientScriptUrl], styles: ['/docs.css'] }
         return renderLayout({
           route: '/',
           title: t.notFoundTitle,
@@ -400,13 +409,16 @@ async function createSiteViteServer(
         }
         void (async () => {
           const themeCss = await readFile(themeCssPath, 'utf8')
-          const siteCss = await readFile(siteCssPath, 'utf8')
           const optionalCss = await Promise.all(
             optionalThemeCssPaths.map(async (file) => await readFile(file, 'utf8')),
           )
+          const baselineCss = await readFile(baselineCssPath, 'utf8')
+          const parts = [themeCss, ...optionalCss, baselineCss]
+          // 站点覆写层可选：存在才拼（排在基线之后，同名选择器天然覆盖）
+          if (existsSync(siteCssPath)) parts.push(await readFile(siteCssPath, 'utf8'))
           res.setHeader('Content-Type', 'text/css; charset=utf-8')
           res.setHeader('Cache-Control', 'no-store')
-          res.end([themeCss, ...optionalCss, siteCss].join('\n'))
+          res.end(parts.join('\n'))
         })().catch((error) => {
           res.statusCode = 500
           res.setHeader('Content-Type', 'text/plain; charset=utf-8')
@@ -541,8 +553,8 @@ async function createSiteViteServer(
 
       // 内容变更（md / 自定义 HTML）→ 自定义 HMR 事件：客户端对当前路由原地换内容
       // （保留滚动位置与焦点），不整页刷新；同一瞬间的多文件变更合并为一次通知（120ms）。
-      // 站点样式 / 配置等结构性变更仍走整页刷新（Vite 对 client.ts import 的 site.css
-      // 有原生 CSS 热替换，此处 full-reload 兜底覆盖 /docs.css 合成样式路径）。
+      // 站点样式 / 配置等结构性变更仍走整页刷新（Vite 对入口虚拟模块 import 的
+      // site.css 有原生 CSS 热替换，此处 full-reload 兜底覆盖 /docs.css 合成样式路径）。
       const contentChangedPaths = new Set<string>()
       let contentNotifyTimer: NodeJS.Timeout | null = null
       const notifyContentChanged = (): void => {
@@ -647,7 +659,7 @@ async function createSiteViteServer(
     appType: 'custom',
     // 未提供 host 时不写入 host 键（保持原有配置对象形状与默认行为）
     server: { port, strictPort: true, ...(host ? { host } : {}) },
-    plugins: [sitePlugin],
+    plugins: [sitePlugin, createClientPlugin({ contentDir })],
   })
 }
 
@@ -702,6 +714,12 @@ export async function startDevServer(options: {
       },
     })
     await server.listen(undefined, isRestart)
+    // 配置重载代（isRestart）：server 重启窗口内浏览器可能已直接重连新 server，
+    // 用 Vite ws 原生 bufferedMessage 机制在重启后补发一次整页刷新——无客户端时缓存，
+    // 首个 HMR 连接建立（收完 connected）后送达并清空，不会触发二次刷新循环
+    if (isRestart) {
+      server.ws.send({ type: 'full-reload' })
+    }
     server.config.logger.info(`oaspress dev → http://localhost:${port}/`, { timestamp: true })
     // 显式指定监听地址时补充可访问地址提示（上面那行原样保留，便于既有解析与习惯）
     if (host === '0.0.0.0' || host === '::') {

@@ -16,6 +16,7 @@ export type {
   UiStrings,
 } from './types.js'
 export { loadConfig, type LoadedConfig } from './config.js'
+export type { BuildSiteResult } from './ssg.js'
 export {
   buildSite,
   groupRoutesByLocale,

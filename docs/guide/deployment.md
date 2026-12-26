@@ -161,8 +161,8 @@ server {
 | 方面 | `oaspress dev`（开发模式） | `oaspress build` + `preview`（构建产物） |
 | --- | --- | --- |
 | 页面生成 | 每次请求动态渲染 Markdown 并套壳层 | 预先生成静态 `index.html` |
-| 客户端脚本 | Vite dev server 提供 `/assets/client.ts` 模块图 | 带内容 hash 的静态 JS 文件 |
-| 首帧 CSS | `/docs.css`（`@oas-ui/theme` token + 可选 `fallback/skins/glass` 皮肤层 + `assets/site.css`）合成 | Vite 从 `client.ts` 的 CSS import 抽取出的 stylesheet |
+| 客户端脚本 | Vite dev server 提供入口虚拟模块 `virtual:oaspress-client`（包内运行时或站点自定义 `assets/client.ts`） | 带内容 hash 的静态 JS 文件（按需分包，动态 import 的组件在首次使用时加载） |
+| 首帧 CSS | `/docs.css`（`@oas-ui/theme` token → 可选 `fallback/skins/glass` 皮肤层 → 包内基线样式 → 可选 `assets/site.css`）合成 | Vite 从入口虚拟模块的 CSS import 抽取出的 stylesheet（同顺序） |
 | 内容热更新 | 改 `.md` / `.html` 后原地替换正文、TOC、上下页与 SEO，**保留滚动位置不整页刷新** | 不适用（预览的是固定构建产物） |
 | 站点样式变更 | `assets/site.css` 修改会触发整页刷新 | 重新 build 后生效 |
 | 站内搜索 | 启动时后台建轻量索引，内容变更防抖重建（就绪前弹层提示「准备中」） | 构建末尾生成 Pagefind 正式索引 |

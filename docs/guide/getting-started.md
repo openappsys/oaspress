@@ -50,12 +50,9 @@ my-docs/
 ├── en/                     # 非 root 语言目录（en/index.md → /en）
 │   ├── index.md
 │   └── guide/
-└── assets/                 # 站点客户端入口与壳层样式（固定从 contentDir 解析）
-    ├── client.ts           # 客户端入口（框架约定的固定路径 assets/client.ts）
-    ├── site.css            # 壳层布局、排版、代码块与主题变量样式
-    ├── router.ts           # SPA 路由、head/壳层同步与换页事件
-    ├── search.ts           # 搜索弹层与 Pagefind 加载、i18n 文案同步
-    ├── demo-element.ts     # 可选：<oaspress-demo> 示例块组件定义
+└── assets/                 # 可选：站点级客户端文件（固定从 contentDir 解析）
+    ├── site.css            # 可选：站点样式覆写（排在包内基线样式之后加载）
+    ├── client.ts           # 可选：高级自定义客户端入口（缺省用包内运行时）
     └── scripts/            # 可选：页面级模块脚本（被正文 script src 引用）
 ```
 
@@ -85,7 +82,8 @@ pnpm preview    # http://localhost:4181 预览构建产物
 
 ## 起步方式二：在已有项目中引入 npm 包
 
-如果你的文档目录已经在另一个仓库里，可以安装框架包与 peer 依赖，再把壳层资产模板复制进内容目录：
+如果你的文档目录已经在另一个仓库里，只需安装框架包与 peer 依赖——客户端运行时
+与基线样式已内置在 `oaspress` 包内，`contentDir` 下写 `.md` / `.html` 即可：
 
 ```bash
 # 安装构建引擎（devDependency）与 oas-ui 相关依赖
@@ -93,34 +91,38 @@ pnpm add -D oaspress typescript
 pnpm add @oas-ui/ui @oas-ui/theme @oas-ui/icons @oas-ui/i18n
 ```
 
-然后完成三步：
+然后完成两步：
 
-1. **准备内容目录（`contentDir`）**：在内容目录下放置 `index.md` 与你的指南目录。
-2. **复制壳层资产到 `contentDir/assets/`**：从本仓库 `docs/assets/` 复制 `client.ts`、`router.ts`、`search.ts`、`site.css`（需要示例块时连同 `demo-element.ts` 一起复制）到内容目录的 `assets/` 下，并确保 `package.json` 能解析 `@oas-ui/theme`（dev 服务器会从内容目录的 `package.json` 位置解析主题 CSS）。
-3. **写 `oaspress.config.ts` 并用 `--config` 指定位置**：若配置文件放在项目根目录而内容在 `docs/`，在配置里设 `contentDir: 'docs'`（`contentDir` 与 `outDir` 始终相对**配置文件所在目录**解析，不是相对当前 shell 目录）。
+1. **准备内容目录（`contentDir`）**：在内容目录下放置 `index.md` 与你的指南目录。框架自动加载包内客户端运行时（组件按需注册、SPA 路由、搜索、主题切换）与基线样式，并确保 `package.json` 能解析 `@oas-ui/theme`（dev 服务器会从内容目录的 `package.json` 位置解析主题 CSS）。
+2. **写 `oaspress.config.ts` 并用 `--config` 指定位置**：若配置文件放在项目根目录而内容在 `docs/`，在配置里设 `contentDir: 'docs'`（`contentDir` 与 `outDir` 始终相对**配置文件所在目录**解析，不是相对当前 shell 目录）。
 
-::: danger 别漏掉 `assets/client.ts` 与 `assets/site.css`
-- 构建时框架固定读取 `<contentDir>/assets/client.ts` 作为 Vite 客户端打包入口；文件缺失会导致 Vite 构建失败或报「构建产物缺少客户端入口」。
-- `assets/client.ts` 中必须保留按需导入 `@oas-ui/theme` 与 `./site.css` 以及壳层所需组件（模板里已写好）。正文里用到的 Markdown 容器（`oas-alert`、`oas-collapsible`）也依赖 `client.ts` 中的组件注册，删掉对应 import 后容器标签会退化为未升级的自定义元素。
-- **当前版本边界**：`oaspress` 的 npm 包暂未内置 `site.css` / `client.ts` 等模板文件，`pnpm add` 后仍需从本仓库模板复制这些资产。后续内置模板或提供脚手架命令后会再简化这一步。
+::: tip 可选的覆写与自定义出口
+- **样式覆写**：放 `assets/site.css`（可选）——排在包内基线样式之后加载，纯 CSS
+  覆写（改 CSS 变量 / 覆盖选择器），无需复制框架文件。
+- **高级自定义客户端入口**：放 `assets/client.ts`（可选）——完全接管客户端逻辑，
+  可与包内启动函数组合，并追加站点自有扩展：
+
+  ```ts
+  import { bootDocsClient } from 'oaspress/client'
+
+  await bootDocsClient()
+  // 此处注册站点自有扩展（自定义元素、事件监听等）
+  ```
+
+  存在该文件时框架不再隐式注入任何客户端行为（基线样式仍由 `/docs.css` 与构建
+  样式表提供，不会裸奔）。
 :::
 
-### 按需注册正文组件
+### 正文组件的按需加载
 
-`assets/client.ts` 顶部用子路径导入需要的组件，保持客户端包精简：
-
-```ts
-import '@oas-ui/icons/register'        // 内置图标（侧栏 icon、顶栏图标）
-import '@oas-ui/ui/feedback/alert'     // Markdown 容器 ::: tip / warning 等使用
-import '@oas-ui/ui/data/collapsible'   // Markdown 容器 ::: details 使用
-import '@oas-ui/ui/basic/button'       // 正文示例里的按钮
-import '@oas-ui/ui/form/input'         // 你在正文里新用到的其他组件
-import '@oas-ui/theme'                 // 主题 token
-import './site.css'                    // 站点壳层与排版样式
-```
+框架客户端运行时对正文里出现的组件**按 DOM 实际出现情况按需加载升级**
+（`oas-alert` / `oas-collapsible` / `oas-tabs` / `oas-code` / `oas-button` /
+`oas-dropdown` / `oas-select` 等），SPA 换页到新页面时同样自动加载——正文里直接
+写 `<oas-*>` 标签即可，无需手工维护组件注册清单。壳层首屏必需件（`oas-app-bar` /
+`oas-sidenav` / `oas-anchor` / `oas-breadcrumb`）随包内运行时静态加载，首帧无抖动。
 
 ::: tip 全量入口导入门禁
-构建期会扫描 `assets/client.ts` 和所有页面级模块脚本，默认禁止直接 `import ... from '@oas-ui/ui'`（精确匹配全量入口字符串），命中即终止构建并提示改为子路径导入。只有明确需要整库注册的站点（如组件库自身的文档站）才在配置中设 `allowBarrelImport: true` 跳过门禁。
+构建期会扫描站点自定义 `assets/client.ts`（若提供）和所有页面级模块脚本，默认禁止直接 `import ... from '@oas-ui/ui'`（精确匹配全量入口字符串），命中即终止构建并提示改为子路径导入。只有明确需要整库注册的站点（如组件库自身的文档站）才在配置中设 `allowBarrelImport: true` 跳过门禁。
 :::
 
 ## 最小配置文件

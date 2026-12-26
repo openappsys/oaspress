@@ -135,9 +135,12 @@ export interface LayoutInput extends RenderedPage {
 
 /** 主题初始化：早于首帧应用 dark 类，避免闪烁。
  * 存储值 auto | light | dark（历史 'dark' / 'light' 存储值与三态值一致）；
- * 无存储视为 auto（跟随系统）。 */
+ * 无存储视为 auto（跟随系统）。
+ * 末尾写 html[data-oaspress-js]：JS 可用标记（首帧前生效），供基线样式的
+ * 「懒加载组件升级前防裸奔」规则（:not(:defined) 预隐藏）做启用门控——
+ * 禁 JS 环境无该标记，内容保持 SSR 全展开。 */
 const THEME_BOOT =
-  "try{var k='oaspress:theme';var s=localStorage.getItem(k);var m=(s==='dark'||s==='light'||s==='auto')?s:'auto';if(m==='dark'||(m==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark')}}catch(e){}"
+  "try{var k='oaspress:theme';var s=localStorage.getItem(k);var m=(s==='dark'||s==='light'||s==='auto')?s:'auto';if(m==='dark'||(m==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark')}}catch(e){}document.documentElement.setAttribute('data-oaspress-js','')"
 
 /** 单引号属性里安全放 JSON：转义 & 与 '。 */
 function jsonAttr(value: unknown): string {

@@ -75,9 +75,9 @@
 
 要求 Node >= 26、pnpm >= 12。
 
-框架包 peer 依赖：`@oas-ui/ui`、`@oas-ui/theme`、`@oas-ui/icons`（>= 2.7.0，
-侧栏 SSR 渲染与图标解析用）与可选的 `typescript`；采用本仓库 `docs/` 模板自带的
-`assets/search.ts` 时还需 `@oas-ui/i18n`（组件内置文案语言同步用，见站点「快速开始」页）。
+框架包 peer 依赖：`@oas-ui/ui`、`@oas-ui/theme`、`@oas-ui/icons`、`@oas-ui/i18n`
+（均 >= 2.7.0：侧栏 SSR 渲染、图标解析与组件内置文案语言同步用）与可选的
+`typescript`。
 
 > 依赖说明：框架 npm 包名为 **`oaspress`**（CLI 命令名仍是 `oaspress`，配置文件仍是
 > `oaspress.config.ts`）。当前示例站通过 pnpm `link:` 链接相邻目录 `oas-ui` 的 `@oas-ui/ui`
@@ -110,7 +110,11 @@ packages/oaspress/   框架包（npm 包名 oaspress，bin 命令: oaspress）
   src/ssg.ts         扫描内容 → 渲染 → Vite 产出客户端资源 → 写 dist
   src/dev.ts         Vite dev server + markdown 路由中间件
   src/preview.ts     内置静态 preview 服务器
-docs/                自托管示例站与框架指南站：oaspress.config.ts + guide/ 指南（中英）+ 示例页 + assets/client.ts
+  src/client/        包内客户端运行时（入口 / 路由 / 搜索 / 示例容器 / 懒加载），
+                     经 exports 子路径 `oaspress/client` 分发
+  src/client-plugin.ts dev 与 build 共用的客户端入口虚拟模块插件
+  src/styles/base.css 包内基线样式，构建后经 exports 子路径 `./styles.css` 分发
+docs/                自托管示例站与框架指南站：oaspress.config.ts + guide/ 指南（中英）+ 示例页
 ```
 
 配置示例（`docs/oaspress.config.ts`）：
@@ -694,8 +698,8 @@ CJK 的分词支持），搜索 `每個` / `月` 等分词均可命中。
 
 约定：`dist/pagefind/` 里除索引外还会带 Pagefind 自带的可选 UI 文件
 （`pagefind-ui.js` 等），本框架不使用也不会被页面加载，仅占用少量产物体积；
-站点客户端只需保证 `oas-command` 组件已注册（框架注入的 `assets/client.ts`
-已内置）与 `data-search-src` 属性不被移除。
+站点客户端无需额外注册组件（框架客户端运行时已按需加载 `oas-command`），
+只要 `data-search-src` 属性不被移除。
 
 ## 页面级模块脚本
 
@@ -750,10 +754,11 @@ typescript 判 ts，默认 js；多个脚本按出现顺序合并展示；`src=`
 每个 `*.html`（自定义页，跳过 `dist` / `node_modules` / `public` 等目录）同理——
 `custom-page.html` → `/custom-page`，正文原样进入
 `.docs-content`，可写原生元素与 `<script>`（SPA 换页后重新执行）；
-`assets/client.ts` 是框架注入的客户端入口
-（注册 oas-ui 组件、载入 `@oas-ui/theme` token 与站点样式、主题切换与壳层交互；
-侧栏导航由 `@oas-ui/ui/navigation/sidenav` 按需注册的 `<oas-sidenav>` 组件自治）。
-客户端入口必须用**子路径按需导入**（如 `import '@oas-ui/ui/basic/button'`），
+`assets/client.ts` 是可选的高级自定义客户端入口
+（缺省时框架自动加载包内客户端运行时：按需注册 oas-ui 组件、载入
+`@oas-ui/theme` token 与包内基线样式、主题切换与壳层交互；侧栏导航由
+`@oas-ui/ui/navigation/sidenav` 接管的 `<oas-sidenav>` SSR 直出子树自治）。
+站点自定义入口文件必须用**子路径按需导入**（如 `import '@oas-ui/ui/basic/button'`），
 禁止全量入口 `import '@oas-ui/ui'`——build 有门禁会拒绝构建。
 
 ## 代码块语法速查
@@ -853,8 +858,9 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
 - 构建产物资源为页面相对路径，页面间路由为站点根绝对路径——通过 `oaspress preview`
   或任意静态服务器访问；`file://` 直接双击打开时静态 HTML 可见，但组件脚本与路由跳转
   需要一个 http 服务（浏览器对 file:// 下 module script 的 CORS 限制）；
-- dev 模式首帧样式由 `/docs.css`（主题 token + 可选的 fallback / skins / glass 皮肤样式（theme 包提供该子路径导出则拼入，缺省跳过） + 站点样式合成）承担，Vite 还会为 client.ts
-  里的 CSS import 再注入一份 style，二者重复但无害；
+- dev 模式首帧样式由 `/docs.css` 合成承担（主题 token → 可选的 fallback / skins /
+  glass 皮肤样式（theme 包提供该子路径导出则拼入，缺省跳过）→ 包内基线样式 →
+  可选站点 `assets/site.css`），与 build 的 stylesheet 产物同顺序同内容。
 - 页面级模块脚本的 src 改写按正文确切文本匹配：正文文档片段展示原始写法时，
   引号需写成 `&quot;` 实体，否则会和真实标签一起被改写为产物路径。
 

@@ -38,7 +38,7 @@ Markdown 由 `markdown-it` 渲染，开启 `html: true`（允许正文直接写 
 
 ## 内容容器
 
-框架内置 7 种 `:::` 容器，渲染为 oas-ui 自定义元素（对应组件需在站点 `assets/client.ts` 中注册，模板默认已注册 `oas-alert` 与 `oas-collapsible`）：
+框架内置 7 种 `:::` 容器，渲染为 oas-ui 自定义元素（框架客户端运行时按 DOM 实际出现情况自动按需加载升级，无需手工注册）：
 
 | 容器写法 | 渲染组件 | 外观 / 行为 |
 | --- | --- | --- |
@@ -121,14 +121,24 @@ export interface SiteMeta {
 <oas-button type="primary">主要按钮</oas-button>
 ```
 
-::: warning 组件必须先注册，且不能用全量入口
-在正文里写了某个 `<oas-*>` 标签，不代表它自动有交互和样式——必须在站点 `assets/client.ts` 中通过子路径 `import '@oas-ui/ui/<分组>/<组件>'` 引入注册。例如用 `<oas-switch>` 就加 `import '@oas-ui/ui/basic/switch'`（示例站的 `client.ts` 当前注册了 button、alert、drawer、tabs、app-bar、anchor、breadcrumb、back-top、command、dropdown、sidenav、select、code、collapsible 等组件，未注册的组件请先在 `client.ts` 补上再使用）。
+::: warning 组件加载机制，以及不能用全量入口
+框架客户端运行时按 DOM 实际出现情况按需加载升级常用内容组件（`oas-button` /
+`oas-alert` / `oas-collapsible` / `oas-tabs` / `oas-code` / `oas-dropdown` /
+`oas-select` 等，SPA 换页后同样生效），正文里直接写标签即可。壳层组件
+（`oas-app-bar` / `oas-sidenav` / `oas-anchor` / `oas-breadcrumb` / `oas-back-top` /
+`oas-drawer` / `oas-command`）由运行时按场景加载，也无需手工注册。
+
+使用清单之外的其他组件（如 `<oas-switch>`）时，可通过站点自定义 `assets/client.ts`
+（可选）子路径引入：`import '@oas-ui/ui/basic/switch'`。任何情况下**禁止全量入口
+`import '@oas-ui/ui'`**（构建门禁拒绝）。
 :::
 
-## 示例块 `<oaspress-demo>`（模板自带）
+## 示例块 `<oaspress-demo>`（框架内置）
 
-::: info 这是模板提供的组件，不是框架内置标签
-`<oaspress-demo>` 定义在本仓库模板的 `docs/assets/demo-element.ts` 中，并由模板 `client.ts` 调用 `defineDocsDemoElement()` 注册。它不属于 `oaspress` 核心 Markdown 语法——采用本仓库 `docs/` 模板起步的站点可以直接使用；完全自建客户端入口的站点如不需要可忽略本节。
+::: info 这是框架内置的示例容器标签
+`<oaspress-demo>` 由框架客户端运行时注册（构建期完成源码捕获，运行期渲染标题栏与
+「查看源码 / 隐藏源码」开关，源码块按需加载 `oas-code` 渲染）。采用本框架的站点
+可直接使用；高级自定义入口站点若不调用 `bootDocsClient()` 则本节不生效。
 :::
 
 **开标签与闭标签必须各自独占一行**（中间内容任意；在正文行内代码里提及标签名不会被误认为示例块）：
@@ -202,7 +212,7 @@ description: 原生 HTML 页面示例
 框架在构建期（dev 下由 Vite 直接服务模块）会：
 
 1. 扫描渲染后正文中的 `<script ... src="...">`，只收集 **以 `/` 开头（非 `//`）、扩展名为 `.ts`/`.mts`/`.js`/`.mjs`、文件真实存在于 `contentDir` 内**（防目录穿越）的脚本；
-2. 把它们与 `assets/client.ts` 一起作为独立入口交给 Vite 打包，产出的脚本若有配套 CSS 会合并进该页 `<head>` 样式（与全局样式去重）；
+2. 把它们与客户端入口（包内运行时或站点自定义 `assets/client.ts`）一起作为独立入口交给 Vite 打包，产出的脚本若有配套 CSS 会合并进该页 `<head>` 样式（与全局样式去重）；
 3. 把页面中的 `src` 改写为带 hash 的产物相对路径（只按页面内 `src="..."` / `src='...'` 原文精确替换，未匹配上的绝对路径原样保留）。
 
 ::: tip 在正文里展示脚本标签源码的小细节

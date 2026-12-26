@@ -161,8 +161,8 @@ server {
 | Aspect | `oaspress dev` | `oaspress build` + `preview` |
 | --- | --- | --- |
 | Page HTML | Rendered on demand per request | Pre-rendered static `index.html` files |
-| Client scripts | Served by Vite dev server at `/assets/client.ts` | Content-hashed static JS files |
-| First-frame CSS | `/docs.css` (`@oas-ui/theme` tokens + optional `fallback`/`skins`/`glass` layers + `assets/site.css`) | Stylesheet extracted by Vite from `client.ts` CSS imports |
+| Client scripts | Served by Vite dev server as the `virtual:oaspress-client` entry module (built-in runtime, or site-provided `assets/client.ts`) | Content-hashed static JS files (split per component; dynamically imported chunks load on first use) |
+| First-frame CSS | `/docs.css` composed in order (`@oas-ui/theme` tokens → optional `fallback`/`skins`/`glass` layers → built-in baseline styles → optional `assets/site.css`) | Stylesheet extracted by Vite from the entry module's CSS imports (same order) |
 | Content hot reload | `.md` / `.html` edits swap content, TOC, pager, and SEO **in place, preserving scroll position** | Static preview of fixed build output |
 | Site stylesheet edits | `assets/site.css` changes trigger a full page reload | Takes effect after rebuild |
 | Search | Lightweight background index at startup, debounced rebuild on edits ("preparing" message until ready) | Official Pagefind index built at build time |

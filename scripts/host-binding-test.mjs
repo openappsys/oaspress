@@ -273,7 +273,10 @@ async function main() {
           })
           page.on('pageerror', (error) => consoleMessages.push(`pageerror: ${error.message}`))
 
-          const response = await page.goto(`${lanBase}/components/demo`, { waitUntil: 'load', timeout: 30_000 })
+          // networkidle（而非 load）：冷启动的 dev server 在页面打开后仍可能完成
+          // optimizeDeps 并触发一次自动整页刷新，若点击目录流程撞上该刷新会重置
+          // 滚动动画；等网络空闲（含刷新后的第二次加载）再执行交互断言
+          const response = await page.goto(`${lanBase}/components/demo`, { waitUntil: 'networkidle', timeout: 30_000 })
           const title = await page.title()
           const bodyText = await page.evaluate(() => document.body.textContent ?? '')
           check(

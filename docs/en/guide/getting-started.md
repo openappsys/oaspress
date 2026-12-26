@@ -50,12 +50,9 @@ my-docs/
 ├── en/                     # Non-root locale directory (en/index.md → /en)
 │   ├── index.md
 │   └── guide/
-└── assets/                 # Site client entry and shell assets (resolved from contentDir)
-    ├── client.ts           # Client entry (fixed path assets/client.ts)
-    ├── site.css            # Shell layout, typography, code blocks, token styling
-    ├── router.ts           # SPA router, head/shell sync, page-swap events
-    ├── search.ts           # Search palette, Pagefind loading, i18n string sync
-    ├── demo-element.ts     # Optional: <oaspress-demo> element definition
+└── assets/                 # Optional: site-level client files (resolved from contentDir)
+    ├── site.css            # Optional: style overrides (loaded after the built-in baseline)
+    ├── client.ts           # Optional: advanced custom client entry (default uses the built-in runtime)
     └── scripts/            # Optional: page-level module scripts referenced by src
 ```
 
@@ -85,41 +82,38 @@ pnpm preview    # Preview built output at http://localhost:4181
 
 ## Option B: Add the npm package to an existing project
 
-If your content already lives in another repository, install the package plus peer dependencies and copy the shell client assets into your content directory:
+If your content already lives in another repository, just install the package plus peer dependencies — the client runtime and baseline styles ship inside `oaspress`, so writing `.md` / `.html` files under `contentDir` is enough:
 
 ```bash
 pnpm add -D oaspress typescript
 pnpm add @oas-ui/ui @oas-ui/theme @oas-ui/icons @oas-ui/i18n
 ```
 
-Then do three things:
+Then do two things:
 
-1. **Create your content directory (`contentDir`)**: put `index.md` and guide subdirectories in it.
-2. **Copy shell client assets to `contentDir/assets/`**: from this repository's `docs/assets/`, copy `client.ts`, `router.ts`, `search.ts`, and `site.css` (plus `demo-element.ts` if you want demo blocks) into `assets/` under your content directory. Make sure `@oas-ui/theme` resolves from the `package.json` location of the content directory (the dev server resolves theme CSS relative to it).
-3. **Write `oaspress.config.ts` and pass `--config` if needed**: if the config sits at the project root while content lives in `docs/`, set `contentDir: 'docs'`. Both `contentDir` and `outDir` are resolved relative to the **directory containing the config file**, not the shell's working directory.
+1. **Create your content directory (`contentDir`)**: put `index.md` and guide subdirectories in it. The framework automatically loads its built-in client runtime (on-demand component registration, SPA router, search, theme switching) and baseline styles. Make sure `@oas-ui/theme` resolves from the `package.json` location of the content directory (the dev server resolves theme CSS relative to it).
+2. **Write `oaspress.config.ts` and pass `--config` if needed**: if the config sits at the project root while content lives in `docs/`, set `contentDir: 'docs'`. Both `contentDir` and `outDir` are resolved relative to the **directory containing the config file**, not the shell's working directory.
 
-::: danger Do not omit `assets/client.ts` or `assets/site.css`
-- The build always reads `<contentDir>/assets/client.ts` as Vite's client entry. Missing entry errors fail the Vite build (or report a missing client entry in the manifest).
-- Keep the `@oas-ui/theme` and `./site.css` imports and the shell component imports from the template in `client.ts`. Markdown containers (`oas-alert`, `oas-collapsible`) also rely on components registered in `client.ts` — remove those imports and container tags render as un-upgraded custom elements.
-- **Current boundary**: `oaspress` on npm does not yet bundle `site.css` / `client.ts` starter files; after `pnpm add` you still copy them from this repository's template. A built-in template or scaffold command will remove that manual step later.
+::: tip Optional overrides and custom entry
+- **Style overrides**: put an optional `assets/site.css` — it loads after the built-in baseline styles, plain CSS overrides (custom properties / selector overrides), no framework files to copy.
+- **Advanced custom client entry**: put an optional `assets/client.ts` — it takes over the client logic entirely and can compose with the built-in bootstrap:
+
+  ```ts
+  import { bootDocsClient } from 'oaspress/client'
+
+  await bootDocsClient()
+  // Register your own extensions here (custom elements, event listeners, …)
+  ```
+
+  When this file exists, the framework no longer injects any client behavior implicitly (baseline styles are still provided via `/docs.css` and the build stylesheet, so the page never renders unstyled).
 :::
 
-### Registering extra components for your content
+### On-demand loading of content components
 
-At the top of `assets/client.ts`, import components by subpath to keep the client bundle small:
-
-```ts
-import '@oas-ui/icons/register'        // Built-in icons (sidebar icons, top-bar icons)
-import '@oas-ui/ui/feedback/alert'     // ::: tip / warning containers
-import '@oas-ui/ui/data/collapsible'   // ::: details container
-import '@oas-ui/ui/basic/button'       // Buttons in content examples
-import '@oas-ui/ui/form/input'         // Any other component your pages use
-import '@oas-ui/theme'                 // Theme tokens
-import './site.css'                    // Shell and typography styles
-```
+The built-in client runtime loads content components **on demand based on what the DOM actually contains** (`oas-alert` / `oas-collapsible` / `oas-tabs` / `oas-code` / `oas-button` / `oas-dropdown` / `oas-select` and more), and does the same when SPA navigation lands on a new page — just write `<oas-*>` tags in your content, no manual registration list to maintain. Shell first-paint essentials (`oas-app-bar` / `oas-sidenav` / `oas-anchor` / `oas-breadcrumb`) load statically with the runtime for a jitter-free first frame.
 
 ::: tip Barrel-import build guard
-At build time, `assets/client.ts` and all page-level module scripts are checked for exact imports of `'@oas-ui/ui'` (the full entry string). Hits fail the build with a message asking for subpath imports. Only sites that intentionally register the entire library (such as a component library's own docs) should set `allowBarrelImport: true`.
+At build time, a site-provided `assets/client.ts` (when present) and all page-level module scripts are checked for exact imports of `'@oas-ui/ui'` (the full entry string). Hits fail the build with a message asking for subpath imports. Only sites that intentionally register the entire library (such as a component library's own docs) should set `allowBarrelImport: true`.
 :::
 
 ## Minimal configuration

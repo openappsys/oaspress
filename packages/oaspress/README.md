@@ -13,10 +13,27 @@ pnpm add -D oaspress
 Peer 依赖（宿主需自行安装）：
 
 - `@oas-ui/ui`（侧栏 SSR 渲染依赖 `oas-sidenav`，需使用包含该组件的正式版本，如 `>=2.7.3`）
-- `@oas-ui/theme`、`@oas-ui/icons`（`>=2.7.0`）
+- `@oas-ui/theme`、`@oas-ui/icons`、`@oas-ui/i18n`（`>=2.7.0`，主题 token、图标解析与组件内置文案语言同步）
 - `typescript`（可选，`>=5.6`）
 
 > 版本说明：`@oas-ui/ui` peer 下界在 `oas-ui@2.7.3` 发布时同步收紧至 `>=2.7.3`；若使用当前仓库本地未发布构建，请确保已先构建 `@oas-ui/ui` 的 `dist`。
+
+## 客户端运行时与基线样式（内置分发）
+
+安装后**无需任何客户端文件**：框架通过入口虚拟模块自动加载包内客户端运行时
+（组件按需注册、SPA 路由、站内搜索、主题切换等）与基线样式
+（`oaspress/styles.css`，主题 token → 可选皮肤层 → 基线样式 → 可选站点覆写
+的加载顺序）。两个可选出口：
+
+- **样式覆写**：放 `assets/site.css`（排在基线之后加载，纯 CSS 覆写，无需复制框架文件）；
+- **高级自定义入口**：放 `assets/client.ts` 完全接管客户端逻辑（可与包内启动函数组合）：
+
+  ```ts
+  import { bootDocsClient } from 'oaspress/client'
+
+  await bootDocsClient()
+  // 此处可继续注册站点自有扩展逻辑
+  ```
 
 ## CLI
 
@@ -51,7 +68,10 @@ export default {
 
 ## 编程接口
 
-包根导出 `DocsConfig` 等类型以及 `loadConfig`、`buildSite`、`startDevServer`、`startPreviewServer` 等接口（详见 `dist/types/index.d.ts`）。
+包根导出 `DocsConfig` 等类型以及 `loadConfig`、`buildSite`、`startDevServer`、`startPreviewServer` 等接口（详见 `dist/types/index.d.ts`）。另有子路径导出：
+
+- `oaspress/client`：客户端启动函数 `bootDocsClient()`（自定义入口用）；
+- `oaspress/styles.css`：包内基线样式。
 
 ## 许可
 

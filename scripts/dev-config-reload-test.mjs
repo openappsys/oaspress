@@ -132,16 +132,12 @@ function check(name, ok, detail = '') {
   console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name}${detail !== '' ? ` — ${String(detail).slice(0, 200)}` : ''}`)
 }
 
-function copyAssetsTo(targetContentDir) {
+/**
+ * 临时站点走「包内默认客户端入口」路径（零 assets 文件）：
+ * 框架自动加载包内基线样式与客户端运行时，临时站点只写 markdown 与配置。
+ */
+function prepareContentDir(targetContentDir) {
   fs.mkdirSync(targetContentDir, { recursive: true })
-  fs.cpSync(path.join(DOCS_DIR, 'assets'), path.join(targetContentDir, 'assets'), { recursive: true })
-  const clientFile = path.join(targetContentDir, 'assets', 'client.ts')
-  let clientTs = fs.readFileSync(clientFile, 'utf8')
-  clientTs = clientTs.replace(
-    /import \{ MOON_ICON_SVG, SUN_ICON_SVG \} from ['"][^'"]*theme-icons\.js['"]/,
-    "const MOON_ICON_SVG = ''\nconst SUN_ICON_SVG = ''",
-  )
-  fs.writeFileSync(clientFile, clientTs, 'utf8')
 }
 
 async function main() {
@@ -153,7 +149,7 @@ async function main() {
   fs.mkdirSync(CONTENT, { recursive: true })
   fs.writeFileSync(path.join(TMP, 'package.json'), JSON.stringify({ name: 'cfg-reload-tmp', private: true, type: 'module' }, null, 2), 'utf8')
   fs.symlinkSync(path.join(DOCS_DIR, 'node_modules'), path.join(TMP, 'node_modules'), 'junction')
-  copyAssetsTo(CONTENT)
+  prepareContentDir(CONTENT)
 
   fs.writeFileSync(path.join(CONTENT, 'index.md'), '---\ntitle: 首页\n---\n\n# 首页测试\n\n初始正文。\n', 'utf8')
   writeNavPartial([{ text: '首页', link: '/' }])
@@ -203,8 +199,17 @@ async function main() {
     )
     check('configDeps：只改本地依赖文件自动触发重建并使用重算后的新值', child.pid === pid && getOutput().includes('restarting server...') && getOutput().includes('配置已重载'))
 
+    // full-reload 兜底可能在配置重载完成瞬间触发整页刷新，与紧随的点击存在一次
+    // 竞态：点击后未完成 SPA 跳转则等页面稳定后重试一次（断言不变：最终必须 SPA
+    // 到达目标页且标题正确）
     await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/guide-hot"]')
-    await page.waitForFunction(() => location.pathname === '/guide-hot' && document.querySelector('main h1')?.textContent?.trim() === '配置热更测试页', null, { timeout: 10000 })
+    try {
+      await page.waitForFunction(() => location.pathname === '/guide-hot' && document.querySelector('main h1')?.textContent?.trim() === '配置热更测试页', null, { timeout: 10000 })
+    } catch {
+      await page.waitForLoadState('load')
+      await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/guide-hot"]')
+      await page.waitForFunction(() => location.pathname === '/guide-hot' && document.querySelector('main h1')?.textContent?.trim() === '配置热更测试页', null, { timeout: 10000 })
+    }
     check('点击自动新增的侧栏链接正常打开页面', await page.evaluate(() => document.querySelector('main')?.textContent?.includes('HOT_PAGE_BODY_MARK')))
 
     // 3. 写坏主配置：保留当前 server 与页面不刷新（marker 原样保留）；修好后自动恢复
@@ -241,7 +246,7 @@ async function main() {
 
     // 4. contentDir 切换：同进程自动换内容目录，无需手动重启
     const CONTENT2 = path.join(TMP, 'site-two')
-    copyAssetsTo(CONTENT2)
+    prepareContentDir(CONTENT2)
     fs.writeFileSync(path.join(CONTENT2, 'index.md'), '---\ntitle: 第二目录首页\n---\n\n# 第二目录首页\n', 'utf8')
     fs.writeFileSync(path.join(CONTENT2, 'new-dir-page.md'), '---\ntitle: 新目录专属页\n---\n\n# 新目录专属页\n\nSECOND_DIR_MARK\n', 'utf8')
     writeConfig({ contentDir: './site-two' })

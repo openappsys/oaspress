@@ -16,7 +16,12 @@
     ".": {
       "types": "./dist/types/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./client": {
+      "types": "./dist/types/client/entry.d.ts",
+      "default": "./dist/client/entry.js"
+    },
+    "./styles.css": "./dist/styles.css"
   },
   "files": [
     "dist",
@@ -25,7 +30,7 @@
     "LICENSE-MIT"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/copy-assets.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -36,6 +41,7 @@
     "vite": "^8.4.5"
   },
   "peerDependencies": {
+    "@oas-ui/i18n": ">=2.7.0",
     "@oas-ui/icons": ">=2.7.0",
     "@oas-ui/theme": ">=2.7.0",
     "@oas-ui/ui": ">=2.7.0",
@@ -47,6 +53,7 @@
     }
   },
   "devDependencies": {
+    "@oas-ui/i18n": "2.7.2",
     "@oas-ui/icons": "2.7.2",
     "@oas-ui/theme": "2.7.2",
     "@oas-ui/ui": "2.7.2",
