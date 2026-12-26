@@ -283,6 +283,22 @@ button.docs-nav-trigger[aria-current='page'] {
   height: 18px;
 }
 
+/* 主题明暗双图标声明式切换：SSR 同出太阳/月亮两个装饰性 SVG，按 html.dark 纯 CSS
+   控制显隐；html.dark 由首帧前内联脚本写入（auto 模式随系统实时变化同步生效），
+   刷新首帧即正确图标，客户端加载全程无需 JS 改写按钮内容（无图标闪烁）。
+   选择器带类名，特异性高于 .docs-icon-trigger svg 的 display:block */
+.docs-theme-icon-trigger .docs-theme-moon-icon {
+  display: none;
+}
+
+html.dark .docs-theme-icon-trigger .docs-theme-moon-icon {
+  display: block;
+}
+
+html.dark .docs-theme-icon-trigger .docs-theme-sun-icon {
+  display: none;
+}
+
 /* 宿主容器盒模型对齐：inline-flex 让 32px 触发钮与相邻顶栏控件竖直居中 */
 .docs-theme-icon-dropdown,
 .docs-lang-icon-dropdown {

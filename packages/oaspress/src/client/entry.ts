@@ -24,7 +24,6 @@ import { defineDocsDemoElement } from './demo-element.js'
 import { bootRouter, invalidatePageCache, localeKeyFromPathname, navigateTo, refreshCurrentPageAsync, siteBase } from './router.js'
 import { stripBase, withBase } from '../base.js'
 import { bootSearch, resetSearchIndex } from './search.js'
-import { MOON_ICON_SVG, SUN_ICON_SVG } from '../theme-icons.js'
 import {
   ensureContentComponents,
   ensureDrawer,
@@ -75,7 +74,7 @@ function applyThemeMode(mode: ThemeMode): void {
   syncThemeIconControl()
 }
 
-/** 顶栏主题控件回填当前模式（客户端启动与 SPA 换页后调用；构建期 HTML 只给缺省值）。 */
+/** 顶栏主题控件回填当前模式（图标显隐已由 html.dark + CSS 声明式接管；客户端只同步下拉勾选值、状态属性与提示）。 */
 function syncThemeControl(): void {
   document.getElementById('docs-theme-select')?.setAttribute('value', themeMode())
   syncThemeIconControl()
@@ -83,23 +82,22 @@ function syncThemeControl(): void {
 
 /**
  * 主题图标控件同步（`themeSwitch: 'icon'` 外观；非 icon 外观找不到节点时安全空跑）：
+ * - 图标显隐由 html.dark 与 CSS 声明式切换、SSR 双图标首帧就位——本函数不再改写
+ *   按钮子节点（无 innerHTML 写入，暗色刷新全程无图标跳变）；
  * - 宿主 oas-dropdown 的 value 回填当前模式（打开菜单即勾选当前项）；
- * - 触发器按钮内 SVG 按当前深浅换成太阳 / 月亮（内容变化才写入，避免无意义重排）；
+ * - 触发器 data-theme-icon 状态属性幂等写入当前模式（同值写入不触发子树重绘，
+ *   供外部状态读取）；
  * - 触发器 title 带当前模式名称（`基础标签（当前模式）`），基础标签取 data-base-label。
  */
 function syncThemeIconControl(): void {
   const mode = themeMode()
   const dark = document.documentElement.classList.contains('dark')
-  const icon = dark ? MOON_ICON_SVG : SUN_ICON_SVG
   const iconKey = dark ? 'dark' : 'light'
   for (const dropdown of document.querySelectorAll('.docs-theme-icon-dropdown')) {
     dropdown.setAttribute('value', mode)
     const trigger = dropdown.querySelector('.docs-theme-icon-trigger')
     if (!(trigger instanceof HTMLElement)) continue
-    if (trigger.dataset.themeIcon !== iconKey) {
-      trigger.dataset.themeIcon = iconKey
-      trigger.innerHTML = icon
-    }
+    trigger.dataset.themeIcon = iconKey
     let currentLabel = ''
     try {
       const items = JSON.parse(dropdown.getAttribute('items') ?? '[]') as Array<{ label?: unknown; value?: unknown }>

@@ -1101,16 +1101,18 @@ async function main() {
         themeSwitchMode: document.body.dataset.themeSwitch ?? 'dropdown',
         lang: triggerInfo(document.getElementById('docs-lang-switch')),
         theme: triggerInfo(document.getElementById('docs-theme-select')),
-        // icon 外观：宿主 oas-dropdown + 触发器原生 button + 恰好一个 SVG，且不存在文字下拉
+        // icon 外观：宿主 oas-dropdown + 触发器原生 button + 恰好一个可见 SVG，且不存在文字下拉
         langIcon: (() => {
           const host = document.querySelector('oas-dropdown.docs-lang-icon-dropdown')
           const btn = host?.querySelector('button.docs-icon-trigger')
+          const svgs = [...(btn?.querySelectorAll('svg') ?? [])]
           return {
             host: host !== null && host !== undefined,
             hostTag: host?.tagName ?? '',
             inTrailing: host?.getAttribute('slot') ?? '',
             trigger: btn !== null && btn !== undefined,
-            svgCount: btn?.querySelectorAll('svg').length ?? 0,
+            svgCount: svgs.length,
+            visibleSvgCount: svgs.filter((s) => getComputedStyle(s).display !== 'none' && s.getBoundingClientRect().width > 0 && s.getBoundingClientRect().height > 0).length,
             hasSelect: document.getElementById('docs-lang-switch') !== null,
             hasSwitcherAttr: host?.hasAttribute('data-lang-switcher') ?? false,
             hasRoutes: (host?.getAttribute('data-routes') ?? '') !== '',
@@ -1119,12 +1121,14 @@ async function main() {
         themeIcon: (() => {
           const host = document.querySelector('oas-dropdown.docs-theme-icon-dropdown')
           const btn = host?.querySelector('button.docs-icon-trigger')
+          const svgs = [...(btn?.querySelectorAll('svg') ?? [])]
           return {
             host: host !== null && host !== undefined,
             hostTag: host?.tagName ?? '',
             inTrailing: host?.getAttribute('slot') ?? '',
             trigger: btn !== null && btn !== undefined,
-            svgCount: btn?.querySelectorAll('svg').length ?? 0,
+            svgCount: svgs.length,
+            visibleSvgCount: svgs.filter((s) => getComputedStyle(s).display !== 'none' && s.getBoundingClientRect().width > 0 && s.getBoundingClientRect().height > 0).length,
             hasSelect: document.getElementById('docs-theme-select') !== null,
           }
         })(),
@@ -1145,9 +1149,9 @@ async function main() {
       )
     const iconTriggerOk = (info) =>
       info.host === true && info.hostTag === 'OAS-DROPDOWN' && info.inTrailing === 'trailing' &&
-      info.trigger === true && info.svgCount === 1 && info.hasSelect === false
+      info.trigger === true && info.visibleSvgCount === 1 && info.hasSelect === false
     check(
-      '顶栏减重（按外观模式分支）：dropdown 侧控件 variant=borderless 且渲染无可见边框；icon 侧存在 oas-dropdown 宿主 + button.docs-icon-trigger（恰好 1 个 SVG）且无 #docs-*-select',
+      '顶栏减重（按外观模式分支）：dropdown 侧控件 variant=borderless 且渲染无可见边框；icon 侧存在 oas-dropdown 宿主 + button.docs-icon-trigger（可见图标恰 1 个）且无 #docs-*-select',
       (desktopGeo.langSwitchMode === 'icon'
         ? iconTriggerOk(desktopGeo.langIcon) && desktopGeo.langIcon.hasSwitcherAttr === true && desktopGeo.langIcon.hasRoutes === true
         : borderlessOk(desktopGeo.lang)) &&
@@ -1645,7 +1649,11 @@ async function main() {
           ap.evaluate(() => {
             const dd = document.querySelector('.docs-theme-icon-dropdown')
             const btn = document.querySelector('.docs-theme-icon-trigger')
-            const icon = btn?.querySelector('svg')
+            // 只判用户实际看见的那个 SVG（声明式双图标方案下按钮内有两个、CSS 控制显隐）
+            const visibleSvgs = [...(btn?.querySelectorAll('svg') ?? [])].filter(
+              (s) => getComputedStyle(s).display !== 'none' && s.getBoundingClientRect().width > 0,
+            )
+            const icon = visibleSvgs[0]
             return {
               dark: document.documentElement.classList.contains('dark'),
               value: dd?.getAttribute('value') ?? '',
@@ -1657,7 +1665,7 @@ async function main() {
                 : icon?.querySelector('path[fill="currentColor"]')
                   ? 'moon'
                   : '',
-              svgCount: btn?.querySelectorAll('svg').length ?? 0,
+              visibleSvgCount: visibleSvgs.length,
               title: btn?.getAttribute('title') ?? '',
               ariaLabel: btn?.getAttribute('aria-label') ?? '',
             }
@@ -1690,7 +1698,7 @@ async function main() {
           check(
             'icon 主题外观初始态：value=auto、太阳图标、title=主题模式（跟随系统）、aria-label=主题模式',
             initial.value === 'auto' && initial.icon === 'light' && initial.iconKind === 'sun' &&
-              initial.svgCount === 1 && initial.title === '主题模式 · 跟随系统' &&
+              initial.visibleSvgCount === 1 && initial.title === '主题模式 · 跟随系统' &&
               initial.ariaLabel === '主题模式' && initial.stored === '',
             JSON.stringify(initial),
           )
@@ -1702,7 +1710,7 @@ async function main() {
             stepDark.checkOk && afterDark.dark === true && afterDark.value === 'dark' &&
               afterDark.stored === 'dark' && afterDark.icon === 'dark' && afterDark.iconKind === 'moon' &&
               afterDark.title === '主题模式 · 深色' && afterDark.ariaLabel === '主题模式' &&
-              afterDark.svgCount === 1,
+              afterDark.visibleSvgCount === 1,
             JSON.stringify({ stepDark, afterDark }),
           )
 
@@ -1747,7 +1755,7 @@ async function main() {
           check(
             'icon 主题外观刷新后回填：html.dark、value=dark、月亮图标、菜单勾选深色（构建期缺省 auto 被客户端校正）',
             reloaded.dark === true && reloaded.value === 'dark' && reloaded.stored === 'dark' &&
-              reloaded.iconKind === 'moon' && reloaded.svgCount === 1 &&
+              reloaded.iconKind === 'moon' && reloaded.visibleSvgCount === 1 &&
               reloadMenu !== null && reloadMenu.length === 3 &&
               reloadChecked.length === 1 && reloadChecked[0] === '深色',
             JSON.stringify({ reloaded, reloadMenu }),
@@ -3478,6 +3486,248 @@ async function main() {
           await ctx.close().catch(() => {})
         }
       })
+    }
+
+    /* ── 17. 主题图标首帧无闪烁回归（声明式双图标 + html.dark 纯 CSS 切换） ──────
+       旧实现 SSR 只画太阳、客户端启动时用 innerHTML 换月亮：暗色刷新先见太阳再跳
+       月亮。新实现按钮内同出太阳/月亮两个装饰性 SVG（.docs-theme-sun-icon /
+       .docs-theme-moon-icon），显隐由 html.dark 纯 CSS 声明式控制——html.dark 由
+       head 内联主题脚本首帧前写入，刷新首帧即正确图标；JS 只同步下拉勾选值、
+       data-theme-icon 状态属性与 title 提示，全程不改写按钮子节点。
+       本段把所有外部 .js 请求延迟 1200ms 造出「bundle 未加载」窗口（内联主题脚本
+       不走网络立即生效），逐场景断言：窗口内可见图标即最终图标；客户端加载全过程
+       按钮子节点零替换；auto 模式 emulateMedia 系统明暗实时切换（无手动点击）。 */
+    {
+      const THEME_AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+      const themeIconErrors = []
+      // 单场景驱动：独立 context（colorScheme + 预写存储）→ 延迟全部 js → 窗口内采样 → 放行 → 加载后断言
+      const runThemeIconScenario = async (sc) => {
+        const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: sc.colorScheme })
+        const errs = []
+        try {
+          const pg = await ctx.newPage()
+          pg.on('console', (message) => {
+            if (message.type() === 'error' || message.type() === 'warning') {
+              errs.push(`${message.type()}: ${message.text()}`)
+              consoleMessages.push(`theme-icon ${message.type()}: ${message.text()}`)
+            }
+          })
+          pg.on('pageerror', (error) => {
+            errs.push(`pageerror: ${error.message}`)
+            consoleMessages.push(`theme-icon pageerror: ${error.message}`)
+          })
+          if (sc.storage !== undefined) {
+            await pg.addInitScript((value) => localStorage.setItem('oaspress:theme', value), sc.storage)
+          }
+          let delayedJsCount = 0
+          // head 内联主题脚本不走网络（立即写 html.dark）；延迟全部外部 js = bundle 未加载窗口
+          await ctx.route('**/*.js*', async (route) => {
+            delayedJsCount++
+            await new Promise((resolve) => setTimeout(resolve, 1200))
+            await route.continue()
+          })
+          await pg.goto(`${base}/`, { waitUntil: 'commit', timeout: 20_000 })
+          await pg.waitForSelector('.docs-theme-icon-trigger', { state: 'attached', timeout: 10_000 })
+          await pg.waitForFunction(
+            () => {
+              const tb = document.querySelector('.docs-topbar')
+              return tb !== null && getComputedStyle(tb).height === '56px'
+            },
+            null,
+            { polling: 20, timeout: 10_000 },
+          )
+          const readState = () =>
+            pg.evaluate(() => {
+              const btn = document.querySelector('.docs-theme-icon-trigger')
+              const svgs = [...(btn?.querySelectorAll('svg') ?? [])]
+              const visible = svgs.filter((s) => getComputedStyle(s).display !== 'none' && s.getBoundingClientRect().width > 0)
+              const kind = (svg) => {
+                if (!svg) return ''
+                if (svg.querySelector('circle[r="2.8"]')) return 'sun'
+                if (svg.querySelector('path[fill="currentColor"]')) return 'moon'
+                return ''
+              }
+              const sunSvg = svgs.find((s) => s.classList.contains('docs-theme-sun-icon'))
+              return {
+                dark: document.documentElement.classList.contains('dark'),
+                icon: btn?.dataset.themeIcon ?? '',
+                visibleCount: visible.length,
+                kinds: visible.map(kind),
+                sunDisplay: sunSvg ? getComputedStyle(sunSvg).display : '',
+                ariaHidden: svgs.map((s) => s.getAttribute('aria-hidden')),
+                ariaLabel: btn?.getAttribute('aria-label') ?? '',
+                svgTotal: svgs.length,
+              }
+            })
+          // 延迟窗口内挂 MutationObserver（只统计放行 JS 后的按钮子节点替换）
+          await pg.evaluate(() => {
+            window.__themeBtnChildListMutations = -1 // -1 = 未挂载哨兵，防放行后误读
+            const btn = document.querySelector('.docs-theme-icon-trigger')
+            if (!btn) return
+            window.__themeBtnChildListMutations = 0
+            new MutationObserver((muts) => {
+              window.__themeBtnChildListMutations += muts.length
+            }).observe(btn, { childList: true, subtree: false })
+          })
+          const win1 = await readState()
+          await pg.waitForTimeout(400)
+          const win2 = await readState()
+          const windowState = { jsDelayed: delayedJsCount, win1, win2 }
+          if (sc.windowCheck) {
+            check(
+              `${sc.name} 前置：js 延迟路由已拦截（≥1）、窗口内按钮子树采样有效`,
+              delayedJsCount >= 1 && win1 !== null && win2 !== null,
+              JSON.stringify({ delayedJsCount, svgTotal: win1?.svgTotal }),
+            )
+            check(
+              `${sc.name}（${sc.windowDesc}）：窗口内 html.dark 与可见图标即最终图标`,
+              sc.windowCheck(win1),
+              JSON.stringify(windowState),
+            )
+            check(
+              `${sc.name}：窗口内两次采样可见图标数量与类型一致（无中途变化）`,
+              win1.visibleCount === win2.visibleCount && JSON.stringify(win1.kinds) === JSON.stringify(win2.kinds),
+              JSON.stringify({ kinds1: win1.kinds, kinds2: win2.kinds, count1: win1.visibleCount, count2: win2.visibleCount }),
+            )
+          }
+          if (sc.shot) {
+            const btnBox = await pg.locator('.docs-theme-icon-trigger').boundingBox()
+            if (btnBox) {
+              await pg.screenshot({
+                path: path.join(SHOTS, sc.shot),
+                clip: { x: Math.max(0, btnBox.x - 10), y: Math.max(0, btnBox.y - 10), width: btnBox.width + 20, height: btnBox.height + 20 },
+              })
+            }
+          }
+          // 放行全部延迟 js：等待网络空闲（bundle 执行完）后再断言
+          await pg.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {})
+          await pg.waitForTimeout(300)
+          const after = await readState()
+          const mutationCount = await pg.evaluate(() => window.__themeBtnChildListMutations)
+          check(
+            `${sc.name}：客户端加载全过程按钮子节点零替换（无 innerHTML 改写）、data-theme-icon 同步、可见图标不变`,
+            mutationCount === 0 && after.icon === sc.expectedIconKey && after.visibleCount === 1 && after.kinds[0] === sc.expectedKind,
+            JSON.stringify({ childListMutations: mutationCount, icon: after.icon, visibleCount: after.visibleCount, kinds: after.kinds }),
+          )
+          // 无障碍：两个装饰性 SVG 均带 aria-hidden、按钮可访问名称非空
+          check(
+            `${sc.name}：按钮内全部 SVG 均 aria-hidden=true、aria-label 非空（读屏只读按钮名）`,
+            after.ariaHidden.length === after.svgTotal && after.ariaHidden.every((v) => v === 'true') && after.ariaLabel !== '',
+            JSON.stringify({ ariaHidden: after.ariaHidden, ariaLabel: after.ariaLabel }),
+          )
+          return { ctx, pg, errs }
+        } catch (error) {
+          await ctx.close().catch(() => {})
+          throw error
+        }
+      }
+      // 场景 A：存储 dark + 系统浅色（窗口内即月亮）
+      const sceneA = await runThemeIconScenario({
+        name: '主题图标 · 存储暗色 + 系统浅色',
+        colorScheme: 'light',
+        storage: 'dark',
+        windowDesc: '延迟窗口内 html.dark 且可见恰 1 个月亮、太阳 display:none',
+        expectedIconKey: 'dark',
+        expectedKind: 'moon',
+        shot: 'theme-icon-first-frame-dark.png',
+        windowCheck: (w) => w.dark === true && w.visibleCount === 1 && w.kinds[0] === 'moon' && w.sunDisplay === 'none',
+      })
+      {
+        const { pg, errs } = sceneA
+        themeIconErrors.push(...errs)
+        // 菜单打开态截图（暗色）：真点开主题下拉 → 截 portal 打开态 → Esc 关闭
+        await pg.click('.docs-theme-icon-trigger')
+        const opened = await pg
+          .waitForFunction(() => document.querySelector('.docs-theme-icon-dropdown')?.hasAttribute('open') === true, null, { polling: 50, timeout: 5000 })
+          .then(() => true)
+          .catch(() => false)
+        await pg.waitForTimeout(350)
+        if (opened) {
+          const portal = await pg.locator('[data-oas-dropdown-portal]').first().boundingBox()
+          if (portal) {
+            await pg.screenshot({
+              path: path.join(SHOTS, 'theme-icon-menu-open-dark.png'),
+              clip: { x: Math.max(0, portal.x - 12), y: Math.max(0, portal.y - 12), width: portal.width + 24, height: portal.height + 24 },
+            })
+          }
+        }
+        await pg.keyboard.press('Escape')
+        await pg
+          .waitForFunction(() => document.querySelector('.docs-theme-icon-dropdown')?.hasAttribute('open') === false, null, { polling: 50, timeout: 5000 })
+          .catch(() => {})
+        check('主题图标（暗色）：升级后真点击打开菜单、Esc 关闭（交互不受双图标影响）', opened, JSON.stringify({ opened }))
+        const axeDark = await new AxeBuilder({ page: pg }).withTags(THEME_AXE_TAGS).analyze()
+        check('主题图标页 axe（暗色）0 violation', axeDark.violations.length === 0, JSON.stringify(axeDark.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))))
+        await sceneA.ctx.close().catch(() => {})
+      }
+      // 场景 B：auto + 系统暗色（窗口内即月亮）→ 场景 D 复用该 context 做系统实时切换
+      {
+        const { pg, errs, ctx } = await runThemeIconScenario({
+          name: '主题图标 · 跟随系统 + 系统暗色',
+          colorScheme: 'dark',
+          storage: 'auto',
+          windowDesc: '延迟窗口内 html.dark 且可见恰 1 个月亮',
+          expectedIconKey: 'dark',
+          expectedKind: 'moon',
+          windowCheck: (w) => w.dark === true && w.visibleCount === 1 && w.kinds[0] === 'moon',
+        })
+        themeIconErrors.push(...errs)
+        // 场景 D：auto 模式跟随操作系统实时切换（声明式 CSS 优势：无手动点击、无 DOM 改写）
+        await pg.emulateMedia({ colorScheme: 'light' })
+        const toLight = await pg
+          .waitForFunction(
+            () => {
+              const btn = document.querySelector('.docs-theme-icon-trigger')
+              const visible = [...(btn?.querySelectorAll('svg') ?? [])].filter((s) => getComputedStyle(s).display !== 'none')
+              const kind = visible[0]?.querySelector('circle[r="2.8"]') ? 'sun' : visible[0]?.querySelector('path[fill="currentColor"]') ? 'moon' : ''
+              return kind === 'sun' && !document.documentElement.classList.contains('dark')
+            },
+            null,
+            { polling: 50, timeout: 3000 },
+          )
+          .then(() => true)
+          .catch(() => false)
+        const mutAfterLight = await pg.evaluate(() => window.__themeBtnChildListMutations)
+        await pg.emulateMedia({ colorScheme: 'dark' })
+        const toDark = await pg
+          .waitForFunction(
+            () => {
+              const btn = document.querySelector('.docs-theme-icon-trigger')
+              const visible = [...(btn?.querySelectorAll('svg') ?? [])].filter((s) => getComputedStyle(s).display !== 'none')
+              const kind = visible[0]?.querySelector('circle[r="2.8"]') ? 'sun' : visible[0]?.querySelector('path[fill="currentColor"]') ? 'moon' : ''
+              return kind === 'moon' && document.documentElement.classList.contains('dark')
+            },
+            null,
+            { polling: 50, timeout: 3000 },
+          )
+          .then(() => true)
+          .catch(() => false)
+        const mutAfterDark = await pg.evaluate(() => window.__themeBtnChildListMutations)
+        check(
+          'auto 跟随系统实时切换：系统转浅色图标自动变太阳且 html 去 dark、转回暗色自动变月亮，全程按钮子节点零替换',
+          toLight && toDark && mutAfterLight === 0 && mutAfterDark === 0,
+          JSON.stringify({ toLight, toDark, childListMutations: { afterLight: mutAfterLight, afterDark: mutAfterDark } }),
+        )
+        await ctx.close().catch(() => {})
+      }
+      // 场景 C：浅色对照（窗口内即太阳，防一刀切只显示月亮）
+      {
+        const { pg, errs, ctx } = await runThemeIconScenario({
+          name: '主题图标 · 存储浅色 + 系统浅色',
+          colorScheme: 'light',
+          storage: 'light',
+          windowDesc: '延迟窗口内无 dark 且可见恰 1 个太阳',
+          expectedIconKey: 'light',
+          expectedKind: 'sun',
+          shot: 'theme-icon-first-frame-light.png',
+          windowCheck: (w) => w.dark === false && w.visibleCount === 1 && w.kinds[0] === 'sun',
+        })
+        themeIconErrors.push(...errs)
+        const axeLight = await new AxeBuilder({ page: pg }).withTags(THEME_AXE_TAGS).analyze()
+        check('主题图标页 axe（亮色）0 violation', axeLight.violations.length === 0, JSON.stringify(axeLight.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))))
+        await ctx.close().catch(() => {})
+      }
+      check('主题图标场景 console 零告警', themeIconErrors.length === 0, themeIconErrors.slice(0, 3).join(' | '))
     }
 
     const realErrors = consoleMessages.filter((entry) => !entry.includes('Failed to load resource'))

@@ -53,7 +53,7 @@ import { absolutePageUrl, normalizeSiteUrl, renderSeoHead } from './seo.js'
 import { SPACING_VAR_NAMES, normalizeSpacing } from './config.js'
 import { withBase } from './base.js'
 import { escapeHtml } from './markdown.js'
-import { LANG_ICON_SVG, SUN_ICON_SVG } from './theme-icons.js'
+import { LANG_ICON_SVG, MOON_ICON_SVG, SUN_ICON_SVG } from './theme-icons.js'
 import {
   effectiveDescription,
   effectiveFooter,
@@ -732,8 +732,11 @@ function renderThemeSelect(
       `<oas-dropdown class="docs-theme-icon-dropdown" slot="trailing" placement="bottom-end"` +
       ` arrow-point-at-center${triggerAttr} value="auto" items='${jsonAttr(options)}'` +
       ` aria-label="${escapeHtml(t.themeLabel)}" data-base-label="${escapeHtml(t.themeLabel)}">` +
+      // 声明式双图标：太阳/月亮两个装饰性 SVG 同出（均 aria-hidden），显隐由 base.css
+      // 按 html.dark 纯 CSS 切换——首帧与客户端加载全程不改写按钮 DOM，暗色刷新
+      // 无图标闪烁；读屏只读按钮 aria-label，两个 SVG 不产生额外可访问名称
       `<button type="button" class="docs-icon-trigger docs-theme-icon-trigger"` +
-      ` aria-label="${escapeHtml(t.themeLabel)}" title="${escapeHtml(t.themeLabel)}">${SUN_ICON_SVG}</button>` +
+      ` aria-label="${escapeHtml(t.themeLabel)}" title="${escapeHtml(t.themeLabel)}">${SUN_ICON_SVG}${MOON_ICON_SVG}</button>` +
       `</oas-dropdown>`
     )
   }
