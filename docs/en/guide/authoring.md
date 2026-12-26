@@ -140,6 +140,10 @@ Body text with a footnote[^1], referenced again[^1].
 [^1]: Footnote content.
 ```
 
+Body text with a footnote[^live-footnote], referenced again[^live-footnote].
+
+[^live-footnote]: Live footnote content: supports **bold** and [links](/en/guide/configuration), rendered at the end with back-links.
+
 ## GitHub-style alerts
 
 A blockquote whose first line starts with an `[!TYPE]` marker (case-insensitive)

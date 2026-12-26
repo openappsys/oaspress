@@ -144,6 +144,10 @@ npm install
 [^1]: 脚注内容。
 ```
 
+正文带脚注[^live-footnote]，也可以再次引用同一脚注[^live-footnote]。
+
+[^live-footnote]: 这是真实渲染的脚注内容：支持 **粗体** 与 [链接](/guide/configuration)，文末自动生成列表与返回锚点。
+
 ## GitHub 式提示块
 
 blockquote 首行以 `[!TYPE]` 标记开头（大小写不敏感）时渲染为 `oas-alert`，
