@@ -119,6 +119,55 @@ async function main() {
     await ctx.close()
   }
 
+  // A1b：修复批再审竞态——首次 init 未完成时触发 reset（语言切换）再发起新检索，
+  // 要求串行队列保证 init 与 destroy 零重叠、且最终 search 绝不落在已 destroy 的实例上
+  {
+    const RACE_MOCK_JS = `
+globalThis.__pfRace = { active: 0, overlap: false, searches: 0, searchedDestroyed: false, inited: false };
+export async function options() {}
+export async function init() {
+  const s = globalThis.__pfRace;
+  s.active++; if (s.active > 1) s.overlap = true;
+  await new Promise((r) => setTimeout(r, 280));
+  s.inited = true;
+  s.active--;
+}
+export async function destroy() {
+  const s = globalThis.__pfRace;
+  s.active++; if (s.active > 1) s.overlap = true;
+  await new Promise((r) => setTimeout(r, 50));
+  s.inited = false;
+  s.active--;
+}
+export async function search(term) {
+  const s = globalThis.__pfRace;
+  if (!s.inited) { s.searchedDestroyed = true; throw new Error('search on non-ready/destroyed instance'); }
+  s.searches++;
+  return { results: [] };
+}
+`
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    const page = await ctx.newPage()
+    await page.route('**/pagefind/pagefind.js*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/javascript', body: RACE_MOCK_JS }),
+    )
+    await page.goto(`${base}/guide/configuration`, { waitUntil: 'networkidle' })
+    await page.click('#docs-search-trigger')
+    await page.waitForFunction(() => document.getElementById('docs-search-command')?.hasAttribute('open'))
+    await sleep(80) // 确保第一次 init（280ms）正在进行中
+    await page.evaluate(() => {
+      // 触发组件内置的语言变化监听 → onLangChange → resetPagefindForLang
+      document.documentElement.setAttribute('lang', 'en')
+    })
+    // 紧接着输入触发新一轮 ensurePagefind（排在旧 init 与 reset destroy 之后）
+    await page.keyboard.type('容器')
+    await page.waitForFunction(() => (globalThis.__pfRace?.searches ?? 0) >= 1 || globalThis.__pfRace?.searchedDestroyed === true, null, { timeout: 15000 })
+    await sleep(400)
+    const race = await page.evaluate(() => globalThis.__pfRace)
+    check('init 途中 reset 并发新检索：生命周期串行零重叠且不在已销毁实例上检索', race && race.overlap === false && race.searchedDestroyed === false && race.searches >= 1, JSON.stringify(race))
+    await ctx.close()
+  }
+
   // A2：#1 dev 语义下首次 import 失败（503）后第二次自动重试成功（失败 Promise 不缓存）
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })

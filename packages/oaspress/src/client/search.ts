@@ -116,10 +116,12 @@ let pagefindModule: PagefindApi | null = null
 let pagefindReady = false
 /** 永久失败（build 产物索引确实缺失 / 加载持续失败）：不再重试，空态给「加载失败」。 */
 let pagefindFailed = false
-/** 共享加载+初始化 Promise：包住 import + options + init 全流程，并发预热/检索只初始化一次 */
-let pagefindLoading: Promise<PagefindApi | null> | null = null
-/** 实例代数：reset 自增使在途旧加载结果落地时不覆写新实例状态 */
-let pagefindGen = 0
+/**
+ * Pagefind 生命周期串行队列（FIFO）：import / options / init 与 destroy 全部在此队列中
+ * 严格一个接一个执行。同一 ESM 模块单例绝不会并发 init，也不会在 init 途中被另一任务
+ * destroy；并发 ensure 任务在队列中轮到执行时先查 pagefindReady 自动合并结果。
+ */
+let pagefindLifecycleQueue: Promise<unknown> = Promise.resolve()
 let pagefindBaseUrl = '/'
 
 /** dev 模式标记（layout 在 dev 给搜索命令写 data-search-dev）：失败可重试。 */
@@ -138,17 +140,29 @@ function markLoadFailure(): void {
   if (!isDevSearch()) pagefindFailed = true
 }
 
+function enqueuePagefindLifecycle<T>(job: () => Promise<T>): Promise<T> {
+  const run = pagefindLifecycleQueue.then(job, job)
+  pagefindLifecycleQueue = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
+}
+
 /**
- * 动态加载索引入口并完成 options + init（共享一个 Promise，严格只初始化一次）：
- * 成功缓存模块与就绪态；失败（含 dev 索引未就绪窗口期）不缓存失败结果，自动释放
- * pagefindLoading 占位允许下次调用重新加载/重试；仅 build 持续失败置永久 pagefindFailed。
+ * 经生命周期串行队列加载并完成 options + init：
+ * - 轮到执行时若已就绪（前序并发任务已完成初始化）直接返回缓存实例，不重复 init；
+ * - 失败（含 dev 索引未就绪窗口期）不污染缓存状态，下一任务自然重新加载/重试；
+ * - 仅非 dev 持续失败置 pagefindFailed（由 markLoadFailure 处理）。
  */
 function ensurePagefind(): Promise<PagefindApi | null> {
   if (pagefindFailed) return Promise.resolve(null)
   if (pagefindModule !== null && pagefindReady) return Promise.resolve(pagefindModule)
-  if (pagefindLoading === null) {
-    const gen = pagefindGen
-    const task = (async (): Promise<PagefindApi | null> => {
+  return enqueuePagefindLifecycle(async (): Promise<PagefindApi | null> => {
+    try {
+      if (pagefindFailed) return null
+      if (pagefindModule !== null && pagefindReady) return pagefindModule
+
       let mod = pagefindModule
       if (mod === null) {
         const raw = commandEl()?.getAttribute('data-search-src') ?? ''
@@ -166,56 +180,38 @@ function ensurePagefind(): Promise<PagefindApi | null> {
           return null
         }
         pagefindBaseUrl = baseUrlFromSrc(src)
-        try {
-          // 运行时加载构建产物内的索引入口：不进客户端包（@vite-ignore 保持原样）
-          mod = (await import(/* @vite-ignore */ src)) as PagefindApi
-        } catch {
-          markLoadFailure()
-          return null
-        }
+        // 运行时加载构建产物内的索引入口：不进客户端包（@vite-ignore 保持原样）
+        mod = (await import(/* @vite-ignore */ src)) as PagefindApi
       }
-      try {
-        await mod.options({ baseUrl: pagefindBaseUrl })
-        await mod.init()
-      } catch {
-        markLoadFailure()
-        return null
-      }
-      // 若加载途中实例被 reset（语言切换 / 内容热更新），旧实例不落地并销毁，返回 null 让下次重试
-      if (gen !== pagefindGen) {
-        void Promise.resolve(mod.destroy()).catch(() => {})
-        return null
-      }
+      await mod.options({ baseUrl: pagefindBaseUrl })
+      await mod.init()
       pagefindModule = mod
       pagefindReady = true
       return mod
-    })()
-    pagefindLoading = task
-    // 失败（resolve null 或 reject）自动释放占位 Promise：下次调用重新发起，不永久卡死
-    void task.then(
-      (result) => {
-        if (result === null && pagefindLoading === task) pagefindLoading = null
-      },
-      () => {
-        if (pagefindLoading === task) pagefindLoading = null
-      },
-    )
-  }
-  return pagefindLoading
+    } catch {
+      markLoadFailure()
+      return null
+    }
+  })
 }
 
 /**
- * 销毁当前 Pagefind 实例：下次检索按当前索引产物重建（dev 内容变更后新索引
- * 由中间件 no-store 提供，重建实例即重新拉取，已打开的页面也能命中新内容）。
- * 无条件清空加载占位与代数（即便模块尚未加载完成，也不残留已完成的失败 Promise）。
+ * 销毁当前 Pagefind 实例（排到生命周期队列中、紧跟当前在途 init 之后执行，
+ * 绝不与 init 并发操作同一模块单例）：下次检索按当前索引产物重建。
  */
 function resetPagefindInstance(): void {
-  pagefindGen++
-  pagefindReady = false
-  pagefindLoading = null
-  const prev = pagefindModule
-  pagefindModule = null
-  if (prev !== null) void Promise.resolve(prev.destroy()).catch(() => {})
+  void enqueuePagefindLifecycle(async (): Promise<void> => {
+    pagefindReady = false
+    const prev = pagefindModule
+    pagefindModule = null
+    if (prev !== null) {
+      try {
+        await prev.destroy()
+      } catch {
+        // 销毁异常忽略，继续下次重建
+      }
+    }
+  }).catch(() => {})
 }
 
 /** dev 内容变更后调用（client.ts 的 HMR 事件）：丢弃实例 + 失败标记，允许重试。 */
