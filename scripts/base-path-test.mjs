@@ -2,7 +2,7 @@
 /**
  * 子路径部署（config.base）实测：独立临时站点（base '/oaspress/' + siteUrl +
  * 多语言 + 本地 versions），不动仓库 docs/，随机端口、只杀自己 spawn 的进程树
- * （≥ 62 条实质断言）：
+ * （79 条实质断言）：
  *  1. build 产物：平铺模型（无 base 嵌套目录）、全部站内 URL（客户端脚本 / CSS /
  *     侧栏 / 正文链接 / pager / canonical / og:url / sitemap / robots / llms / md 镜像
  *     alternate）带 /oaspress/ 前缀且无双前缀、html data-base 标记、默认死链检查
@@ -23,6 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import net from 'node:net'
+import http from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
@@ -79,6 +80,22 @@ async function fetchOk(url) {
 }
 
 /** manual redirect：拿 302 状态与 Location，不跟随。 */
+
+/** 裸 path HTTP 请求（node:http 直发原始请求行，不经 WHATWG fetch 二次归一化 %2f/%25/非法 % 序列）。 */
+function rawHttpGet(port, rawPath, hostname = '127.0.0.1') {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname, port, path: rawPath, method: 'GET', timeout: 8000, autoSelectFamily: true }, (res) => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (c) => { body += c })
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, location: String(res.headers.location ?? ''), text: body }))
+    })
+    req.on('timeout', () => req.destroy(new Error('raw http timeout')))
+    req.on('error', reject)
+    req.end()
+  })
+}
+
 async function fetchRedirect(url) {
   try {
     const r = await fetch(url, { signal: AbortSignal.timeout(10000), cache: 'no-store', redirect: 'manual' })
@@ -361,6 +378,7 @@ async function main() {
     JSON.stringify(verDropdown?.items),
   )
 
+
   /* ── 断言组 2：preview 浏览器真实交互 ────────────────────────────────── */
   const previewPort = await findFreePort()
   const preview = startLongCli(['preview', '--config', CONFIG_PATH, '--port', String(previewPort)])
@@ -376,6 +394,15 @@ async function main() {
   check('preview 访问 base 外页面 /guide/a → 302 归位到 /oaspress/guide/a', outRedirect.status === 302 && outRedirect.location === '/oaspress/guide/a', JSON.stringify(outRedirect))
   const under404 = await fetchOk(`${previewBase}/oaspress/not-exist-page`)
   check('base 下未知路由返回 404 且 404 页回首页链接带前缀', under404.status === 404 && under404.text.includes('<a href="/oaspress/">'))
+
+  const previewPortNum = Number(new URL(previewBase).port)
+  const pvCnRedirect = await rawHttpGet(previewPortNum, '/%E6%8C%87%E5%8D%97')
+  check('preview 非 ASCII 路径重定向 Location 保持百分号编码（不抛 ERR_INVALID_CHAR）', pvCnRedirect.status === 302 && pvCnRedirect.location === '/oaspress/%E6%8C%87%E5%8D%97', `status=${pvCnRedirect.status} loc=${pvCnRedirect.location}`)
+  const pvBad1 = await rawHttpGet(previewPortNum, '/%E0%A4%A')
+  const pvBad2 = await rawHttpGet(previewPortNum, '/%')
+  check('preview 畸形百分号编码路径返回 400（不抛 URIError 崩进程）', pvBad1.status === 400 && pvBad2.status === 400, `s1=${pvBad1.status} s2=${pvBad2.status}`)
+  const pvStillAlive = await fetchOk(`${previewBase}/oaspress/`)
+  check('preview 经历非 ASCII 重定向与畸形请求后进程健康仍 200', pvStillAlive.status === 200 && pvStillAlive.text.includes('BASE_HOME_MARK'), `status=${pvStillAlive.status}`)
 
   browser = await chromium.launch()
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
@@ -405,6 +432,11 @@ async function main() {
   await page.waitForFunction(() => document.querySelector('main')?.textContent?.includes('BASE_A_MARK'), null, { timeout: 15000 })
   check('真鼠标点击正文 A 页链接（main.docs-content 内）→ SPA 落到 /oaspress/guide/a', new URL(page.url()).pathname === '/oaspress/guide/a' && (await page.textContent('main'))?.includes('BASE_A_MARK'))
   check('正文链接 SPA 换页不整页刷新（window 标记存活）', (await page.evaluate(() => window.__bodyLinkMark)) === 'kept')
+
+  // 品牌/首页导航链接点击回 base 首页（首页链接在 base 下正确归位）
+  await page.click('#docs-nav-desktop a[href="/oaspress/"]')
+  await page.waitForFunction(() => location.pathname === '/oaspress/' && document.querySelector('main')?.textContent?.includes('BASE_HOME_MARK'), null, { timeout: 10000 })
+  check('真鼠标点击首页导航链接 → 回到 /oaspress/ 首页而非域名根', new URL(page.url()).pathname === '/oaspress/' && (await page.textContent('main'))?.includes('BASE_HOME_MARK') === true)
 
   // SPA 换页：真鼠标点击侧栏 /oaspress/guide/a（整页导航重置后走侧栏路径）
   await page.goto(`${previewBase}/oaspress/`, { waitUntil: 'networkidle' })
@@ -615,6 +647,16 @@ async function main() {
     .catch(() => false)
   check('dev 内容热更新：带前缀路由原地出现新文字（window 标记存活 = 未整页刷新）', hmrOk)
   await devPage.close()
+
+  // base 剥前缀二次解码与编码 Location 回归（裸 node:http 直发原始请求路径）
+  fs.writeFileSync(path.join(TMP, 'content', '100%.md'), md('百分比页', 'PERCENT_ROUTE_MARK'), 'utf8')
+  const devPortNum = Number(new URL(devBase).port)
+  const devPct = await rawHttpGet(devPortNum, '/oaspress/100%25', 'localhost')
+  check('dev 请求 /oaspress/100%25 只解码一次命中 100%.md 返回 200（防二次解码误判 400）', devPct.status === 200 && devPct.text.includes('PERCENT_ROUTE_MARK'), `status=${devPct.status}`)
+  const devBackslash = await rawHttpGet(devPortNum, '/oaspress/guide/%5c..', 'localhost')
+  check('dev base 内编码反斜杠 %5c 路径仍被下游 400 拒绝（未被重定向/归一绕过）', devBackslash.status === 400, `status=${devBackslash.status}`)
+  const devCnRedirect = await rawHttpGet(devPortNum, '/%E6%8C%87%E5%8D%97', 'localhost')
+  check('dev 非 ASCII 路径 302 Location 使用编码路径（无非法 header 字符）', devCnRedirect.status === 302 && devCnRedirect.location === '/oaspress/%E6%8C%87%E5%8D%97', `status=${devCnRedirect.status} loc=${devCnRedirect.location}`)
 
   check('dev 进程存活（PID 不变）', dev.child.pid === devPid && dev.child.exitCode === null)
 

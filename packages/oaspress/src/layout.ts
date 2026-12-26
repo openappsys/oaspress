@@ -1184,7 +1184,7 @@ ${breadcrumbHtml}${bodyHtml}
     shellLayout === 'sidebar-first'
       ? `  <div class="docs-app-layout">
     <aside class="docs-sidebar-col" aria-label="${escapeHtml(t.sidebarNavLabel)}">
-      <a class="docs-brand" href="${escapeHtml(homeHref)}">${escapeHtml(siteTitle)}</a>
+      <a class="docs-brand" href="${escapeHtml(u(homeHref))}">${escapeHtml(siteTitle)}</a>
       ${desktopNavHtml}
     </aside>
     <div class="docs-right-col">

@@ -66,62 +66,84 @@ export async function startPreviewServer(options: {
   const noSlash = baseNoSlash(base)
 
   const server = createServer((req, res) => {
-    const parsed = new URL(req.url ?? '/', 'http://localhost')
-    let pathname = decodeURIComponent(parsed.pathname)
-    // 子路径部署：先把请求归位到产物根坐标
-    if (base !== undefined && base !== '' && base !== '/') {
-      const redirect = (location: string): void => {
-        res.statusCode = 302
-        res.setHeader('Location', location)
-        res.end()
-      }
-      if (pathname === '/' || pathname === noSlash) {
-        redirect(`${base}${parsed.search}`)
+    try {
+      const parsed = new URL(req.url ?? '/', 'http://localhost')
+      // rawPath 为已编码纯 ASCII 字符串：用于拼 Location 头（不触发 ERR_INVALID_CHAR）；
+      // pathname 为单次安全解码结果：用于本地文件路径映射与页面判断
+      const rawPath = parsed.pathname
+      let pathname: string
+      try {
+        pathname = decodeURIComponent(rawPath)
+      } catch {
+        res.statusCode = 400
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        res.end('Bad Request')
         return
       }
-      if (pathname.startsWith(base)) {
-        const stripped = stripBase(base, pathname)
-        // 剥前缀后出现 .. 段（解码穿越）：直接拒绝
-        if (stripped === '/..' || stripped.startsWith('/../') || stripped === '..' || stripped.startsWith('../')) {
-          res.statusCode = 400
-          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-          res.end('Bad Request')
+      if (pathname.includes('\0') || pathname.includes('\\')) {
+        res.statusCode = 400
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        res.end('Bad Request')
+        return
+      }
+      // 子路径部署：先把请求归位到产物根坐标
+      if (base !== undefined && base !== '' && base !== '/') {
+        const redirect = (location: string): void => {
+          res.statusCode = 302
+          res.setHeader('Location', location)
+          res.end()
+        }
+        if (rawPath === '/' || rawPath === noSlash) {
+          redirect(`${base}${parsed.search}`)
           return
         }
-        pathname = stripped
-      } else if (isPageRequest(pathname)) {
-        // 不在 base 下的页面类请求 302 到带前缀路径（本机预览防迷路）
-        redirect(`${withBase(base, pathname)}${parsed.search}`)
+        if (rawPath.startsWith(base)) {
+          const decodedBase = decodeURIComponent(base)
+          pathname = stripBase(decodedBase, pathname)
+        } else if (isPageRequest(pathname)) {
+          // 不在 base 下的页面类请求 302 到带前缀路径（Location 用编码 rawPath 拼）
+          redirect(`${withBase(base, rawPath)}${parsed.search}`)
+          return
+        }
+      }
+      let filePath = path.resolve(root, `.${pathname.startsWith('/') ? pathname : '/' + pathname}`)
+      const rel = path.relative(root, filePath)
+      if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+        res.statusCode = 403
+        res.end('Forbidden')
         return
       }
-    }
-    let filePath = path.normalize(path.join(root, pathname))
-    if (!filePath.startsWith(root)) {
-      res.statusCode = 403
-      res.end('Forbidden')
-      return
-    }
-    if (statSync(filePath, { throwIfNoEntry: false })?.isDirectory()) {
-      filePath = path.join(filePath, 'index.html')
-    }
-    if (!existsSync(filePath) || !statSync(filePath).isFile()) {
-      // 页面类请求（无扩展名 / .html）回退 404.html；资源请求保持纯文本 404
-      const ext = path.extname(filePath).toLowerCase()
-      const notFoundPath = path.join(root, '404.html')
-      if ((ext === '' || ext === '.html') && existsSync(notFoundPath)) {
+      if (statSync(filePath, { throwIfNoEntry: false })?.isDirectory()) {
+        filePath = path.join(filePath, 'index.html')
+      }
+      if (!existsSync(filePath) || !statSync(filePath).isFile()) {
+        // 页面类请求（无扩展名 / .html）回退 404.html；资源请求保持纯文本 404
+        const ext = path.extname(filePath).toLowerCase()
+        const notFoundPath = path.join(root, '404.html')
+        if ((ext === '' || ext === '.html') && existsSync(notFoundPath)) {
+          res.statusCode = 404
+          res.setHeader('Content-Type', MIME['.html'] ?? 'text/html; charset=utf-8')
+          createReadStream(notFoundPath).on('error', () => { if (!res.writableEnded) res.destroy() }).pipe(res)
+          return
+        }
         res.statusCode = 404
-        res.setHeader('Content-Type', MIME['.html'] ?? 'text/html; charset=utf-8')
-        createReadStream(notFoundPath).pipe(res)
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        res.end('404 Not Found')
         return
       }
-      res.statusCode = 404
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-      res.end(`404 Not Found：${pathname}`)
-      return
+      const ext = path.extname(filePath).toLowerCase()
+      res.setHeader('Content-Type', MIME[ext] ?? 'application/octet-stream')
+      createReadStream(filePath).on('error', () => { if (!res.writableEnded) res.destroy() }).pipe(res)
+    } catch {
+      // 任何未预期异常绝不冒泡成进程级 uncaughtException 打崩 preview：统一回 500
+      if (!res.headersSent) {
+        res.statusCode = 500
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        res.end('Internal Server Error')
+      } else if (!res.writableEnded) {
+        res.end()
+      }
     }
-    const ext = path.extname(filePath).toLowerCase()
-    res.setHeader('Content-Type', MIME[ext] ?? 'application/octet-stream')
-    createReadStream(filePath).pipe(res)
   })
 
   await new Promise<void>((resolvePromise) => {
@@ -129,13 +151,14 @@ export async function startPreviewServer(options: {
     if (host === undefined) server.listen(port, () => resolvePromise())
     else server.listen(port, host, () => resolvePromise())
   })
-  console.log(`oaspress preview → http://localhost:${port}/${base ?? ''}`)
+  const rootDisplay = withBase(base, '/')
+  console.log(`oaspress preview → http://localhost:${port}${rootDisplay}`)
   if (host === '0.0.0.0' || host === '::') {
     for (const address of lanIpv4Addresses()) {
-      console.log(`oaspress preview 局域网地址 → http://${address}:${port}/${base ?? ''}`)
+      console.log(`oaspress preview 局域网地址 → http://${address}:${port}${rootDisplay}`)
     }
   } else if (host && host !== 'localhost') {
-    console.log(`oaspress preview 监听地址 → http://${host}:${port}/${base ?? ''}`)
+    console.log(`oaspress preview 监听地址 → http://${host}:${port}${rootDisplay}`)
   }
   return server
 }

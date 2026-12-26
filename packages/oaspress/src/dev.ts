@@ -33,7 +33,7 @@ import {
 import { buildPager, renderLayout, type LayoutInput, type PageAssets } from './layout.js'
 import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } from './i18n.js'
 import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
-import { baseNoSlash, stripBase, withBase } from './base.js'
+import { baseNoSlash, withBase } from './base.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, packageStylesPath } from './client-plugin.js'
 import { resolvePageMetaExtras } from './page-meta.js'
 import {
@@ -964,8 +964,10 @@ async function createSiteViteServer(
           return
         }
         const parsed = new URL(rawUrl, 'http://localhost')
-        const pathname = decodeRequestPathname(parsed.pathname)
-        if (pathname === null) {
+        // parsed.pathname 为 WHATWG 编码后的纯 ASCII 形式：写回 req.url 让下游只解码一次，
+        // 拼 Location 响应头也不会塞入未编码非 ASCII 触发 ERR_INVALID_CHAR
+        const rawPath = parsed.pathname
+        if (decodeRequestPathname(rawPath) === null) {
           next() // 畸形 % 序列由路由中间件统一回 400
           return
         }
@@ -975,30 +977,24 @@ async function createSiteViteServer(
           res.setHeader('Location', location)
           res.end()
         }
-        if (pathname === '/' || pathname === noSlash) {
+        if (rawPath === '/' || rawPath === noSlash) {
           redirect(`${siteBase}${parsed.search}`)
           return
         }
-        if (pathname.startsWith(siteBase)) {
-          const stripped = stripBase(siteBase, pathname)
-          // 剥前缀后出现 .. 段（如 /oaspress/../x 经解码）：直接拒绝，不放行到内容解析
-          if (stripped === '/..' || stripped.startsWith('/../') || stripped === '..' || stripped.startsWith('../')) {
-            res.statusCode = 400
-            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-            res.end('Bad Request')
-            return
-          }
-          req.url = `${stripped}${parsed.search}`
+        if (rawPath.startsWith(siteBase)) {
+          // siteBase 以 / 结尾：slice 后重新补前导 /（'/' 或 '/guide/a'），不在此解码
+          const strippedRaw = `/${rawPath.slice(siteBase.length)}`
+          req.url = `${strippedRaw}${parsed.search}`
           next()
           return
         }
         // 不在 base 下：/pagefind/* 无前缀请求放行（兼容索引以根路径加载的场景）
-        if (pathname.startsWith('/pagefind/')) {
+        if (rawPath.startsWith('/pagefind/')) {
           next()
           return
         }
-        if (isPageRequest(pathname)) {
-          redirect(`${withBase(siteBase, pathname)}${parsed.search}`)
+        if (isPageRequest(rawPath)) {
+          redirect(`${withBase(siteBase, rawPath)}${parsed.search}`)
           return
         }
         next() // 资源类请求交后续静态逻辑（通常 404）

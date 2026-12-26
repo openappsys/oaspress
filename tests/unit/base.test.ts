@@ -209,3 +209,60 @@ describe('markdown 正文站内根绝对链接与图片 src 自动补 base', () 
     expect(html).toContain('href="mailto:a@b.c"')
   })
 })
+
+
+describe('collectDeadLinks 在子路径部署下的缺前缀死链检测', () => {
+  it('不带 base 的根绝对链接报死链并提示 base；带前缀/相对链接放行；ignoreDeadLinks 可豁免', async () => {
+    const { collectDeadLinks } = await import('../../packages/oaspress/src/dead-links.js')
+    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const pathMod = await import('node:path')
+    const dir = mkdtempSync(pathMod.join(tmpdir(), 'oaspress-dead-base-'))
+    try {
+      mkdirSync(pathMod.join(dir, 'guide', 'a'), { recursive: true })
+      writeFileSync(pathMod.join(dir, 'guide', 'a', 'index.html'), '<html><body>A</body></html>', 'utf8')
+      writeFileSync(pathMod.join(dir, 'index.html'), '<html><body><a href="/guide/a">裸链接</a></body></html>', 'utf8')
+      // 不配 base：平铺目录里 /guide/a 存在，原行为不误报
+      expect(collectDeadLinks({ outDir: dir }).issues).toEqual([])
+      // 配 base /oaspress/：/guide/a 缺 base 前缀 → 判死链且 reason 提示 base
+      const strict = collectDeadLinks({ outDir: dir, base: '/oaspress/' })
+      expect(strict.issues.length).toBe(1)
+      expect(strict.issues[0]!.reason).toContain('base')
+      // ignoreDeadLinks 豁免后放行（用于确需指向域名根的链接）
+      expect(collectDeadLinks({ outDir: dir, base: '/oaspress/', ignoreDeadLinks: ['/guide/a'] }).issues).toEqual([])
+      // 改成带前缀链接与相对链接后 0 死链
+      writeFileSync(pathMod.join(dir, 'index.html'), '<html><body><a href="/oaspress/guide/a">带前缀</a><a href="guide/a/">相对</a></body></html>', 'utf8')
+      expect(collectDeadLinks({ outDir: dir, base: '/oaspress/' }).issues).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+
+describe('renderLayout 在 sidebar-first 骨架下的 .docs-brand 链接前缀', () => {
+  it('根页/子页/语言页/homeHrefOverride 的品牌链接 href 都经 withBase 加 base', async () => {
+    const { renderLayout } = await import('../../packages/oaspress/src/layout.js')
+    const cfg = normalizeUserConfig(baseConfig({
+      base: '/oaspress/',
+      shellLayout: 'sidebar-first',
+      locales: { root: { label: '中文' }, en: { label: 'English' } },
+    })) as DocsConfig
+    const mk = (route: string, homeHrefOverride?: string) => {
+      const rendered = { title: 'T', description: 'D', html: '<p>x</p>', bodyHtml: '<p>x</p>', headings: [], route } as never
+      return renderLayout({
+        ...(rendered as object),
+        config: cfg,
+        route,
+        assets: { scripts: [], styles: [] },
+        pager: { prev: null, next: null },
+        ...(homeHrefOverride !== undefined ? { homeHrefOverride } : {}),
+      } as never)
+    }
+    const brandOf = (html: string): string => html.match(/<a class="docs-brand" href="([^"]+)"/)?.[1] ?? ''
+    expect(brandOf(mk('/'))).toBe('/oaspress/')
+    expect(brandOf(mk('/guide/a'))).toBe('/oaspress/')
+    expect(brandOf(mk('/en/guide/a'))).toBe('/oaspress/en')
+    expect(brandOf(mk('/v0-1/guide/a', '/v0-1'))).toBe('/oaspress/v0-1')
+  })
+})

@@ -8,15 +8,16 @@
  * - 静态文件（public 拷贝、`.md` 镜像等）与路由 HTML 别名（`/x/index`、
  *   `/x.html`）不误报；
  * - 外链与任何 `scheme:` 协议链接、协议相对 `//` 链接、空 `href` 跳过；
- * - 子路径部署（`base`）：以 base 开头的链接先剥前缀再校验，不带前缀的链接
- *   按原样校验（产物平铺模型下两类写法都能映射到真实产物文件）；
+ * - 子路径部署（`base`）：以 base 开头的链接先剥前缀再校验；不带 base 前缀的
+ *   站内根绝对链接（`/xxx`）在子路径挂载下会指向域名根，报死链提示补 base 前缀
+ *   （确需指向域名根部的链接可用 `ignoreDeadLinks` 显式豁免）；
  * - `ignoreDeadLinks`：`true` 完全跳过；字符串数组按「精确相等 + 尾部 `*` 前缀
  *   匹配」对完整 href 或路径部分豁免。
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { stripBase } from './base.js'
+import { baseNoSlash, stripBase } from './base.js'
 
 /** 单条死链问题：from = 源页路由；href = 解码后的链接原文；kind = 失效类型。 */
 export interface DeadLinkIssue {
@@ -205,6 +206,27 @@ export function collectDeadLinks(options: {
       if (isSkippableHref(rawHref)) continue
       const { hash, pathPart } = splitHref(rawHref)
       if (patterns.length > 0 && isIgnoredHref(rawHref, pathPart, patterns)) continue
+
+      // 子路径部署下，不带 base 前缀的站内根绝对 <a href="/..."> 在浏览器里会指向
+      // 域名根（挂载点之外），即便平铺产物目录里恰好有同名文件也属上线死链：
+      // 构建期直接报死链并提示补 base 或用 ignoreDeadLinks 豁免（如 .html 自定义页手写链接）
+      if (
+        base !== undefined &&
+        base !== '' &&
+        pathPart.startsWith('/') &&
+        !pathPart.startsWith('//') &&
+        !pathPart.startsWith(base) &&
+        pathPart !== baseNoSlash(base)
+      ) {
+        issues.push({
+          from,
+          href: rawHref,
+          kind: 'route',
+          target: pathPart,
+          reason: `站内链接缺少 base 前缀 ${base}（子路径部署下会指向域名根；可改为带前缀或相对链接，确需指根域可加 ignoreDeadLinks）：${pathPart}`,
+        })
+        continue
+      }
 
       // 目标 pathname：纯 #hash → 当前页；否则按浏览器 URL 语义解析；
       // 子路径部署时按 base 解析（带 base 前缀剥掉，不带前缀原样保留）
