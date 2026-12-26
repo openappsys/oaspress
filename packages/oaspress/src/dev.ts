@@ -33,6 +33,7 @@ import {
 import { buildPager, renderLayout, type LayoutInput, type PageAssets } from './layout.js'
 import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } from './i18n.js'
 import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
+import { baseNoSlash, stripBase, withBase } from './base.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, packageStylesPath } from './client-plugin.js'
 import { resolvePageMetaExtras } from './page-meta.js'
 import {
@@ -157,6 +158,12 @@ async function createSiteViteServer(
   // 客户端入口走虚拟模块（浏览器经 /@id/ 前缀请求，Vite 内部中间件直通插件
   // resolveId/load；isViteInternalRequest 已放行 /@id/ 前缀）
   const clientScriptUrl = `/@id/${CLIENT_VIRTUAL_ID}`
+  // dev 页面资源：子路径部署时给站内绝对资源地址统一套 base 前缀（请求经
+  // basePrefixMiddleware 剥回核心路径）；未配置 base 原样（行为一字不变）
+  const devPageAssets = (): PageAssets => ({
+    scripts: [withBase(config.base, clientScriptUrl)],
+    styles: [withBase(config.base, '/docs.css')],
+  })
   const sitePlugin: Plugin = {
     name: 'oaspress:site-middlewares',
     async configureServer(devServer) {
@@ -318,7 +325,7 @@ async function createSiteViteServer(
           } else {
             page = pipeline.render(await readFile(file, 'utf8'), route, locale)
           }
-          const assets: PageAssets = { scripts: [clientScriptUrl], styles: ['/docs.css'] }
+          const assets: PageAssets = devPageAssets()
           const pluginCtx: DocsPluginContext = { config, configDir: ctx.configDir, route }
           const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
           // 版本页面包屑 / 品牌链接指向版本首页（版本目录里有对应 index 才覆写，防死链）
@@ -367,7 +374,7 @@ async function createSiteViteServer(
         } else {
           page = pipeline.render(await readFile(file, 'utf8'), route, locale)
         }
-        const assets: PageAssets = { scripts: [clientScriptUrl], styles: ['/docs.css'] }
+        const assets: PageAssets = devPageAssets()
         // 插件钩子（与 build 全链路一致）：transformHead → renderLayout 注入 head
         // → transformHtml；ctx.configDir 用当代配置目录（热重载后闭包随代更新）
         const pluginCtx: DocsPluginContext = { config, configDir: ctx.configDir, route }
@@ -400,7 +407,7 @@ async function createSiteViteServer(
       // 404 布局（与 build 的 dist/404.html 同构：根路由、默认语言文案、无上下页、无面包屑）
       const notFoundHtml = async (): Promise<string> => {
         const t = effectiveUiStrings(locales[0]!)
-        const assets: PageAssets = { scripts: [clientScriptUrl], styles: ['/docs.css'] }
+        const assets: PageAssets = devPageAssets()
         // 404 页同样过插件钩子：ctx.route 固定 '/404'（与 build 口径一致）
         const pluginCtx: DocsPluginContext = { config, configDir: ctx.configDir, route: '/404' }
         const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
@@ -427,7 +434,7 @@ async function createSiteViteServer(
             bodyOverride: [
               `<h1>404</h1>`,
               `<p class="docs-404-text">${t.notFoundText}</p>`,
-              `<p><a href="/">${t.backHome}</a></p>`,
+              `<p><a href="${withBase(config.base, '/')}">${t.backHome}</a></p>`,
             ].join('\n'),
             extraHead,
           }),
@@ -670,7 +677,7 @@ async function createSiteViteServer(
           if (pathname === '/robots.txt') {
             res.setHeader('Content-Type', 'text/plain; charset=utf-8')
             res.setHeader('Cache-Control', 'no-store')
-            res.end(buildRobotsTxt(siteUrl))
+            res.end(buildRobotsTxt(siteUrl, config.base))
             return
           }
           if (pathname === '/sitemap.xml') {
@@ -693,7 +700,7 @@ async function createSiteViteServer(
             }
             res.setHeader('Content-Type', 'application/xml; charset=utf-8')
             res.setHeader('Cache-Control', 'no-store')
-            res.end(buildSitemapXml(mainRoutes, siteUrl))
+            res.end(buildSitemapXml(mainRoutes, siteUrl, config.base))
             return
           }
           if (pathname === '/llms.txt' || pathname === '/llms-full.txt') {
@@ -935,7 +942,70 @@ async function createSiteViteServer(
       }
       devServer.watcher.once('close', cleanupGeneration)
 
+      // ── 子路径部署前缀中间件（仅 config.base 配置时挂载，最先执行）────────
+      // 把带 base 前缀的请求 URL 剥回核心路由再交给后续全部既有中间件
+      // （/docs.css / sitemap / .md 镜像 / pagefind / 路由渲染零改动工作）：
+      // - `/` 与 base 无尾斜杠形态（`/oaspress`）→ 302 到 `<base>/`（本机预览防迷路）；
+      // - base 下的路径 → 改写 req.url 剥前缀后放行（含 Vite 内部 /@id/ 等经前缀的请求）；
+      // - 不在 base 下的页面类请求 → 302 到带前缀路径（防呆：页面内链接统一带前缀，
+      //   手输旧地址自动归位）；资源类请求放行交后续静态逻辑 404。
+      // Vite 内部路径（/@vite/ /@id/ /node_modules/ 等，浏览器从根请求）直接放行，
+      // 不被重定向拦截；`/pagefind/*` 无前缀请求同样放行（兼容不带前缀的索引加载）。
+      const siteBase = config.base
+      const basePrefixMiddleware: Connect.NextHandleFunction = (req, res, next) => {
+        if (siteBase === undefined || (req.method !== 'GET' && req.method !== 'HEAD')) {
+          next()
+          return
+        }
+        const rawUrl = req.url ?? '/'
+        // Vite 内部 / 模块请求（浏览器从根发起）直接放行，交还 Vite 内部中间件
+        if (isViteInternalRequest(rawUrl)) {
+          next()
+          return
+        }
+        const parsed = new URL(rawUrl, 'http://localhost')
+        const pathname = decodeRequestPathname(parsed.pathname)
+        if (pathname === null) {
+          next() // 畸形 % 序列由路由中间件统一回 400
+          return
+        }
+        const noSlash = baseNoSlash(siteBase)
+        const redirect = (location: string): void => {
+          res.statusCode = 302
+          res.setHeader('Location', location)
+          res.end()
+        }
+        if (pathname === '/' || pathname === noSlash) {
+          redirect(`${siteBase}${parsed.search}`)
+          return
+        }
+        if (pathname.startsWith(siteBase)) {
+          const stripped = stripBase(siteBase, pathname)
+          // 剥前缀后出现 .. 段（如 /oaspress/../x 经解码）：直接拒绝，不放行到内容解析
+          if (stripped === '/..' || stripped.startsWith('/../') || stripped === '..' || stripped.startsWith('../')) {
+            res.statusCode = 400
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+            res.end('Bad Request')
+            return
+          }
+          req.url = `${stripped}${parsed.search}`
+          next()
+          return
+        }
+        // 不在 base 下：/pagefind/* 无前缀请求放行（兼容索引以根路径加载的场景）
+        if (pathname.startsWith('/pagefind/')) {
+          next()
+          return
+        }
+        if (isPageRequest(pathname)) {
+          redirect(`${withBase(siteBase, pathname)}${parsed.search}`)
+          return
+        }
+        next() // 资源类请求交后续静态逻辑（通常 404）
+      }
+
       // configureServer 函数体内注册 = 前置中间件：抢在 Vite 内部静态文件服务之前
+      devServer.middlewares.use(basePrefixMiddleware)
       devServer.middlewares.use(docsCssMiddleware)
       devServer.middlewares.use(discoveryMiddleware)
       devServer.middlewares.use(searchIndexMiddleware)

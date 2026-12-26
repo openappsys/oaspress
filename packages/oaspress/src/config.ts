@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { loadConfigFromFile } from 'vite'
 import type { DocsConfig, DocsSpacing, EditLinkConfig, SocialLink } from './types.js'
+import { normalizeBase } from './base.js'
 import { normalizeHeadTags } from './page-meta.js'
 import { normalizeVersions } from './versions.js'
 
@@ -235,6 +236,9 @@ export function normalizeUserConfig(raw: unknown): DocsConfig {
         ? user.host.trim()
         : undefined,
     siteUrl: user.siteUrl ? user.siteUrl.replace(/\/+$/, '') : undefined,
+    // 子路径部署前缀：非法值（完整 URL / 相对段 / 反斜杠 / 控制字符）配置早期抛
+    // 清晰中文错误；空 / '/' / 非字符串归一为 undefined（根路径，行为不变）
+    base: normalizeBase(user.base),
     llms: user.llms,
     author: user.author,
     search: user.search,

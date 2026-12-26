@@ -258,7 +258,8 @@ export default {
 | `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
 | `outDir` | `string` | 输出目录（相对配置文件目录），默认 `dist`。 |
 | `host` | `string` | dev / preview 服务器监听地址，默认 `'localhost'`（Vite 默认，仅本机访问）；局域网 / 手机 / 其他机器访问设为 `'0.0.0.0'`（或 `'::'`）；也可指定具体 IP。CLI `--host` 优先级高于配置；dev 下修改配置 `host` 会自动关闭旧 server 并按新地址重建监听（preview 需重启生效）。详见「局域网访问（`host` / `--host`）」。 |
-| `siteUrl` | `string` | 站点规范根 URL（如 `https://docs.example.com`），末尾斜杠自动归一化。存在时产出 canonical / `og:url` / `sitemap.xml` / robots.txt Sitemap 行与 llms 绝对链接；缺省时跳过依赖绝对 URL 的输出。 |
+| `siteUrl` | `string` | 站点规范根 URL（如 `https://docs.example.com`），末尾斜杠自动归一化。存在时产出 canonical / `og:url` / `sitemap.xml` / robots.txt Sitemap 行与 llms 绝对链接；缺省时跳过依赖绝对 URL 的输出。与 `base` 的分工：`siteUrl` 只写协议 + 域名根，部署路径前缀由 `base` 表达（两者不重复写路径）。 |
+| `base` | `string` | 子路径部署前缀（站点级），如 `'/oaspress/'`；缺省 `undefined` 表示根路径部署（行为一字不变）。写法自动归一（`'oaspress'` / `'/oaspress'` / `'/oaspress/'` 等价）；只接受站内路径前缀，完整 URL（域名写 `siteUrl`）、`.` / `..` 相对段、反斜杠、控制字符、`?` / `#` 一律配置期报错。启用后产物仍平铺在 `outDir` 根（把产物目录整体挂到服务器子路径即可，如 GitHub Pages 项目地址），全部站内输出 URL（导航 / 侧栏 / pager / SEO / sitemap / robots / llms / 搜索索引等）统一加前缀，dev / preview 把带前缀请求剥回核心路由处理、根 `/` 302 到 `<base>/`。详见「子路径部署（base）」。 |
 | `llms` | `boolean \| { title?, description? }` | llms 产出开关，默认开启；`false` 关闭全部 llms 输出；对象可覆盖 `llms.txt` / `llms-full.txt` 头部的标题与描述。 |
 | `author` | `string` | 作者（可选，写入页面 JSON-LD 的 `author` 字段）。 |
 | `search` | `boolean` | 站内搜索（Pagefind 静态索引）开关，默认开启；`false` 时 build 跳过索引且不渲染顶栏搜索入口。详见「站内搜索」。 |
@@ -906,6 +907,47 @@ twitter（含 og:image / twitter:image）/ JSON-LD 同步到当前 head（新页
 | `每页 .md 镜像` | `llms !== false` | markdown 页原文按**源文件路径**写到对应位置（`/` → `index.md`、`components/demo` → `components/demo.md`、目录式路由 `/components` → `components/index.md`、locale 首页 `/en` → `en/index.md`），与 head alternate 严格一致；`.html` 自定义页无镜像、不进 `llms-full.txt`。 |
 
 dev 模式下这些文件按请求动态生成（内容与 build 一致），便于本地核对。
+
+## 子路径部署（base）
+
+站点需要挂在域名子路径下（如 GitHub Pages 项目地址
+`https://openappsys.github.io/oaspress/`）时配置 `base`：
+
+```ts
+export default {
+  // siteUrl 只写协议 + 域名根；部署路径前缀由 base 表达，两者不重复写路径
+  siteUrl: 'https://openappsys.github.io',
+  base: '/oaspress/',
+  // ...
+} satisfies DocsConfig
+```
+
+- **产物平铺挂载模型**：`build` 产物仍平铺在 `outDir` 根（`dist/index.html`、
+  `dist/guide/a/index.html`，**不在产物里再嵌一层 base 目录**），把整个产物目录
+  挂到服务器的 `/oaspress/` 路径下即可，与 GitHub Pages 项目站点、Nginx
+  `location /oaspress/ { alias ... }` 等部署模型一致。
+- **生成侧**：全部站内输出 URL 统一加前缀——顶栏导航 / 侧栏 / 上下页 / 面包屑 /
+  Hero 与特性卡 / favicon / 版本徽标 / 社交链接 / 页脚、客户端脚本与 CSS、搜索
+  索引入口、canonical / og:url / og:image / hreflang / markdown 镜像 alternate、
+  `sitemap.xml` `<loc>`、`robots.txt` Sitemap 行、`llms.txt` / `llms-full.txt` 链接、
+  自定义 `head` 标签里 `/` 开头的 `link[href]` / `script[src]`。内部核心路由
+  （语言前缀、版本前缀、pager 推导、面包屑定位、`aria-current` 匹配）不带 base，
+  行为与根路径部署完全一致。
+- **服务侧**：`dev` 与 `preview` 把带前缀请求剥回核心路由后再走原有逻辑（页面、
+  `/docs.css`、`/sitemap.xml`、`.md` 镜像、`/pagefind/*` 全部可用）；访问 `/` 或
+  `/oaspress`（无尾斜杠）302 到 `<base>/`，不在 base 下的页面类请求 302 归位到
+  带前缀路径（本机预览防迷路）；Vite 内部路径（`/@vite/` 等）不受影响。
+- **客户端**：每页 `<html data-base="/oaspress/">` 携带前缀，SPA 路由、语言切换、
+  版本切换、搜索结果跳转全部落在带前缀的真实路由上；懒加载组件 chunk、Pagefind
+  索引在子路径下正常加载（无 404）。
+- **死链检查**：构建期检查对带前缀链接先剥 base 再校验路由 / 锚点 / 静态文件，
+  产物平铺模型下带前缀与不带前缀两种写法都能对上真实产物。
+- **markdown 正文自动补前缀**：正文里的站内**根绝对**链接与图片 `src`（如
+  `/guide/x`、`/img.png`）由构建期渲染规则自动补 base 前缀，正文按根路径习惯
+  书写即可；外链 `https:`、协议相对 `//`、相对路径 `./x` / `x`、`#hash` 锚点
+  原样不变。自定义 `.html` 页为原样输出 HTML，站内引用请写相对路径或自行带前缀。
+- **自定义域名根路径部署**：绑定独立域名（CNAME）时站点挂在根路径，`base` 留空
+  即可，行为与未配置一字不变。
 
 ## 静态资源目录 public/
 

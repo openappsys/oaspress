@@ -116,7 +116,7 @@ describe('filterSuites / parseArgs', () => {
     expect(() => parseArgs(['--bogus'])).toThrowError(/未知参数/)
   })
 
-  it('正式 SUITES 清单：16 个套件、顺序固定、文件真实存在、无重名', () => {
+  it('正式 SUITES 清单：17 个套件、顺序固定、文件真实存在、无重名', () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
     const expectedFiles = [
       'scripts/dev-hot-test.mjs',
@@ -135,8 +135,9 @@ describe('filterSuites / parseArgs', () => {
       'scripts/dev-lang-highlight-test.mjs',
       'scripts/plugins-hooks-test.mjs',
       'scripts/versions-test.mjs',
+      'scripts/base-path-test.mjs',
     ]
-    expect(SUITES).toHaveLength(16)
+    expect(SUITES).toHaveLength(17)
     expect(SUITES.map((suite) => suite.file)).toEqual(expectedFiles)
     expect(new Set(SUITES.map((suite) => suite.name)).size).toBe(SUITES.length)
     for (const suite of SUITES) {

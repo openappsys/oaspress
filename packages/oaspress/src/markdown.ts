@@ -20,6 +20,7 @@ import {
 } from '@shikijs/transformers'
 import { extractDemoBlocks, restoreDemoBlocks } from './demo-source.js'
 import { SlugAllocator } from './toc.js'
+import { withBase } from './base.js'
 import { uiStrings, effectiveUiStrings, type ResolvedLocale, type UiStrings } from './i18n.js'
 import type { DocsConfig, Heading, RenderedPage } from './types.js'
 
@@ -738,6 +739,36 @@ export class MarkdownPipeline {
       this.collectHeadings(state)
     })
     this.md.renderer.rules.fence = (tokens: Token[], idx: number) => this.renderFence(tokens[idx])
+    // markdown 正文里的站内根绝对链接与图片 src 自动补子路径部署前缀（config.base）：
+    // 只改写以 / 开头且不以 // 开头的 href / src——外链 https(s):、协议相对 //、
+    // #hash 锚点、相对路径 ./x / x、mailto: / tel: 一律原样（相对链接交由浏览器按
+    // 当前页 URL 解析，天然落在 base 挂载点下）；withBase 幂等，已带前缀不双加。
+    // 自定义 .html 页不经过本管线，站内引用由作者自行带前缀或用相对路径。
+    // 本包装安装于内置规则之后、markdown.config 用户钩子之前——用户钩子若覆盖
+    // link_open / image 属自行接管渲染（与覆写其它内置规则同一约定）。
+    const siteBasePrefix = this.siteConfig.base
+    if (siteBasePrefix !== undefined) {
+      const renderLinkOpen = this.md.renderer.rules.link_open
+      this.md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+        const href = tokens[idx]!.attrGet('href')
+        if (typeof href === 'string' && href.startsWith('/') && !href.startsWith('//')) {
+          tokens[idx]!.attrSet('href', withBase(siteBasePrefix, href))
+        }
+        return renderLinkOpen
+          ? renderLinkOpen(tokens, idx, options, env, self)
+          : self.renderToken(tokens, idx, options)
+      }
+      const renderImage = this.md.renderer.rules.image
+      this.md.renderer.rules.image = (tokens, idx, options, env, self) => {
+        const src = tokens[idx]!.attrGet('src')
+        if (typeof src === 'string' && src.startsWith('/') && !src.startsWith('//')) {
+          tokens[idx]!.attrSet('src', withBase(siteBasePrefix, src))
+        }
+        return renderImage
+          ? renderImage(tokens, idx, options, env, self)
+          : self.renderToken(tokens, idx, options)
+      }
+    }
     // 脚注语法（markdown-it-footnote；默认输出结构 + 基线样式排版）
     this.md.use(footnotePlugin)
     // 用户 markdown-it 钩子最后执行：框架内置规则全部就位后，覆写与扩展才不被动覆盖

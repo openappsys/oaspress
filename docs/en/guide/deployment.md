@@ -118,8 +118,8 @@ llms: {
 
 ## Static hosting requirements
 
-- **Serve over HTTP**: built asset references use page-relative URLs (`./assets/...`) while internal page links use site-root-absolute paths (`/guide/...`). Double-clicking HTML over `file://` shows static text, but browsers block module scripts and SPA navigation due to CORS.
-- **Deploy at a domain root (recommended)**: because sidebar, nav, and body links use root-absolute `/...` paths, deploying at `https://oaspress.dev/` needs no prefix handling. Hosting under a subpath like `https://example.com/subpath/` makes root-absolute links point to the domain root unless handled separately.
+- **Serve over HTTP**: built asset references use page-relative URLs or base-prefixed root-absolute URLs, while internal page links use site-absolute paths (`/guide/...`, or `/<base>/guide/...` when `base` is set). Double-clicking HTML over `file://` shows static text, but browsers block module scripts and SPA navigation due to CORS.
+- **Domain root and sub-path hosting both work**: deploying at `https://oaspress.dev/` needs no prefix handling; hosting under `https://example.com/oaspress/` takes `base: '/oaspress/'` (see "Deploying to a sub-path (`base`)" below) so every internal link and SEO output gets the prefix automatically.
 - **Serve `404.html` with status 404**: unknown routes should return `404.html` with HTTP status `404` (built into `oaspress preview` and standard Nginx configs).
 
 ### Option 1: Built-in preview server
@@ -166,6 +166,46 @@ server {
    Path mapping: `docs/public/CNAME` → `docs/dist/CNAME` after build.
 3. **DNS and HTTPS**: point `oaspress.dev` A/AAAA records (or ALIAS/ANAME per GitHub's docs) to GitHub Pages at your registrar, then enable HTTPS in repository Pages settings. `.dev` domains require HTTPS.
 4. **Verify**: check `/`, a nested guide route, `/en/guide/getting-started`, and a non-existent URL to confirm the custom 404 page renders with status 404.
+
+## Deploying to a sub-path (`base`)
+
+Without a dedicated domain, host the site under a sub-path — most typically a
+GitHub Pages project site at `https://openappsys.github.io/<repo>/` — by
+configuring `base`:
+
+```ts
+export default {
+  // siteUrl carries protocol + domain root only; the path prefix lives in base
+  siteUrl: 'https://openappsys.github.io',
+  base: '/oaspress/',
+  // ...
+} satisfies DocsConfig
+```
+
+- **Flat artifacts**: `build` output stays flat inside `outDir`
+  (`dist/index.html`, `dist/guide/a/index.html` — no extra base directory inside
+  the artifacts). Publish the **whole output directory** to the gh-pages branch /
+  Actions artifact and the site maps to
+  `https://openappsys.github.io/oaspress/` with no double nesting.
+- **Every outbound URL is prefixed automatically**: top-bar / sidebar / pager /
+  breadcrumb links, client scripts and CSS, the search index entry, canonical /
+  og:url / sitemap / robots / llms / markdown mirror alternates all carry the
+  `/oaspress/` prefix (canonical =
+  `https://openappsys.github.io/oaspress/guide/a`); SPA navigation, language and
+  version switching, search jumps, and lazy-loaded components all work closed-loop
+  under the sub-path.
+- **Local verification**: `oaspress preview` and `oaspress dev` both honor
+  `base` — `/` and `/oaspress` (no trailing slash) 302 to `/oaspress/`, and page
+  requests outside the base are redirected back; build once and open
+  `http://localhost:4181/oaspress/` to verify.
+- **Markdown body links**: root-absolute in-site links and image `src` in
+  markdown bodies get the base automatically from the build-time render rules —
+  write them the usual root-path way; external links, protocol-relative `//`,
+  relative paths, and `#hash` anchors pass through unchanged. Custom `.html`
+  pages are emitted as-is — write relative paths or prefix in-site references
+  yourself.
+- **Custom domain**: a custom domain serves from the root, so leave `base` unset
+  (see the CNAME steps above).
 
 ## Dev vs build/preview differences
 

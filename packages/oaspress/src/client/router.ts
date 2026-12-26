@@ -21,6 +21,8 @@
  *   禁 JS 环境与极旧浏览器保留整页 MPA 行为
  */
 
+import { stripBase } from '../base.js'
+
 /** 缓存条目上限（简单 LRU：命中即刷新为最新，超限淘汰最旧） */
 const PREFETCH_LIMIT = 20
 
@@ -370,8 +372,19 @@ function syncLinkRel(doc: Document, rel: string): void {
 }
 
 /**
+ * 当前站点配置的子路径部署前缀（SSR 写在 `<html data-base>`，空串 = 根路径部署）。
+ * 客户端把 location.pathname 剥掉 base 后再做核心路由判断（语言 / 版本前缀解析）。
+ */
+export function siteBase(): string | undefined {
+  const raw = document.documentElement.getAttribute('data-base') ?? ''
+  return raw === '' ? undefined : raw
+}
+
+/**
  * 当前 pathname → locale key（data-routes 的 key 之外的首段视为 root）。
  * 供语言切换与换页后控件回填使用；单语言站点恒为 'root'。
+ * 注意：pathname 若带部署 base 前缀（`/oaspress/en/x`），首段 `oaspress` 不是
+ * locale key 会被误判 root——调用方应先 `stripBase` 剥掉 base 再传入。
  */
 export function localeKeyFromPathname(pathname: string, keys: string[]): string {
   const first = pathname.split('/').filter(Boolean)[0] ?? ''
@@ -443,7 +456,8 @@ function syncShellState(pathname: string): void {
     } catch {
       keys = []
     }
-    const value = localeKeyFromPathname(pathname, keys)
+    // pathname 先剥掉部署 base 前缀再做语言段判断（data-routes 是核心路由）
+    const value = localeKeyFromPathname(stripBase(siteBase(), pathname), keys)
     ;(langSwitch as unknown as { value: string }).value = value
   }
 }

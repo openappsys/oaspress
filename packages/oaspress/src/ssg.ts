@@ -11,6 +11,7 @@ import { build } from 'vite'
 import { collectLanguages, createHighlighterFor, MarkdownPipeline, parseFrontmatter, renderCustomHtmlPage } from './markdown.js'
 import { buildPager, relPrefix, renderLayout, type LayoutInput, type PageAssets } from './layout.js'
 import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar, effectiveUiStrings } from './i18n.js'
+import { withBase } from './base.js'
 import { buildSearchIndex } from './search-index.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, userClientEntryPath } from './client-plugin.js'
 import { resolvePageMetaExtras } from './page-meta.js'
@@ -437,12 +438,15 @@ export async function buildSite(options: {
     pageScriptCssByRoute.set(route, css)
   }
 
-  // 按页改写 bodyHtml 里的页面脚本 src 为构建产物路径（页面相对，与客户端脚本同策略）；
+  // 按页改写 bodyHtml 里的页面脚本 src 为构建产物路径（配置 base 时为带前缀的
+  // 根绝对地址，否则页面相对，与客户端脚本同策略）；
   // 只替换收集到的确切 src（单双引号都处理），未收录的绝对 src 原样保留
   for (const page of pages) {
     const used = pageScripts.perPage.get(page.route)
     if (!used) continue
     const rel = relPrefix(page.route)
+    const scriptUrl = (file: string): string =>
+      config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
     for (const { src, file } of used) {
       const item = scriptManifestByFile.get(file)!
       const double = `src="${src}"`
@@ -452,9 +456,9 @@ export async function buildSite(options: {
       }
       page.rendered.bodyHtml = page.rendered.bodyHtml
         .split(double)
-        .join(`src="${rel + item.file}"`)
+        .join(`src="${scriptUrl(item.file)}"`)
         .split(single)
-        .join(`src='${rel + item.file}'`)
+        .join(`src='${scriptUrl(item.file)}'`)
     }
   }
 
@@ -485,11 +489,15 @@ export async function buildSite(options: {
     const rel = relPrefix(page.route)
     const locale = localeForRoute(locales, page.route)
     const pageConfig = page.versionConfig ?? config
+    // 产物 URL：子路径部署时输出带 base 的根绝对地址（/oaspress/assets/x.js），
+    // 未配置 base 保持页面相对形态（rel + file，历史行为一字不变）
+    const assetUrl = (file: string): string =>
+      config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
     // 页面脚本抽取的 css 并入该页样式（与客户端 css 去重）
     const pageStyles = [...new Set([...(entry.css ?? []), ...(pageScriptCssByRoute.get(page.route) ?? [])])]
     const assets: PageAssets = {
-      scripts: [rel + entry.file],
-      styles: pageStyles.map((css) => rel + css),
+      scripts: [assetUrl(entry.file)],
+      styles: pageStyles.map((css) => assetUrl(css)),
     }
     const mdFile = mdSourceByRoute.get(page.route)?.file
     // 版本页面包屑 / 品牌链接指向版本首页（该路由真实存在才覆写，防死链）
@@ -541,6 +549,8 @@ export async function buildSite(options: {
   const rootLocale = locales[0]!
   const t404 = effectiveUiStrings(rootLocale)
   const rel = relPrefix('/')
+  const assetUrl404 = (file: string): string =>
+    config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
   // 404 页同样过插件钩子（ctx.route 固定 '/404'，与正常页区分）
   const pluginCtx404 = { config, configDir, route: '/404' }
   const extraHead404 = await runTransformHeadHooks(config.plugins, pluginCtx404)
@@ -553,8 +563,8 @@ export async function buildSite(options: {
       bodyHtml: '',
       config,
       assets: {
-        scripts: [rel + entry.file],
-        styles: (entry.css ?? []).map((css) => rel + css),
+        scripts: [assetUrl404(entry.file)],
+        styles: (entry.css ?? []).map((css) => assetUrl404(css)),
       },
       pager: { prev: null, next: null },
       localeRoutes,
@@ -571,7 +581,7 @@ export async function buildSite(options: {
       bodyOverride: [
         `<h1>404</h1>`,
         `<p class="docs-404-text">${t404.notFoundText}</p>`,
-        `<p><a href="/">${t404.backHome}</a></p>`,
+        `<p><a href="${withBase(config.base, '/')}">${t404.backHome}</a></p>`,
       ].join('\n'),
       extraHead: extraHead404,
     }),
@@ -588,11 +598,12 @@ export async function buildSite(options: {
       buildSitemapXml(
         pages.map((page) => page.route),
         siteUrl,
+        config.base,
       ),
       'utf8',
     )
   }
-  await writeFile(path.join(outDir, 'robots.txt'), buildRobotsTxt(siteUrl), 'utf8')
+  await writeFile(path.join(outDir, 'robots.txt'), buildRobotsTxt(siteUrl, config.base), 'utf8')
 
   if (config.llms !== false) {
     // llms 分组：多语言按 locale 分节（root 在前），单语言保持原状；
@@ -663,9 +674,14 @@ export async function buildSite(options: {
   }
 
   // ── 构建期内部死链检查（默认开启；ignoreDeadLinks 可跳过 / 豁免）──
-  // 全部产物写完后扫描渲染产物的内部 <a href>：死链直接中止构建（exit 1），
+  // 全部产物写完后扫描渲染产物的内部 <a href>：子路径部署先剥 base 前缀再查
+  // 路由 / 文件 / 锚点（带前缀链接不误报）；死链直接中止构建（exit 1），
   // 在 CI / 部署前拦住坏链
-  const deadLinks = collectDeadLinks({ outDir, ignoreDeadLinks: config.ignoreDeadLinks })
+  const deadLinks = collectDeadLinks({
+    outDir,
+    ignoreDeadLinks: config.ignoreDeadLinks,
+    base: config.base,
+  })
   if (deadLinks.issues.length > 0) {
     const MAX_LIST = 100
     const lines = deadLinks.issues

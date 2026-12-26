@@ -31,6 +31,7 @@ export type {
   VersionsConfig,
 } from './types.js'
 export { loadConfig, type LoadedConfig } from './config.js'
+export { baseNoSlash, normalizeBase, stripBase, withBase } from './base.js'
 export { normalizeHeadTags, resolvePageMetaExtras } from './page-meta.js'
 export {
   applyOutlineFilter,

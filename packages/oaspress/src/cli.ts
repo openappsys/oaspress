@@ -139,6 +139,7 @@ async function main(): Promise<void> {
       distDir: outDir,
       port: options.port,
       host: options.host ?? config.host,
+      base: config.base,
     })
     return
   }

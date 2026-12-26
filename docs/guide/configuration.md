@@ -11,7 +11,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 
 ## 全字段速查
 
-下表覆盖 `DocsConfig` 的全部 34 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
+下表覆盖 `DocsConfig` 的全部 35 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -32,7 +32,8 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `contentDir` | `string` | `'.'` | 内容目录，相对配置文件所在目录 |
 | `outDir` | `string` | `'dist'` | 输出目录，相对配置文件所在目录 |
 | `host` | `string` | `'localhost'` | dev / preview 监听地址；CLI `--host` 优先 |
-| `siteUrl` | `string` | — | 站点规范根 URL（末尾斜杠自动去除） |
+| `siteUrl` | `string` | — | 站点规范根 URL（末尾斜杠自动去除）。只写协议 + 域名根，部署路径前缀由 `base` 表达（两者不重复写路径） |
+| `base` | `string` | — | 子路径部署前缀（站点级），如 `'/oaspress/'`；缺省为根路径部署。写法自动归一（带 / 不带首尾斜杠等价）；只接受站内路径前缀，完整 URL、`.` / `..` 段、反斜杠、控制字符、`?` / `#` 配置期报错。详见下方「子路径部署 `base`」 |
 | `llms` | `boolean \| LlmsOptions` | `true` | 是否产出 llms 文件与每页 `.md` 镜像；`false` 全关 |
 | `author` | `string` | — | 作者名，写入页面 JSON-LD 的 `author` |
 | `search` | `boolean` | `true` | Pagefind 站内搜索开关；`false` 跳过索引并隐藏入口 |
@@ -413,6 +414,55 @@ versions: {
   `.html` 变更走同一内容热更新链路；配置热重载增删 `versions.items` 自动生效。
 - 历史版本内容由本地目录或外链提供，框架**不自动拉取 git 分支构建**（需要时在
   CI 里 checkout 后把目录交给 `dir` 即可）。
+
+## 子路径部署 `base`
+
+站点需要挂在域名子路径下（如 GitHub Pages 项目地址
+`https://openappsys.github.io/oaspress/`）时配置 `base`（站点级）。缺省
+`undefined` 表示根路径部署，行为与历史版本一字不变。
+
+```ts
+export default {
+  // siteUrl 只写协议 + 域名根；部署路径前缀由 base 表达，两者不重复写路径
+  // canonical = siteUrl + base + 路由，如 https://openappsys.github.io/oaspress/guide
+  siteUrl: 'https://openappsys.github.io',
+  base: '/oaspress/',
+} satisfies DocsConfig
+```
+
+归一与校验规则（配置加载期执行）：
+
+- `'oaspress'` / `'/oaspress'` / `'/oaspress/'` 自动归一为 `'/oaspress/'`；
+  多级子路径 `'/docs/v2'` → `'/docs/v2/'`，内部重复斜杠折叠；
+- 空串 / `'/'` / 非字符串视为未配置（根路径）；
+- 含 `://`（完整 URL）、`.` / `..` 相对段、反斜杠、控制字符或 `?` / `#` 抛出
+  清晰中文配置错误——域名部分请写在 `siteUrl`。
+
+行为要点：
+
+- **产物平铺挂载模型**：`build` 产物仍平铺在 `outDir` 根，不在产物里再嵌一层
+  base 目录；把整个产物目录挂到服务器子路径即可（GitHub Pages 项目站点、
+  Nginx 子路径 alias 等部署模型通用）。
+- **生成侧统一加前缀**：导航 / 侧栏 / 上下页 / 面包屑 / Hero / favicon / 版本
+  徽标 / 社交链接 / 页脚、客户端脚本与 CSS、搜索索引入口、canonical / og:url /
+  og:image / hreflang / markdown 镜像 alternate、sitemap `<loc>`、robots Sitemap
+  行、llms 链接、自定义 head 标签里 `/` 开头的站内地址，全部输出带 base 前缀
+  （外链 / 锚点原样）。内部核心路由（语言与版本前缀、pager 推导、面包屑定位、
+  `aria-current` 匹配）不带 base，与根路径部署行为一致。
+- **服务侧自动剥前缀**：dev / preview 把带前缀请求剥回核心路由后走原有逻辑；
+  访问 `/` 或 base 无尾斜杠形态 302 到 `<base>/`；base 之外的页面类请求 302
+  归位到带前缀路径；Vite 内部路径与 `/pagefind/*` 不受影响。
+- **客户端闭环**：每页 `<html data-base>` 携带前缀；SPA 换页、语言切换、版本
+  切换、搜索结果跳转全部落在带前缀的真实路由上，懒加载组件 chunk 与 Pagefind
+  索引在子路径下正常加载。
+- **死链检查**：带前缀链接先剥 base 再校验，产物平铺模型下两类写法都能对上
+  真实产物；markdown 正文站内根绝对链接与图片 `src` 构建期自动补前缀，
+  构建绿即上线真链接。
+- **markdown 正文自动补前缀**：正文里的站内**根绝对**链接与图片 `src`（如
+  `/guide/x`、`/img.png`）由构建期渲染规则自动补 base 前缀；外链 `https:`、
+  协议相对 `//`、相对路径 `./x` / `x`、`#hash` 锚点原样不变。自定义 `.html`
+  页为原样输出 HTML，站内引用请写相对路径或自行带前缀。
+- **自定义域名根路径部署**：绑定独立域名时 `base` 留空即可。
 
 ## 完整配置示例（含多语言与站点级外观）
 

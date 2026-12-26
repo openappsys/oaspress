@@ -35,6 +35,12 @@
  * 站内搜索：顶栏渲染搜索入口（原生 button），body 末尾渲染 oas-command 搜索弹层
  * （单例，SPA 换页不替换）；正文区声明 data-pagefind-body、404 页声明
  * data-pagefind-ignore，构建期由 Pagefind 按声明建索引（见 search-index.ts）。
+ *
+ * 子路径部署（config.base）：内部核心路由计算（pager / 面包屑 / aria-current 匹配、
+ * locale 与版本前缀推导）全部用核心路由严格相等；只在「最终输出 URL」位置
+ * （品牌 / 导航 / 侧栏 / pager / 面包屑 / hero / favicon / 徽标 / 自定义 head 的
+ * 站内地址等）统一套 withBase 前缀。`<html data-base>` 恒输出（空串 = 根路径），
+ * 客户端据此剥离 location.pathname 的 base 前缀后再做核心路由判断。
  */
 
 import {
@@ -45,6 +51,7 @@ import {
 
 import { absolutePageUrl, normalizeSiteUrl, renderSeoHead } from './seo.js'
 import { SPACING_VAR_NAMES, normalizeSpacing } from './config.js'
+import { withBase } from './base.js'
 import { escapeHtml } from './markdown.js'
 import { LANG_ICON_SVG, SUN_ICON_SVG } from './theme-icons.js'
 import {
@@ -106,14 +113,17 @@ function socialIconSvg(icon: string): string {
  * `oas-app-bar` 的 trailing 插槽）。icon 命中内置键渲染几何 SVG，否则渲染文字；
  * `aria-label` 取 label ?? text（必非空可读名称），一律新窗口打开。
  */
-export function renderSocialLinks(links: NonNullable<DocsConfig['socialLinks']>): string {
+export function renderSocialLinks(
+  links: NonNullable<DocsConfig['socialLinks']>,
+  base?: DocsConfig['base'],
+): string {
   return links
     .map((link) => {
       const label = escapeHtml(link.label ?? link.text)
       const iconSvg = link.icon !== undefined ? socialIconSvg(link.icon) : ''
       const inner = iconSvg !== '' ? iconSvg : `<span class="docs-social-text">${escapeHtml(link.text)}</span>`
       return (
-        `<a class="docs-social-link${iconSvg === '' ? ' docs-social-link-text' : ''}" slot="trailing" href="${escapeHtml(link.link)}"` +
+        `<a class="docs-social-link${iconSvg === '' ? ' docs-social-link-text' : ''}" slot="trailing" href="${escapeHtml(withBase(base, link.link))}"` +
         ` aria-label="${label}" title="${label}" target="_blank" rel="noopener noreferrer">${inner}</a>`
       )
     })
@@ -212,6 +222,29 @@ export function applyOutlineFilter(
 /** 外链守卫：http(s) 开头 → 新窗口打开（站内路由由客户端 SPA 接管，不加 target）。 */
 function externalLinkAttrs(link: string): string {
   return /^https?:/i.test(link) ? ' target="_blank" rel="noopener noreferrer"' : ''
+}
+
+/**
+ * 子路径部署（`config.base`）head 标签视图：`link[href]` / `script[src]` 里以
+ * `/` 开头的站内地址统一套 base 前缀（外链与协议相对地址原样）；`meta` 等其他
+ * 标签不动。未配置 base 时原样返回，行为一字不变。
+ */
+function headTagsWithBase(
+  tags: HeadTag[] | undefined,
+  base: DocsConfig['base'],
+): HeadTag[] | undefined {
+  if (tags === undefined || tags.length === 0 || base === undefined) return tags
+  return tags.map(([tag, attrs, content]) => {
+    if ((tag !== 'link' && tag !== 'script') || attrs === undefined) return [tag, attrs, content]
+    const next: Record<string, string | number | boolean> = { ...attrs }
+    for (const attrName of ['href', 'src']) {
+      const value = next[attrName]
+      if (typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')) {
+        next[attrName] = withBase(base, value)
+      }
+    }
+    return [tag, next, content]
+  })
 }
 
 /** 侧栏数据视图模型（分组 + 子项），供消费方复用；站点侧栏渲染走 renderSidebarNav（`<oas-sidenav>`）。 */
@@ -531,10 +564,12 @@ export function buildBreadcrumb(input: BreadcrumbInput): BreadcrumbCrumb[] {
   return crumbs
 }
 
-/** 页脚 HTML：字符串或 { text, links }（链接已按 locale 加前缀），未配置输出空串。 */
+/** 页脚 HTML：字符串或 { text, links }（链接已按 locale 加前缀），未配置输出空串。
+ * `base` 为子路径部署前缀（可选）：站内链接输出时统一套前缀，外链原样。 */
 export function renderFooter(
   footer: string | DocsConfig['footer'],
   linksLabel: string = '页脚链接',
+  base?: DocsConfig['base'],
 ): string {
   if (!footer) return ''
   const text = typeof footer === 'string' ? footer : (footer.text ?? '')
@@ -545,7 +580,7 @@ export function renderFooter(
       ? `<nav class="docs-footer-links" aria-label="${escapeHtml(linksLabel)}">${links
           .map(
             (link) =>
-              `<a href="${escapeHtml(link.link)}"${/^https?:/i.test(link.link) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(link.text)}</a>`,
+              `<a href="${escapeHtml(withBase(base, link.link))}"${/^https?:/i.test(link.link) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(link.text)}</a>`,
           )
           .join('')}</nav>`
       : ''
@@ -606,6 +641,7 @@ function renderLangSwitch(
 function renderVersionBadge(
   version: DocsConfig['version'],
   releaseLabel: string,
+  base?: DocsConfig['base'],
 ): string {
   if (!version) return ''
   const text = typeof version === 'string' ? version : version.text
@@ -617,7 +653,7 @@ function renderVersionBadge(
   const attrs = external ? ' target="_blank" rel="noopener noreferrer"' : ''
   const ariaLabel = `${text} · ${releaseLabel}`
   return (
-    `<a class="docs-version" slot="trailing" href="${escapeHtml(href)}"${attrs}` +
+    `<a class="docs-version" slot="trailing" href="${escapeHtml(withBase(base, href))}"${attrs}` +
     ` aria-label="${escapeHtml(ariaLabel)}">${escapeHtml(text)}</a>`
   )
 }
@@ -699,6 +735,7 @@ function hreflangAlternates(
   route: string,
   localeRoutes: Record<string, string[]> | undefined,
   siteUrl: string,
+  base?: DocsConfig['base'],
 ): Array<{ hreflang: string; href: string }> {
   if (!locales.multiLocale || !localeRoutes) return []
   const inner = stripLocalePrefix(locale, route)
@@ -709,14 +746,14 @@ function hreflangAlternates(
     if (other.key === locale.key) continue
     const target = routeIn(other)
     if (localeRoutes[other.key]?.includes(target)) {
-      out.push({ hreflang: other.lang, href: absolutePageUrl(siteUrl, target) })
+      out.push({ hreflang: other.lang, href: absolutePageUrl(siteUrl, target, base) })
     }
   }
   const root = locales.byKey.get('root')
   if (root && root.key !== locale.key) {
     const target = routeIn(root)
     if (localeRoutes[root.key]?.includes(target)) {
-      out.push({ hreflang: 'x-default', href: absolutePageUrl(siteUrl, target) })
+      out.push({ hreflang: 'x-default', href: absolutePageUrl(siteUrl, target, base) })
     }
   }
   return out
@@ -754,8 +791,9 @@ export interface SearchStrings {
  * - should-filter="false"：过滤完全交给 Pagefind，组件只负责键盘导航与浮层交互；
  * - Ctrl/Cmd+K 唤起由组件内置 hotkey（默认 mod+k）承担；
  * - data-search-strings 携带空态文案词表（客户端换页时随新文档同步）；
- * - data-search-src 指向 pagefind 入口（build 为构建产物、dev 为 dev 中间件），
- *   客户端运行时动态加载，不进客户端包；
+ * - data-search-src 指向 pagefind 入口：默认页面相对（rel 前缀，build 与 dev 一致）；
+ *   子路径部署时给根绝对地址套 base 前缀——页面相对的 `../..` 会越出 base 挂载点
+ *   解析到域名根，导致索引加载路径与结果 URL 前缀错误；
  * - data-search-dev 仅 dev 渲染：客户端索引加载失败不置永久失败（允许重试）；
  * - 空态插槽文案由构建期按 locale 预渲染（首帧正确），客户端接管后按状态更新。
  */
@@ -765,8 +803,11 @@ function renderSearchCommand(
   rel: string,
   strings: SearchStrings,
   prompt: string,
+  base?: DocsConfig['base'],
 ): string {
-  const srcAttr = searchReady ? ` data-search-src="${escapeHtml(rel + 'pagefind/pagefind.js')}"` : ''
+  const searchSrc =
+    base !== undefined ? withBase(base, '/pagefind/pagefind.js') : rel + 'pagefind/pagefind.js'
+  const srcAttr = searchReady ? ` data-search-src="${escapeHtml(searchSrc)}"` : ''
   const devAttr = searchDev ? ' data-search-dev' : ''
   return (
     `<oas-command id="docs-search-command" class="docs-search-command" should-filter="false"` +
@@ -782,7 +823,7 @@ function renderSearchCommand(
  * 页面标题回退；正文无需再写一级标题），name 作上方品牌小标题、tagline 作
  * 副标题段落、image 可选配图、actions 为纯 `<a>` 按钮组（零 JS 依赖）。
  */
-function renderHero(hero: HeroConfig | undefined, fallbackTitle: string): string {
+function renderHero(hero: HeroConfig | undefined, fallbackTitle: string, base?: DocsConfig['base']): string {
   const heroText = hero?.text ?? hero?.name ?? fallbackTitle
   const parts: string[] = ['<div class="docs-hero">']
   if (hero?.name !== undefined && hero.text !== undefined) {
@@ -793,13 +834,13 @@ function renderHero(hero: HeroConfig | undefined, fallbackTitle: string): string
     parts.push(`  <p class="docs-hero-tagline">${escapeHtml(hero.tagline)}</p>`)
   }
   if (hero?.image !== undefined) {
-    parts.push(`  <div class="docs-hero-media"><img src="${escapeHtml(hero.image)}" alt=""></div>`)
+    parts.push(`  <div class="docs-hero-media"><img src="${escapeHtml(withBase(base, hero.image))}" alt=""></div>`)
   }
   if (hero?.actions !== undefined && hero.actions.length > 0) {
     const buttons = hero.actions
       .map(
         (action) =>
-          `<a class="docs-hero-action"${action.theme === 'alt' ? ' data-theme="alt"' : ''} href="${escapeHtml(action.link)}"${externalLinkAttrs(action.link)}>${escapeHtml(action.text)}</a>`,
+          `<a class="docs-hero-action"${action.theme === 'alt' ? ' data-theme="alt"' : ''} href="${escapeHtml(withBase(base, action.link))}"${externalLinkAttrs(action.link)}>${escapeHtml(action.text)}</a>`,
       )
       .join('\n    ')
     parts.push(`  <div class="docs-hero-actions">\n    ${buttons}\n  </div>`)
@@ -809,7 +850,7 @@ function renderHero(hero: HeroConfig | undefined, fallbackTitle: string): string
 }
 
 /** 首页特性卡片网格（`features`；单链接卡片用 stretched-link 覆盖整卡点击区）。 */
-function renderFeatures(items: FeatureItem[] | undefined): string {
+function renderFeatures(items: FeatureItem[] | undefined, base?: DocsConfig['base']): string {
   if (items === undefined || items.length === 0) return ''
   const cards = items
     .map((item) => {
@@ -820,7 +861,7 @@ function renderFeatures(items: FeatureItem[] | undefined): string {
       const title = escapeHtml(item.title)
       if (item.link !== undefined) {
         parts.push(
-          `    <h2 class="docs-feature-title"><a class="docs-feature-link" href="${escapeHtml(item.link)}"${externalLinkAttrs(item.link)}>${title}</a></h2>`,
+          `    <h2 class="docs-feature-title"><a class="docs-feature-link" href="${escapeHtml(withBase(base, item.link))}"${externalLinkAttrs(item.link)}>${title}</a></h2>`,
         )
       } else {
         parts.push(`    <h2 class="docs-feature-title">${title}</h2>`)
@@ -841,13 +882,14 @@ function renderHomeExtras(
   features: FeatureItem[] | undefined,
   fallbackTitle: string,
   bodyHtml: string,
+  base?: DocsConfig['base'],
 ): string {
   const extras: string[] = []
   if (hero !== undefined || features !== undefined) {
-    extras.push(renderHero(hero, fallbackTitle))
+    extras.push(renderHero(hero, fallbackTitle, base))
   }
   if (features !== undefined) {
-    extras.push(renderFeatures(features))
+    extras.push(renderFeatures(features, base))
   }
   if (extras.length === 0) return bodyHtml
   extras.push(bodyHtml)
@@ -858,6 +900,10 @@ function renderHomeExtras(
 export function renderLayout(input: LayoutInput): string {
   const { config, route } = input
   const rel = relPrefix(route)
+  // 子路径部署前缀（未配置为 undefined）：所有「最终输出 URL」统一经 u() 套前缀；
+  // 内部核心路由计算（pager 比较 / 面包屑定位 / aria-current 匹配）保持核心路由严格相等
+  const base = config.base
+  const u = (url: string): string => withBase(base, url)
   const locales = resolveLocales(config)
   const locale = localeForRoute(locales.locales, route)
   const t = effectiveUiStrings(locale)
@@ -876,16 +922,18 @@ export function renderLayout(input: LayoutInput): string {
       // 菜单项 kind=action（导航语义，无勾选态）：子链接渲染为 role=menuitem 的
       // <a>（站内路由由站点客户端事件委托走 SPA），外链不带 href、由客户端
       // oas-select 处理器 window.open（键盘 Enter 也能触发，且避免双开标签）。
+      // 菜单 JSON 里的 value/href 输出为带 base 的完整可导航地址（客户端
+      // navigateTo / aria-current 同步都以浏览器真实路径比较）；勾选判定仍用核心值。
       if (item.items !== undefined && item.items.length > 0) {
         const menuItems = item.items.map((child) => {
           const link = child.link ?? ''
           const external = /^https?:/i.test(link)
           return external
             ? { label: child.text, value: link, kind: 'action' }
-            : { label: child.text, value: link, kind: 'action', href: link }
+            : { label: child.text, value: u(link), kind: 'action', href: u(link) }
         })
-        // 当前页在组内 → 触发器标注 aria-current="page"；面板内子项由客户端
-        // 换页/展开时同步（items JSON 无法表达 aria 状态）
+        // 当前页在组内 → 触发器标注 aria-current="page"（核心路由严格相等）；
+        // 面板内子项由客户端换页/展开时同步（items JSON 无法表达 aria 状态）
         const current = item.items.some((child) => child.link === route)
           ? ' aria-current="page"'
           : ''
@@ -901,7 +949,7 @@ export function renderLayout(input: LayoutInput): string {
       const externalAttrs = external ? ' target="_blank" rel="noopener noreferrer"' : ''
       // 当前页导航项标注 aria-current="page"（读屏器可感知当前位置）
       const current = link === route ? ' aria-current="page"' : ''
-      return `<a class="docs-nav-link" slot="trailing"${current}${externalAttrs} href="${escapeHtml(link)}">${escapeHtml(item.text)}</a>`
+      return `<a class="docs-nav-link" slot="trailing"${current}${externalAttrs} href="${escapeHtml(u(link))}">${escapeHtml(item.text)}</a>`
     })
     .join('\n    ')
 
@@ -943,16 +991,17 @@ export function renderLayout(input: LayoutInput): string {
     noindex: input.noindex,
     breadcrumbs: crumbs.length > 0 ? crumbs : undefined,
     alternates: siteUrl
-      ? hreflangAlternates(locales, locale, route, input.localeRoutes, siteUrl)
+      ? hreflangAlternates(locales, locale, route, input.localeRoutes, siteUrl, base)
       : [],
   })
   // 自定义 head 标签：站点级在前、插件级居中（transformHead 产出，复用 config
   // scope 标记）、页级在后（都带 data-oas-head 标记，SPA 换页同步非 script
-  // 标签；script 仅页面首次直接加载时执行，见 README 安全规则）
+  // 标签；script 仅页面首次直接加载时执行，见 README 安全规则）；
+  // 子路径部署下 link[href] / script[src] 的站内绝对地址统一套 base 前缀
   const customHeadHtml = [
-    renderHeadTags(config.head, 'config'),
-    renderHeadTags(input.extraHead, 'config'),
-    renderHeadTags(input.head, 'page'),
+    renderHeadTags(headTagsWithBase(config.head, base), 'config'),
+    renderHeadTags(headTagsWithBase(input.extraHead, base), 'config'),
+    renderHeadTags(headTagsWithBase(input.head, base), 'page'),
   ]
     .filter((html) => html !== '')
     .join('\n  ')
@@ -972,20 +1021,24 @@ export function renderLayout(input: LayoutInput): string {
       : ''
 
   // 面包屑：随正文一起放在 .docs-content 顶部，SPA 换页随内容区一并替换
-  //（crumbs 已在 SEO 段计算，根路由为空 → 不渲染面包屑）
+  //（crumbs 已在 SEO 段计算，根路由为空 → 不渲染面包屑；
+  // SEO/JSON-LD 用核心路由，壳层输出 href 统一套 base 前缀）
+  const crumbsForHtml = crumbs.map((crumb) =>
+    crumb.href !== undefined ? { ...crumb, href: u(crumb.href) } : crumb,
+  )
   const breadcrumbHtml =
     crumbs.length > 0
-      ? `<oas-breadcrumb class="docs-breadcrumb" items='${jsonAttr(crumbs)}' aria-label="${escapeHtml(t.breadcrumbLabel)}"></oas-breadcrumb>\n`
+      ? `<oas-breadcrumb class="docs-breadcrumb" items='${jsonAttr(crumbsForHtml)}' aria-label="${escapeHtml(t.breadcrumbLabel)}"></oas-breadcrumb>\n`
       : ''
 
   const rawBodyHtml = input.bodyOverride ?? input.bodyHtml
   // home 布局：hero（页面唯一 h1）+ features 卡片网格 + 正文（frontmatter 后正文）
-  const bodyHtml = isHome ? renderHomeExtras(input.hero, input.features, input.title, rawBodyHtml) : rawBodyHtml
+  const bodyHtml = isHome ? renderHomeExtras(input.hero, input.features, input.title, rawBodyHtml, base) : rawBodyHtml
 
   const pagerItem = (item: PagerLink | null, direction: 'prev' | 'next'): string => {
     if (!item) return '<span class="docs-pager-spacer"></span>'
     const label = direction === 'prev' ? t.pagerPrev : t.pagerNext
-    return `<a class="docs-pager-item docs-pager-${direction}" href="${escapeHtml(item.link)}"><span class="docs-pager-label">${label}</span><strong>${escapeHtml(item.text)}</strong></a>`
+    return `<a class="docs-pager-item docs-pager-${direction}" href="${escapeHtml(u(item.link))}"><span class="docs-pager-label">${label}</span><strong>${escapeHtml(item.text)}</strong></a>`
   }
 
   // 页级上下页覆写（frontmatter prev / next；false 隐藏方向、string 改链接、对象逐字段覆盖）
@@ -1039,10 +1092,10 @@ export function renderLayout(input: LayoutInput): string {
   // 导航之后、社交链接之前
   const versionBadgeHtml = input.versionDropdown !== undefined
     ? renderVersionDropdown(input.versionDropdown)
-    : renderVersionBadge(config.version, t.versionRelease)
+    : renderVersionBadge(config.version, t.versionRelease, base)
   // 社交链接（配置了 socialLinks 才渲染）：导航之后、版本徽标之前
   const socialLinksHtml = config.socialLinks !== undefined && config.socialLinks.length > 0
-    ? renderSocialLinks(config.socialLinks)
+    ? renderSocialLinks(config.socialLinks, base)
     : ''
 
   // 搜索：入口/弹层可见性（config.search === false 且未显式覆盖时不渲染）；
@@ -1063,6 +1116,7 @@ export function renderLayout(input: LayoutInput): string {
           loadFailed: t.searchLoadFailed,
         },
         t.searchPrompt,
+        base,
       )
     : ''
   // 索引内容边界（声明式，Pagefind 构建期识别）：只索引正文区；404 整页排除
@@ -1091,11 +1145,22 @@ export function renderLayout(input: LayoutInput): string {
   const shellLayout: 'topbar' | 'sidebar-first' =
     config.shellLayout === 'sidebar-first' ? 'sidebar-first' : 'topbar'
   const sidebarTreeLines = config.sidebarTreeLines === true
-  const desktopNavHtml = renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'ds', sidebarTreeLines)
+  // 侧栏导航视图：子项链接（items 的 value/href）与宿主 value 输出为带 base 的
+  // 完整地址——同一命名空间保证组件 aria-current 匹配、SPA 换页 items 重建后
+  // 链接仍带前缀；pager / 面包屑等核心路由计算不受影响（用核心 sidebar）
+  const sidebarForNav = base === undefined
+    ? sidebar
+    : sidebar.map((group) => ({
+        text: group.text,
+        ...(group.icon !== undefined ? { icon: group.icon } : {}),
+        items: group.items.map((item) => ({ ...item, link: u(item.link) })),
+      }))
+  const sidebarActiveForNav = u(sidebarActive)
+  const desktopNavHtml = renderSidebarNav(sidebarForNav, sidebarActiveForNav, t.sidebarNavLabel, 'ds', sidebarTreeLines)
   const topbarInner = [navHtml, socialLinksHtml, versionBadgeHtml, searchTriggerHtml, langSwitchHtml, renderThemeSelect(t, themeSwitchMode, switchTrigger)].filter((html) => html !== '').join('\n    ')
   // 页脚外壳常驻（无配置时输出空节点）：SPA replaceWith 两侧永远找得到节点；
   // 页级隐藏（data-footer="off"）交给 CSS，不删节点
-  const footerRendered = renderFooter(footer, t.footerLinksLabel)
+  const footerRendered = renderFooter(footer, t.footerLinksLabel, base)
   const footerNode = footerRendered !== '' ? footerRendered : '<footer class="docs-footer"></footer>'
   const mainColHtml = `    <div class="docs-main-col">
       <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
@@ -1140,11 +1205,11 @@ ${mainColHtml}
   </div>`
 
   return `<!doctype html>
-<html lang="${lang}" dir="${escapeHtml(locale.dir)}">
+<html lang="${lang}" dir="${escapeHtml(locale.dir)}" data-base="${escapeHtml(base ?? '')}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  ${config.favicon ? `<link rel="icon" href="${escapeHtml(config.favicon)}">` : ''}
+  ${config.favicon ? `<link rel="icon" href="${escapeHtml(u(config.favicon))}">` : ''}
   <title>${escapeHtml(pageTitle)}</title>
   ${input.description ? `<meta name="description" content="${escapeHtml(input.description)}">` : ''}
 ${seoHtml}
@@ -1160,7 +1225,7 @@ ${customHeadHtml !== '' ? `\n  ${customHeadHtml}` : ''}
   ${skipLinkHtml}
 ${shellHtml}
   <oas-drawer id="docs-nav-drawer" class="docs-nav-drawer" placement="${locale.dir === 'rtl' ? 'right' : 'left'}" title="${escapeHtml(t.sidebarNavLabel)}" no-footer>
-    ${renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'dn', sidebarTreeLines)}
+    ${renderSidebarNav(sidebarForNav, sidebarActiveForNav, t.sidebarNavLabel, 'dn', sidebarTreeLines)}
   </oas-drawer>
   ${searchCommandHtml}
   <oas-back-top tooltip="${escapeHtml(t.backTop)}"></oas-back-top>

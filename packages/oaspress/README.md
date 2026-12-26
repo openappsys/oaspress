@@ -84,6 +84,15 @@ export default {
 
 完整配置字段、页面骨架（`shellLayout`）、边距间距（`spacing`）、侧栏连接线（`sidebarTreeLines`）、顶栏切换外观（`langSwitch` / `themeSwitch` / `switchTrigger`）与多语言说明见仓库根 [README](https://github.com/openappsys/oaspress#readme)。
 
+## 子路径部署（`base`）
+
+站点挂在域名子路径下（如 GitHub Pages 项目地址）时配置 `base`（如
+`base: '/oaspress/'`，写法自动归一）：产物仍平铺在 `outDir` 根，把产物目录整体
+挂到服务器子路径即可；全部站内输出 URL（导航 / 侧栏 / SEO / sitemap / llms /
+搜索索引等）自动带前缀，dev / preview 把带前缀请求剥回核心路由处理。与
+`siteUrl` 的分工：`siteUrl` 只写协议 + 域名根，路径前缀由 `base` 表达。未配置
+时为根路径部署，行为不变。详见仓库根 README「子路径部署（base）」。
+
 ## 构建期死链检查
 
 `build` 在产物写完后默认扫描渲染产物的内部 `<a href>`（页面路由 / 静态文件 / 页内锚点；

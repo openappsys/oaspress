@@ -115,8 +115,8 @@ llms: {
 
 ## 静态托管要求
 
-- **必须通过 HTTP 服务访问**：构建资源引用使用页面相对路径（`./assets/...`），而页面内链接是站点根绝对路径（`/guide/...`）。直接双击 HTML 文件用 `file://` 打开时静态文字能看到，但浏览器会因 `file://` 下模块脚本 CORS 限制而阻止脚本执行和 SPA 跳转。
-- **推荐部署在域名根路径**：由于侧栏、导航和正文链接使用站点根绝对路径 `/...`，部署到 `https://oaspress.dev/` 这类根路径无需额外设置；若挂到 `https://example.com/subpath/` 子路径下，根绝对链接会跳到域名根，需要自行处理前缀。
+- **必须通过 HTTP 服务访问**：构建资源引用使用页面相对路径或带 base 的根绝对路径，而页面内链接是站点绝对路径（`/guide/...`，配置 `base` 后为 `/<base>/guide/...`）。直接双击 HTML 文件用 `file://` 打开时静态文字能看到，但浏览器会因 `file://` 下模块脚本 CORS 限制而阻止脚本执行和 SPA 跳转。
+- **域名根路径与子路径都支持**：部署到 `https://oaspress.dev/` 这类根路径无需额外设置；挂到 `https://example.com/oaspress/` 子路径时配置 `base: '/oaspress/'`（见下方「部署到子路径（`base`）」），全部站内链接与 SEO 输出会自动带前缀。
 - **404 回退**：访问未知路由时应返回 `404.html` 并保持 HTTP 状态码 `404`（内置 `preview` 服务器与 Nginx 标准配置均如此）。
 
 ### 方式一：内置 preview 服务器（验证首选）
@@ -163,6 +163,38 @@ server {
    对应路径是 `docs/public/CNAME` → 构建后为 `docs/dist/CNAME`。
 3. **DNS 解析**：在域名注册商 DNS 里把 `oaspress.dev` 的 A/AAAA 记录指向 GitHub Pages 官方 IP，或按 GitHub 文档配置 ALIAS/ANAME；开启 HTTPS（`.dev` 后缀强制要求 HTTPS，GitHub Pages 签好证书后即可正常访问）。
 4. **验证路径**：访问 `/`、任一嵌套指南页、`/en/guide/getting-started`，以及一个故意不存在的地址确认返回自定义 404 页面。
+
+## 部署到子路径（`base`）
+
+没有独立域名、挂在子路径下（最典型的是 GitHub Pages 项目地址
+`https://openappsys.github.io/<repo>/`）时，配置 `base` 即可：
+
+```ts
+export default {
+  // siteUrl 只写协议 + 域名根；路径前缀由 base 表达，两者不重复写路径
+  siteUrl: 'https://openappsys.github.io',
+  base: '/oaspress/',
+  // ...
+} satisfies DocsConfig
+```
+
+- **产物平铺**：`build` 产物仍平铺在 `outDir` 根（`dist/index.html`、
+  `dist/guide/a/index.html`，不在产物里嵌一层 base 目录）。把**整个产物目录**
+  发布到 GitHub Pages 仓库 gh-pages / Actions 工件即可，站点自动映射到
+  `https://openappsys.github.io/oaspress/`，不会出现双重嵌套路径。
+- **全部输出自动带前缀**：顶栏 / 侧栏 / 上下页 / 面包屑链接、客户端脚本与
+  CSS、搜索索引入口、canonical / og:url / sitemap / robots / llms / markdown
+  镜像 alternate 全部带 `/oaspress/` 前缀（如 canonical =
+  `https://openappsys.github.io/oaspress/guide/a`）；SPA 换页、语言 / 版本切换、
+  搜索跳转与懒加载组件在子路径下闭环工作。
+- **本机验证**：`oaspress preview` 与 `oaspress dev` 都会按 `base` 处理请求——
+  访问 `/` 或 `/oaspress`（无尾斜杠）302 到 `/oaspress/`，base 外的页面请求 302
+  归位；构建后直接打开 `http://localhost:4181/oaspress/` 核对。
+- **markdown 正文自动补前缀**：正文里的站内**根绝对**链接与图片 `src` 由构建期
+  渲染规则自动补 base 前缀，按根路径习惯书写即可；外链、`//`、相对路径、
+  `#hash` 原样。自定义 `.html` 页为原样输出 HTML，站内引用请写相对路径或自行
+  带前缀。
+- **绑定自定义域名**：自定义域名挂在根路径，`base` 留空即可（见上方 CNAME 步骤）。
 
 ## dev 与 build/preview 的差异
 

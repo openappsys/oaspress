@@ -11,7 +11,7 @@ In `dev`, editing the config file (or a local file it imports) automatically rel
 
 ## Field reference
 
-This table covers all 34 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
+This table covers all 35 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -32,7 +32,8 @@ This table covers all 34 `DocsConfig` fields. Fields marked "site-level" are set
 | `contentDir` | `string` | `'.'` | Content directory relative to the config file directory |
 | `outDir` | `string` | `'dist'` | Output directory relative to the config file directory |
 | `host` | `string` | `'localhost'` | `dev` / `preview` bind address; CLI `--host` wins |
-| `siteUrl` | `string` | — | Canonical site origin (trailing slashes stripped) |
+| `siteUrl` | `string` | — | Canonical site origin (trailing slashes stripped). Write the protocol + domain root only; the deployment path prefix is expressed by `base` (never duplicate the path in both) |
+| `base` | `string` | — | Sub-path deployment prefix (site-level), e.g. `'/oaspress/'`; unset means root-path deployment. Leading/trailing slashes are normalized automatically; only in-site path prefixes are accepted — full URLs, `.` / `..` segments, backslashes, control characters, `?` / `#` throw a config error. See "Sub-path deployment (`base`)" below |
 | `llms` | `boolean \| LlmsOptions` | `true` | Emit llms files and per-page `.md` mirrors; `false` disables all |
 | `author` | `string` | — | Author written into page JSON-LD `author` |
 | `search` | `boolean` | `true` | Pagefind site search; `false` skips indexing and hides the search entry |
@@ -441,6 +442,65 @@ Routing (version prefix sits **after** the locale prefix, orthogonal to locales)
 - Version content comes from local directories or external links; the framework
   does **not** auto-build from git branches (check out the branch in CI and hand
   the directory to `dir` when needed).
+
+## Sub-path deployment (`base`)
+
+Configure `base` (site-level) when the site is mounted under a domain sub-path,
+such as a GitHub Pages project site at `https://openappsys.github.io/oaspress/`.
+Unset (the default) means root-path deployment; behavior is unchanged.
+
+```ts
+export default {
+  // siteUrl carries protocol + domain root only; the path prefix lives in base
+  // canonical = siteUrl + base + route, e.g. https://openappsys.github.io/oaspress/guide
+  siteUrl: 'https://openappsys.github.io',
+  base: '/oaspress/',
+} satisfies DocsConfig
+```
+
+Normalization and validation (applied while loading the config):
+
+- `'oaspress'` / `'/oaspress'` / `'/oaspress/'` all normalize to `'/oaspress/'`;
+  multi-level prefixes like `'/docs/v2'` normalize to `'/docs/v2/'` and repeated
+  slashes collapse;
+- empty strings / `'/'` / non-strings are treated as unset (root path);
+- full URLs (`://`), `.` / `..` segments, backslashes, control characters, and
+  `?` / `#` throw a clear config error — put the domain part in `siteUrl`.
+
+Behavior:
+
+- **Flat output + mount model**: `build` output stays flat inside `outDir` (no
+  extra base directory inside the artifacts); mount the whole output directory
+  under the server sub-path (GitHub Pages project sites, Nginx sub-path aliases,
+  etc.).
+- **All outbound site URLs get the prefix**: nav / sidebar / pager / breadcrumb /
+  hero / favicon / version badge / social links / footer, client scripts and CSS,
+  the search index entry, canonical / og:url / og:image / hreflang / markdown
+  mirror alternate, sitemap `<loc>`, the robots Sitemap line, llms links, and
+  root-absolute `link[href]` / `script[src]` in custom head tags (external links
+  and hashes pass through). Internal core routes (locale and version prefixes,
+  pager derivation, breadcrumb resolution, `aria-current` matching) never carry
+  the base and behave exactly like root-path deployments.
+- **Servers strip the prefix**: dev / preview strip the base prefix from requests
+  and hand the core route to the existing pipeline; `/` and the base without its
+  trailing slash 302 to `<base>/`; page requests outside the base 302 back to the
+  prefixed path; Vite internal paths and `/pagefind/*` are untouched.
+- **Client closes the loop**: every page carries `<html data-base>`; SPA
+  navigation, language switching, version switching, and search-result jumps all
+  land on real prefixed routes; lazy-loaded chunks and the Pagefind index load
+  fine under the sub-path.
+- **Dead-link check**: prefixed links are stripped back to core routes before
+  validation, so both spellings map onto the flat artifacts; root-absolute
+  markdown links and image `src` get the prefix automatically at build time,
+  so a green build means real links on the live host.
+- **Markdown bodies get the prefix automatically**: root-absolute in-site links
+  and image `src` in markdown bodies (e.g. `/guide/x`, `/img.png`) are prefixed
+  with the base by the build-time render rules; external `https:` links,
+  protocol-relative `//`, relative paths `./x` / `x`, and `#hash` anchors pass
+  through unchanged. Custom `.html` pages are emitted as-is — write relative
+  paths or prefix in-site references yourself.
+- **Custom-domain root deployment**: leave `base` unset when binding a dedicated
+  domain.
 
 ## Complete configuration example
 

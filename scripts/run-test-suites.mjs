@@ -39,6 +39,7 @@ export const SUITES = [
   { name: 'dev-lang-highlight', file: 'scripts/dev-lang-highlight-test.mjs' },
   { name: 'plugins-hooks', file: 'scripts/plugins-hooks-test.mjs' },
   { name: 'versions', file: 'scripts/versions-test.mjs' },
+  { name: 'base-path', file: 'scripts/base-path-test.mjs' },
 ]
 
 /**

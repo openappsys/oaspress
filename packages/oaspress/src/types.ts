@@ -543,8 +543,35 @@ export interface DocsConfig {
    * 站点规范根 URL（如 `https://docs.example.com`，末尾斜杠自动归一化）。
    * 存在时产出 canonical / og:url / sitemap.xml / robots.txt Sitemap 行与
    * llms.txt 绝对链接；缺省时跳过依赖绝对 URL 的输出（canonical、og:url、sitemap）。
+   * 与 `base` 的分工：`siteUrl` 只写协议 + 域名根（不含部署路径），路径前缀由
+   * `base` 表达，两者不重复写路径——canonical = `siteUrl + base + 路由`。
    */
   siteUrl?: string
+  /**
+   * 子路径部署前缀（站点级，第 35 个配置字段），如 `'/oaspress/'`。缺省
+   * `undefined` 表示根路径 `/` 部署（行为与历史版本一字不变）。
+   *
+   * 写法自动归一：`'oaspress'` / `'/oaspress'` / `'/oaspress/'` 都归一为
+   * `'/oaspress/'`；多级子路径 `'/docs/v2'` → `'/docs/v2/'`。只接受站内路径
+   * 前缀，不接受完整 URL（域名部分写 `siteUrl`）、`.` / `..` 相对段、反斜杠、
+   * 控制字符与 `?` / `#`——非法值配置加载期抛清晰中文错误。
+   *
+   * 部署模型与常规静态站点一致：`build` 产物**平铺**在 `outDir` 根（不在产物里
+   * 再嵌一层目录），把整个产物目录挂到服务器子路径下即可（如 GitHub Pages 项目
+   * 地址 `https://openappsys.github.io/oaspress/` 配
+   * `siteUrl: 'https://openappsys.github.io'` + `base: '/oaspress/'`）。启用后：
+   * - 生成侧：全部站内 URL（顶栏 / 侧栏 / pager / 面包屑 / SEO / sitemap /
+   *   robots / llms / 搜索索引入口等）统一加前缀；
+   * - 服务侧：`dev` / `preview` 把带前缀请求剥回核心路由处理，访问根 `/` 或
+   *   base 无尾斜杠形态 302 到 `<base>/`，不在 base 下的页面类请求 302 到带
+   *   base 的路径（本机预览防迷路）。
+   *
+   * 注意：markdown 正文里的站内**根绝对**链接与图片 `src`（`/guide/x`、
+   * `/img.png`）由构建期渲染规则自动补 base 前缀（外链 `https:`、协议相对 `//`、
+   * 相对路径 `./x` / `x`、`#hash` 锚点原样）；自定义 `.html` 页为原样输出 HTML，
+   * 站内引用请写相对路径或自行带前缀。
+   */
+  base?: string
   /** llms 产出（llms.txt / llms-full.txt / 每页 .md 镜像），默认开启；`false` 全部关闭。 */
   llms?: boolean | LlmsOptions
   /** 作者（可选，写入页面 JSON-LD 的 author 字段）。 */

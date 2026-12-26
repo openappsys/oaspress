@@ -4,6 +4,7 @@
  * llms.txt / llms-full.txt。全部纯函数，build（写静态文件）与 dev（动态中间件）共用。
  */
 
+import { withBase } from './base.js'
 import { parseFrontmatter } from './markdown.js'
 import type { DocsConfig, SidebarGroup } from './types.js'
 
@@ -12,10 +13,13 @@ export function normalizeSiteUrl(siteUrl: string): string {
   return siteUrl.replace(/\/+$/, '')
 }
 
-/** 站点根 + 路由 → 绝对 URL（route 以 / 开头；根路由得到 `{siteUrl}/`）。 */
-export function absolutePageUrl(siteUrl: string, route: string): string {
+/** 站点根 + 路由 → 绝对 URL（route 以 / 开头；根路由得到 `{siteUrl}/`）。
+ * `base` 为子路径部署前缀（可选）：先给 route 套前缀再拼 siteUrl，
+ * 保证 canonical / og:url 拼出 `https://x.com/oaspress/guide` 形态而不出现双斜杠。 */
+export function absolutePageUrl(siteUrl: string, route: string, base?: string): string {
   const root = normalizeSiteUrl(siteUrl)
-  return route === '/' ? `${root}/` : `${root}${route}`
+  const target = withBase(base, route)
+  return target === '/' ? `${root}/` : `${root}${target}`
 }
 
 /** XML 属性 / 文本转义（sitemap loc 等）。 */
@@ -66,7 +70,8 @@ export function buildPageJsonLd(input: {
     isPartOf: { '@id': website['@id'] },
   }
   if (input.description) page.description = input.description
-  if (siteUrl) page.url = absolutePageUrl(siteUrl, input.route)
+  const base = input.config.base
+  if (siteUrl) page.url = absolutePageUrl(siteUrl, input.route, base)
   if (input.config.author) page.author = { '@type': 'Person', name: input.config.author }
   const graph: Array<Record<string, unknown>> = [website, page]
   const crumbs = input.breadcrumbs ?? []
@@ -83,7 +88,7 @@ export function buildPageJsonLd(input: {
           name: crumb.label,
         }
         if (crumb.href) {
-          item.item = siteUrl ? absolutePageUrl(siteUrl, crumb.href) : crumb.href
+          item.item = siteUrl ? absolutePageUrl(siteUrl, crumb.href, base) : crumb.href
         }
         return item
       }),
@@ -146,7 +151,7 @@ export function renderSeoHead(input: SeoHeadInput): string {
   }
   if (siteUrl) {
     lines.push(
-      `  <link rel="canonical" href="${escapeXml(absolutePageUrl(siteUrl, route))}">`,
+      `  <link rel="canonical" href="${escapeXml(absolutePageUrl(siteUrl, route, config.base))}">`,
     )
   }
 
@@ -165,16 +170,16 @@ export function renderSeoHead(input: SeoHeadInput): string {
     lines.push(`  <meta property="og:description" content="${escapeXml(description)}">`)
   }
   if (siteUrl) {
-    lines.push(`  <meta property="og:url" content="${escapeXml(absolutePageUrl(siteUrl, route))}">`)
+    lines.push(`  <meta property="og:url" content="${escapeXml(absolutePageUrl(siteUrl, route, config.base))}">`)
   }
 
-  // 分享图：站内相对路径有 siteUrl 时转绝对 URL，外链原样；有图时 twitter card 升级为大图
+  // 分享图：站内相对路径有 siteUrl 时转绝对 URL（含 base 前缀），外链原样；有图时 twitter card 升级为大图
   const ogImage = config.ogImage
   const ogImageExternal = ogImage !== undefined && (/^(https?:)?\/\//i.test(ogImage) || /^[a-z][a-z0-9+.-]*:/i.test(ogImage))
   if (ogImage) {
     const ogImageUrl =
       siteUrl && !ogImageExternal
-        ? `${siteUrl}${ogImage.startsWith('/') ? ogImage : `/${ogImage}`}`
+        ? `${siteUrl}${withBase(config.base, ogImage.startsWith('/') ? ogImage : `/${ogImage}`)}`
         : ogImage
     lines.push(`  <meta property="og:image" content="${escapeXml(ogImageUrl)}">`)
     lines.push(`  <meta name="twitter:image" content="${escapeXml(ogImageUrl)}">`)
@@ -192,7 +197,7 @@ export function renderSeoHead(input: SeoHeadInput): string {
   // 自定义 .html 页与 404 无源文件，不输出，避免 head 指向构建不产出的 404 文件
   if (config.llms !== false && input.markdownHref) {
     lines.push(
-      `  <link rel="alternate" type="text/markdown" href="${escapeXml(input.markdownHref)}">`,
+      `  <link rel="alternate" type="text/markdown" href="${escapeXml(withBase(config.base, input.markdownHref))}">`,
     )
   }
 
@@ -210,23 +215,24 @@ export function renderSeoHead(input: SeoHeadInput): string {
 
 /* ── sitemap.xml / robots.txt ─────────────────────────────── */
 
-/** 生成 sitemap.xml：全部页面路由（404 不由调用方传入；根路由规范化为 `{siteUrl}/`）。 */
-export function buildSitemapXml(routes: string[], siteUrl: string): string {
+/** 生成 sitemap.xml：全部页面路由（404 不由调用方传入；根路由规范化为 `{siteUrl}/`；
+ * `base` 为子路径部署前缀（可选），`<loc>` 统一为 `siteUrl + base + 路由`）。 */
+export function buildSitemapXml(routes: string[], siteUrl: string, base?: string): string {
   const locs = [...new Set(routes)].sort().map((route) => {
-    const loc = absolutePageUrl(siteUrl, route)
+    const loc = absolutePageUrl(siteUrl, route, base)
     return `  <url><loc>${escapeXml(loc)}</loc></url>`
   })
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${locs.join('\n')}\n</urlset>\n`
 }
 
 /**
- * 生成 robots.txt：全放行；siteUrl 存在时追加 Sitemap 指引，
- * 缺省时只有 Allow（无 Sitemap 行）。
+ * 生成 robots.txt：全放行；siteUrl 存在时追加 Sitemap 指引（含 base 前缀），
+ * 缺省时只有 Allow（无 Sitemap 行）。`base` 参数可选，保持单参调用兼容。
  */
-export function buildRobotsTxt(siteUrl?: string): string {
+export function buildRobotsTxt(siteUrl?: string, base?: string): string {
   const lines = ['User-agent: *', 'Allow: /']
   if (siteUrl) {
-    lines.push('', `Sitemap: ${normalizeSiteUrl(siteUrl)}/sitemap.xml`)
+    lines.push('', `Sitemap: ${normalizeSiteUrl(siteUrl)}${withBase(base, '/sitemap.xml')}`)
   }
   return `${lines.join('\n')}\n`
 }
@@ -254,9 +260,14 @@ function llmsHeaderMeta(config: DocsConfig): { title: string; description: strin
   }
 }
 
-/** llms 输出 base：有 siteUrl 用绝对 URL，否则用站点根相对路由。 */
+/** llms 输出 base：有 siteUrl 用绝对 URL，否则用站点根相对路由（均含部署前缀）。 */
 function llmsLinkBase(config: DocsConfig): string {
   return config.siteUrl ? normalizeSiteUrl(config.siteUrl) : ''
+}
+
+/** llms 条目链接：`llmsLinkBase` + base 前缀 + 路由（无 siteUrl 时为带前缀的根相对路径）。 */
+function llmsPageUrl(config: DocsConfig, route: string): string {
+  return `${llmsLinkBase(config)}${withBase(config.base, route)}`
 }
 
 /**
@@ -361,7 +372,6 @@ export function buildLlmsTxt(
   sections?: LlmsLocaleSection[],
 ): string {
   const { title, description } = llmsHeaderMeta(config)
-  const base = llmsLinkBase(config)
   const out: string[] = [`# ${title}`]
   if (description) out.push('', `> ${description}`)
   for (const section of groupLlmsBySections(config.sidebar, pages, sections)) {
@@ -370,7 +380,7 @@ export function buildLlmsTxt(
       out.push('', section.label !== null ? `### ${group.label}` : `## ${group.label}`)
       for (const entry of group.entries) {
         const desc = entry.description ? `：${entry.description}` : ''
-        out.push(`- [${entry.title}](${base}${entry.route})${desc}`)
+        out.push(`- [${entry.title}](${llmsPageUrl(config, entry.route)})${desc}`)
       }
     }
   }
@@ -388,7 +398,6 @@ export function buildLlmsFullTxt(
   sections?: LlmsLocaleSection[],
 ): string {
   const { title, description } = llmsHeaderMeta(config)
-  const base = llmsLinkBase(config)
   const out: string[] = [`# ${title}`]
   if (description) out.push('', `> ${description}`)
   for (const section of groupLlmsBySections(config.sidebar, pages, sections)) {
@@ -400,7 +409,7 @@ export function buildLlmsFullTxt(
           '',
           `## ${entry.title}`,
           '',
-          `Source: ${base}${entry.route}`,
+          `Source: ${llmsPageUrl(config, entry.route)}`,
           '',
           entry.markdown.trim(),
         )

@@ -21,7 +21,8 @@ import '@oas-ui/ui/navigation/breadcrumb'
 import '@oas-ui/ui/navigation/sidenav'
 import '@oas-ui/theme'
 import { defineDocsDemoElement } from './demo-element.js'
-import { bootRouter, invalidatePageCache, localeKeyFromPathname, navigateTo, refreshCurrentPageAsync } from './router.js'
+import { bootRouter, invalidatePageCache, localeKeyFromPathname, navigateTo, refreshCurrentPageAsync, siteBase } from './router.js'
+import { stripBase, withBase } from '../base.js'
 import { bootSearch, resetSearchIndex } from './search.js'
 import { MOON_ICON_SVG, SUN_ICON_SVG } from '../theme-icons.js'
 import {
@@ -126,7 +127,8 @@ function syncLangIconControl(): void {
     } catch {
       keys = []
     }
-    dropdown.setAttribute('value', localeKeyFromPathname(location.pathname, keys))
+    // pathname 先剥掉部署 base 前缀再做语言段判断（data-routes 是核心路由）
+    dropdown.setAttribute('value', localeKeyFromPathname(stripBase(siteBase(), location.pathname), keys))
   }
 }
 
@@ -164,7 +166,9 @@ function syncVersionDropdown(): void {
       localeKeys = []
     }
     if (items.length === 0) continue
-    const segs = location.pathname.split('/').filter(Boolean)
+    // pathname 先剥掉部署 base 前缀再做核心路由归属判断（菜单 items 与版本
+    // prefixes 都是核心路由命名空间，SSR 与客户端同口径）
+    const segs = stripBase(siteBase(), location.pathname).split('/').filter(Boolean)
     let rest = segs
     if (segs.length > 0 && localeKeys.includes(segs[0]!)) rest = segs.slice(1)
     // prefixes 仅作成员集合用（与菜单下标无对应关系）：当前路径属于某本地版本
@@ -226,17 +230,21 @@ function switchLocale(targetKey: string): void {
     routes = {}
   }
   const keys = Object.keys(routes)
-  const currentKey = localeKeyFromPathname(location.pathname, keys)
+  // pathname 先剥掉部署 base 前缀再做语言前缀互换（data-routes 是核心路由），
+  // 目标核心路由最后统一套回 base 前缀交给路由
+  const base = siteBase()
+  const corePathname = stripBase(base, location.pathname)
+  const currentKey = localeKeyFromPathname(corePathname, keys)
   if (targetKey === currentKey) return
 
   // 去掉当前语言前缀得到语言内路由（root 无前缀；/en → /）
   const prefix = currentKey === 'root' ? '' : `/${currentKey}`
   const inner =
-    location.pathname === prefix
+    corePathname === prefix
       ? '/'
-      : location.pathname.startsWith(prefix + '/')
-        ? location.pathname.slice(prefix.length)
-        : location.pathname
+      : corePathname.startsWith(prefix + '/')
+        ? corePathname.slice(prefix.length)
+        : corePathname
 
   const list = routes[targetKey] ?? []
   let target = targetKey === 'root' ? inner : `/${targetKey}${inner === '/' ? '' : inner}`
@@ -244,7 +252,7 @@ function switchLocale(targetKey: string): void {
     // 目标语言没有该页的翻译 → 跳目标语言首页
     target = targetKey === 'root' ? '/' : `/${targetKey}`
   }
-  navigateTo(target)
+  navigateTo(withBase(base, target))
 }
 
 /**
@@ -277,11 +285,12 @@ function bootShellControls(): void {
     } else if (target.matches('oas-dropdown.docs-lang-icon-dropdown')) {
       if (typeof value === 'string' && value !== '') switchLocale(value)
     } else if (target.matches('oas-dropdown.docs-version-dropdown')) {
-      // 版本切换下拉：item value = 服务端预算好的目标地址。站内路由走 SPA 换页，
+      // 版本切换下拉：item value = 服务端预算好的目标地址（核心路由，与客户端
+      // syncVersionDropdown 同一命名空间）。站内路由套回部署 base 前缀走 SPA 换页，
       // 外链新窗口打开（键盘 Enter 与鼠标点击同路径，避免锚点默认行为双开标签）
       if (typeof value === 'string' && value !== '') {
         if (/^https?:/i.test(value)) window.open(value, '_blank', 'noopener,noreferrer')
-        else if (value.startsWith('/')) navigateTo(value)
+        else if (value.startsWith('/')) navigateTo(withBase(siteBase(), value))
       }
     }
   })

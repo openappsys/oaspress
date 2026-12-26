@@ -8,12 +8,15 @@
  * - 静态文件（public 拷贝、`.md` 镜像等）与路由 HTML 别名（`/x/index`、
  *   `/x.html`）不误报；
  * - 外链与任何 `scheme:` 协议链接、协议相对 `//` 链接、空 `href` 跳过；
+ * - 子路径部署（`base`）：以 base 开头的链接先剥前缀再校验，不带前缀的链接
+ *   按原样校验（产物平铺模型下两类写法都能映射到真实产物文件）；
  * - `ignoreDeadLinks`：`true` 完全跳过；字符串数组按「精确相等 + 尾部 `*` 前缀
  *   匹配」对完整 href 或路径部分豁免。
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { stripBase } from './base.js'
 
 /** 单条死链问题：from = 源页路由；href = 解码后的链接原文；kind = 失效类型。 */
 export interface DeadLinkIssue {
@@ -151,12 +154,16 @@ function staticTargetExists(outDir: string, targetPath: string): boolean {
 /**
  * 扫描构建产物中的内部死链（同步、毫秒级）。
  * 返回 issues 与扫描计数；`ignoreDeadLinks === true` 直接早退（计数为 0）。
+ * `base`：子路径部署前缀（可选）——链接路径先按 base 解析（以 base 开头的链接
+ * 剥掉前缀后查路由表与 outDir 文件，不带前缀的链接按原样查），保证带前缀的
+ * 站内链接不误报、产物平铺模型下两类写法都能对上真实产物。
  */
 export function collectDeadLinks(options: {
   outDir: string
   ignoreDeadLinks?: boolean | string[]
+  base?: string
 }): DeadLinksCheckResult {
-  const { outDir, ignoreDeadLinks } = options
+  const { outDir, ignoreDeadLinks, base } = options
   if (ignoreDeadLinks === true) {
     return { issues: [], checkedLinks: 0, checkedPages: 0 }
   }
@@ -199,14 +206,15 @@ export function collectDeadLinks(options: {
       const { hash, pathPart } = splitHref(rawHref)
       if (patterns.length > 0 && isIgnoredHref(rawHref, pathPart, patterns)) continue
 
-      // 目标 pathname：纯 #hash → 当前页；否则按浏览器 URL 语义解析
+      // 目标 pathname：纯 #hash → 当前页；否则按浏览器 URL 语义解析；
+      // 子路径部署时按 base 解析（带 base 前缀剥掉，不带前缀原样保留）
       let targetPath: string
       if (pathPart === '') {
         targetPath = from
       } else {
-        const base = from === '/' ? 'http://oaspress.internal/' : `http://oaspress.internal${from}`
+        const pageBase = from === '/' ? 'http://oaspress.internal/' : `http://oaspress.internal${from}`
         try {
-          targetPath = new URL(pathPart, base).pathname
+          targetPath = stripBase(base, new URL(pathPart, pageBase).pathname)
         } catch {
           issues.push({
             from,
