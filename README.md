@@ -141,9 +141,30 @@ pnpm build      # 构建框架包 + 示例站（产出 docs/dist）
 pnpm preview    # http://localhost:4181 预览构建产物
 pnpm dev        # http://localhost:4180 开发模式（md 改动原地热更新，dev 搜索可用）
 pnpm typecheck
-pnpm test       # 构建 + 类型检查 + 内容/配置热重载 + host + preview 交互 + 性能预算 + Node 兼容 + pack 安装 + 页面元信息 + 死链 + 审核回归
+pnpm test       # 构建 + 类型检查 + Vitest 纯函数单测（test:unit）+ 聚合 e2e 套件（test:e2e，单套件失败不中断）
 pnpm test:a11y  # axe 全页无障碍门禁（light / dark 等）
 ```
+
+### 测试分层
+
+- **`pnpm test:unit`**：Vitest 纯函数单测（`tests/unit/`，Node 环境、毫秒级），
+  覆盖配置归一 / frontmatter 与 markdown 管线 / SEO 产出 / slug 与多语言词表 /
+  多版本路由 / 插件钩子 / 死链扫描 / 脚手架 / 聚合 runner 语义；
+- **`pnpm test:e2e`**：聚合 runner（`scripts/run-test-suites.mjs`）按固定清单
+  **串行**执行全部 e2e / 回归测试脚本，**单个套件失败（退出码非 0 / 超时 /
+  异常）不中断其余套件**，全部跑完后打印统一汇总表（`汇总：X/Y 通过`），
+  任一失败退出码为 1。支持 `--skip <子串>`（可多次，按套件名或文件名包含
+  匹配跳过）与 `--list`（仅打印清单）；`pack-smoke`（npm pack 全链路安装）
+  单独放宽到 300s 超时，其余套件默认 240s；
+- **主要 `test:*` 子命令**（全部子套件均收录在聚合 runner 清单里，可单独跑）：
+  `test:hot`（dev 热更新）、`test:config-reload`（配置热重载）、`test:preview`
+  （preview 交互）、`test:markdown`（markdown 扩展语法）、`test:page-meta`
+  （页面元信息）、`test:dead-links`（死链）、`test:review`（审核回归）、
+  `test:i18n`（多语言）、`test:plugins`（生命周期插件）、`test:versions`
+  （多版本文档）、`test:pack`（npm pack 安装冒烟）、`test:node-compat`
+  （Node 版本兼容）、`test:perf`（性能预算）、`test:image`（图片预览）、
+  `test:host`（host 绑定）、`test:lang`（语言高亮）、`test:a11y`（无障碍门禁，
+  因自带构建前置不在 runner 清单内）。
 
 
 仓库结构：
