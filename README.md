@@ -213,6 +213,29 @@ export default {
 | `socialLinks` | `SocialLink[]` | 顶栏社交链接（导航之后、版本徽标与搜索入口之前；一律新窗口打开）：`{ icon?, text, link, label? }`。`icon` 命中内置键 `github` / `gitlab` / `x` / `discord` 渲染原创几何 SVG 图标，缺省或未命中渲染文字链接；`label` 为无障碍可读名称（缺省取 `text`）。 |
 | `editLink` | `EditLinkConfig` | 「编辑此页」链接：`{ pattern, text? }`。`pattern` 为完整 http(s) URL 或站内相对地址，`:path` 与 `{path}` 占位符替换为**相对配置文件目录**的源文件 POSIX 路径（URL 编码，如 `guide/usage.md`）；`text` 缺省用内置词表「编辑此页」。markdown 与自定义 HTML 页均渲染在分页区下方，404 页不渲染。 |
 | `lastUpdated` | `boolean` | 显示「最后更新」时间（源文件的 git 最后一次提交时间），默认 `false`；与 `editLink` 同排两端对齐展示。需要 git 环境（非 git 仓 / 取不到时间静默不显示，绝不影响构建）。 |
+| `ignoreDeadLinks` | `boolean \| string[]` | 构建期内部死链检查，默认开启（见下方「构建期死链检查」）：`true` 完全跳过检查；字符串数组为豁免名单——每个模式与链接完整 `href` 或其去掉 hash / query 的路径部分精确相等，以 `*` 结尾则做前缀匹配（如 `'/archive/*'` 豁免 `/archive/` 下全部链接），空字符串模式被过滤。发现死链时 `build` 失败并逐条列出源页面、链接与原因（exit 1）。 |
+
+## 构建期死链检查
+
+`build` 在全部产物（页面 HTML、404、静态资源、Pagefind 索引等）写完后，默认对
+渲染产物执行一次内部死链检查（毫秒级纯 Node 扫描）：
+
+- **扫描范围**：`outDir` 内全部 `.html`（跳过 `pagefind/` 与 `.vite/` 目录）中的
+  `<a href>`；`<script>` / `<style>` / HTML 注释内的文本不会误报（如代码示例里的
+  假链接、脚本字符串里的标签）。
+- **校验规则**：
+  - 目标页面路由真实存在（含 404 页对应路由与 `/x/index`、`/x.html` 别名形态），
+    相对路径（`./b`、`../c`）与根绝对路径按浏览器 URL 语义解析；
+  - 页内 `#锚点` 在目标页真实存在（支持 URL 编码锚点与 `&amp;` 等 HTML 实体）；
+  - 指向静态文件的链接（`public/` 拷贝的 `/favicon.svg`、`.md` 镜像、PDF 等）真实存在；
+  - 外链（`https:` / `mailto:` / `tel:` 等任何协议）与协议相对 `//` 链接跳过。
+- **失败行为**：发现死链时构建失败并逐条列出 `[源页路由] href → 原因`（最多列
+  100 条），进程退出码 1——在 CI / 部署前拦住坏链上线。
+- **dev 服务不受影响**：死链检查只在 `build` 期执行，dev 下自由编写与预览。
+
+多语言站建议每个 locale 配齐真实存在的 sidebar 链接（locale 侧栏回退产生的未
+翻译页死链会被本检查直接拦截）；确需保留的例外用 `ignoreDeadLinks` 精确豁免，
+不建议直接 `true` 全关。
 
 ## 左侧边栏
 
@@ -888,7 +911,9 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
   `:::`（与单层容器时代一致，代码块内请避免行首冒号三连）；未闭合容器在文末
   自动补闭合（优雅降级，不吞后续文档）；
 - 多语言：前缀 locale 的 sidebar 若缺省回退顶层配置（链接加前缀后指向该语言，
-  未翻译的页面会是死链），建议每个 locale 显式配置自己的 sidebar；
+  未翻译的页面会是失效链接），建议每个 locale 显式配置自己的 sidebar；
+  **构建期死链检查默认会在 `build` 时拦截这类失效链接**（确需保留回退可用
+  `ignoreDeadLinks` 豁免，见「配置字段」）；
   当前路由无对应翻译页时，语言切换落到目标语言首页；
   框架内置界面文案仅 zh / en 两套，其他语言回落英文（可用 locale 的 `ui` 覆写），
   内容文案由站点自行负责；

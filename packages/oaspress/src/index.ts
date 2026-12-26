@@ -43,6 +43,7 @@ export {
 export { startDevServer } from './dev.js'
 export { startPreviewServer } from './preview.js'
 export { buildSearchIndex, type SearchIndexResult } from './search-index.js'
+export { collectDeadLinks, type DeadLinkIssue, type DeadLinksCheckResult } from './dead-links.js'
 export {
   absolutePageUrl,
   buildLlmsFullTxt,

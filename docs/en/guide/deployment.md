@@ -179,7 +179,8 @@ How config and highlighting updates apply in `dev`:
 
 1. `siteUrl` points to your real production domain (this example site uses `https://oaspress.dev`).
 2. Every link in `nav` and each locale's `sidebar` targets a page that actually exists (no cross-locale dead links).
-3. Run a fresh `build` and check home, nested guide pages, translated pages, custom pages, and an unknown route with `preview`.
-4. Switch theme through light / dark / auto and switch languages to verify routing and sidebar active states.
-5. Confirm `/sitemap.xml`, `/robots.txt`, `/llms.txt`, and a page's `.md` mirror respond correctly.
-6. In this repository's template, run `pnpm test:a11y` to scan the built pages in a real browser against WCAG 2.x A/AA.
+3. **Build-time dead-link check** (on by default) scans all rendered `<a href>` after the build output is written; a dead link fails the `build` with a per-link list of source page, href, and reason — running `oaspress build` in CI catches broken links before they ship. Multi-language sites should give each locale a sidebar whose links all exist; use `ignoreDeadLinks` for precise exemptions when truly needed (avoid `true`, which skips the check entirely).
+4. Run a fresh `build` and check home, nested guide pages, translated pages, custom pages, and an unknown route with `preview`.
+5. Switch theme through light / dark / auto and switch languages to verify routing and sidebar active states.
+6. Confirm `/sitemap.xml`, `/robots.txt`, `/llms.txt`, and a page's `.md` mirror respond correctly.
+7. In this repository's template, run `pnpm test:a11y` to scan the built pages in a real browser against WCAG 2.x A/AA.

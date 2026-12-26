@@ -11,7 +11,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 
 ## 全字段速查
 
-下表覆盖 `DocsConfig` 的全部 30 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
+下表覆盖 `DocsConfig` 的全部 31 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -45,6 +45,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `socialLinks` | `SocialLink[]` | — | 顶栏社交链接（站点级）：`{ icon?, text, link, label? }`；icon 命中 github / gitlab / x / discord 渲染内置图标，缺省渲染文字；一律新窗口 |
 | `editLink` | `EditLinkConfig` | — | 「编辑此页」链接（站点级）：`{ pattern, text? }`；`:path` / `{path}` 占位替换为相对配置目录的源文件路径 |
 | `lastUpdated` | `boolean` | `false` | 显示「最后更新」时间（源文件 git 最后提交时间）；非 git 环境静默不显示 |
+| `ignoreDeadLinks` | `boolean \| string[]` | `false` | 构建期内部死链检查（默认开启，死链让 `build` 失败并逐条列出源页 / 链接 / 原因）；`true` 完全跳过；字符串数组为豁免名单（精确匹配完整 href 或路径部分，尾部 `*` 为前缀匹配，如 `'/archive/*'`） |
 
 ## Frontmatter 页面元信息
 

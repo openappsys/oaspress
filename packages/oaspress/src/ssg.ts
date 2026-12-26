@@ -14,6 +14,7 @@ import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar
 import { buildSearchIndex } from './search-index.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, userClientEntryPath } from './client-plugin.js'
 import { resolvePageMetaExtras } from './page-meta.js'
+import { collectDeadLinks } from './dead-links.js'
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -255,6 +256,11 @@ export interface BuildSiteResult {
   clientJs: string[]
   /** 客户端入口关联的全部样式产物路径（相对 outDir 的正斜杠路径，按级联顺序）。 */
   clientCss: string[]
+  /**
+   * 构建末尾默认执行内部死链检查（扫描渲染产物 `<a href>` 的页面路由 / 静态文件 /
+   * 页内锚点；发现死链直接抛错中止构建）。`ignoreDeadLinks` 可配置完全跳过或按
+   * 模式豁免；跳过时本检查不产生任何输出。
+   */
 }
 
 export async function buildSite(options: {
@@ -553,6 +559,35 @@ export async function buildSite(options: {
       `oaspress search: indexed ${indexed.pages} pages → ${path.relative(process.cwd(), indexed.outputDir)}`,
     )
   }
+
+  // ── 构建期内部死链检查（默认开启；ignoreDeadLinks 可跳过 / 豁免）──
+  // 全部产物写完后扫描渲染产物的内部 <a href>：死链直接中止构建（exit 1），
+  // 在 CI / 部署前拦住坏链
+  const deadLinks = collectDeadLinks({ outDir, ignoreDeadLinks: config.ignoreDeadLinks })
+  if (deadLinks.issues.length > 0) {
+    const MAX_LIST = 100
+    const lines = deadLinks.issues
+      .slice(0, MAX_LIST)
+      .map((issue) => `  - [${issue.from}] ${issue.href} → ${issue.reason}`)
+    const more =
+      deadLinks.issues.length > MAX_LIST
+        ? `\n  （其余 ${deadLinks.issues.length - MAX_LIST} 条省略）`
+        : ''
+    const err = new Error(
+      [
+        `构建期死链检查未通过：发现 ${deadLinks.issues.length} 处死链（共扫描 ${deadLinks.checkedLinks} 个链接、${deadLinks.checkedPages} 个页面）`,
+        ...lines,
+        more,
+        '如需豁免可在配置中设置 ignoreDeadLinks（字符串数组精确 / 前缀匹配，true 完全跳过检查）',
+      ]
+        .filter((line) => line !== '')
+        .join('\n'),
+    ) as Error & { code?: string; issues?: typeof deadLinks.issues }
+    err.code = 'OASPRESS_DEAD_LINKS'
+    err.issues = deadLinks.issues
+    throw err
+  }
+  console.log(`oaspress links: 死链检查通过（${deadLinks.checkedLinks} 个链接 / ${deadLinks.checkedPages} 个页面）`)
 
   return {
     outDir,

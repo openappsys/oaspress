@@ -82,6 +82,13 @@ export default {
 
 完整配置字段、页面骨架（`shellLayout`）、边距间距（`spacing`）、侧栏连接线（`sidebarTreeLines`）、顶栏切换外观（`langSwitch` / `themeSwitch` / `switchTrigger`）与多语言说明见仓库根 [README](https://github.com/openappsys/oaspress#readme)。
 
+## 构建期死链检查
+
+`build` 在产物写完后默认扫描渲染产物的内部 `<a href>`（页面路由 / 静态文件 / 页内锚点；
+外链与任何协议链接跳过；`<script>` / `<style>` / 注释内文本不误报），发现死链直接让
+构建失败并逐条列出源页面、链接与原因。`ignoreDeadLinks` 可配置：`true` 完全跳过；
+字符串数组为豁免名单（精确匹配完整 href 或路径部分，尾部 `*` 为前缀匹配）。
+
 ## 编程接口
 
 包根导出 `DocsConfig` 等类型以及 `loadConfig`、`buildSite`、`startDevServer`、`startPreviewServer` 等接口（详见 `dist/types/index.d.ts`）。另有子路径导出：

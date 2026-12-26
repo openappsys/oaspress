@@ -43,6 +43,20 @@ function normalizeEditLink(input: unknown): EditLinkConfig | undefined {
   return config
 }
 
+/**
+ * 死链检查配置归一：`true` → `true`（完全跳过）；非空字符串数组 → 过滤空串后的
+ * 字符串数组（豁免名单）；其余（缺省 / `false` / 非法类型 / 全空数组）→ 缺省
+ * 开启检查的语义由消费方按「非 true 且非数组」判定，这里保持 `undefined` 不设。
+ */
+function normalizeIgnoreDeadLinks(input: unknown): boolean | string[] | undefined {
+  if (input === true) return true
+  if (Array.isArray(input)) {
+    const patterns = input.filter((item): item is string => nonEmptyString(item) !== undefined)
+    return patterns
+  }
+  return undefined
+}
+
 /** spacing 各键 → 公开 CSS 变量名（校验白名单与 layout 输出共用同一张映射表）。 */
 export const SPACING_VAR_NAMES = {
   pageMargin: '--docs-page-gutter',
@@ -180,6 +194,8 @@ export function normalizeUserConfig(raw: unknown): DocsConfig {
     editLink: normalizeEditLink(user.editLink),
     // 最后更新：仅 true 显式开启（缺省 / 其他 truthy 一律视为 false）
     lastUpdated: user.lastUpdated === true,
+    // 死链检查：true 完全跳过；非空字符串数组为豁免名单；缺省 / false 开启检查
+    ignoreDeadLinks: normalizeIgnoreDeadLinks(user.ignoreDeadLinks),
   }
   return config
 }
