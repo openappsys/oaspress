@@ -11,6 +11,7 @@
  */
 
 import type { DocsConfig, FooterConfig, NavItem, SidebarGroup, UiStrings } from './types.js'
+import { EXTRA_STRING_SETS } from './ui-locales.js'
 
 export type { UiStrings } from './types.js'
 
@@ -244,7 +245,7 @@ export function effectiveFooter(
 
 /* ── 界面文案词表（按 locale.lang 提供，未知语言回落英文）────── */
 
-/** 词表键定义（UiStrings）在 types.ts：公开类型，供 `LocaleOption.ui` 覆写；此处保留内置 zh / en 两套。 */
+/** 词表键定义（UiStrings）在 types.ts：公开类型，供 `LocaleOption.ui` 覆写。 */
 
 const ZH_STRINGS: UiStrings = {
   tocHeading: '本页目录',
@@ -322,19 +323,33 @@ const EN_STRINGS: UiStrings = {
 
 const STRING_SETS: Record<string, UiStrings> = {
   zh: ZH_STRINGS,
+  'zh-CN': ZH_STRINGS,
   en: EN_STRINGS,
+  ...EXTRA_STRING_SETS,
 }
 
 /**
- * 按语言取界面文案：精确命中 → 语言主前缀命中（'zh-CN' → zh、'en-US' → en）→
- * 回落英文（内置词表未知语言一律回落英文，见 README「界面文案」）。
+ * 小写索引：语言标签大小写写法不敏感（`'JA'` / `'pt-br'` 均可命中）；
+ * Map 查找无原型链陷阱（`'constructor'` 等键名不会误命中）。
+ */
+const STRING_INDEX: ReadonlyMap<string, UiStrings> = new Map(
+  Object.entries(STRING_SETS).map(([key, value]) => [key.toLowerCase(), value] as const),
+)
+
+/**
+ * 按语言取界面文案：精确命中（原串 / 小写索引，17 语种 + `zh-TW` / `zh-HK`
+ * 别名）→ 逐段截断回退（`zh-Hant-TW` → `zh-Hant`、`fr-CA` → `fr`、
+ * `de-AT` → `de`、`pt-AO` → `pt`）→ 回落英文（词表未覆盖的语言一律回落
+ * 英文，见 README「界面文案」）。
  */
 export function uiStrings(lang: string): UiStrings {
   const normalized = (lang || '').trim()
   if (normalized !== '') {
-    if (normalized in STRING_SETS) return STRING_SETS[normalized]!
-    const base = normalized.split('-')[0] ?? ''
-    if (base in STRING_SETS) return STRING_SETS[base]!
+    const parts = normalized.toLowerCase().split('-')
+    for (let end = parts.length; end >= 1; end--) {
+      const hit = STRING_INDEX.get(parts.slice(0, end).join('-'))
+      if (hit) return hit
+    }
   }
   return EN_STRINGS
 }

@@ -42,7 +42,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `ogImage` | `string` | — | 社交分享图，写入 `og:image` 与 `twitter:image` |
 | `titleTemplate` | `string \| false` | — | 全局标题模板；`false` / `''` 只显示页面标题，含 `%s` 替换页面标题，不含 `%s` 为完整标题（站点级）。页级 frontmatter `titleTemplate` 优先 |
 | `head` | `HeadTag[]` | — | 全局额外 head 标签（站点级），元组 `[tag, attrs?, content?]`；tag 限 meta / link / style / script。script 仅页面首次直接加载时执行一次，SPA 换页不重复注入 |
-| `socialLinks` | `SocialLink[]` | — | 顶栏社交链接（站点级）：`{ icon?, text, link, label? }`；icon 命中 github / gitlab / x / discord 渲染内置图标，缺省渲染文字；一律新窗口 |
+| `socialLinks` | `SocialLink[]` | — | 顶栏社交链接（站点级）：`{ icon?, text, link, label? }`；icon 命中 github / gitlab / x / discord 渲染内置图标，缺省渲染文字；一律新窗口。≤768px 窄屏顶栏默认隐藏社交链接避免拥挤（站点样式可覆写恢复显示） |
 | `editLink` | `EditLinkConfig` | — | 「编辑此页」链接（站点级）：`{ pattern, text? }`；`:path` / `{path}` 占位替换为相对配置目录的源文件路径 |
 | `lastUpdated` | `boolean` | `false` | 显示「最后更新」时间（源文件 git 最后提交时间）；非 git 环境静默不显示 |
 | `ignoreDeadLinks` | `boolean \| string[]` | `false` | 构建期内部死链检查（默认开启，死链让 `build` 失败并逐条列出源页 / 链接 / 原因）；`true` 完全跳过；字符串数组为豁免名单（精确匹配完整 href 或路径部分，尾部 `*` 为前缀匹配，如 `'/archive/*'`） |
@@ -245,7 +245,7 @@ spacing: {
 | `nav` | `NavItem[]` | 缺省回退顶层 `nav`（建议各语言显式配置） |
 | `sidebar` | `SidebarGroup[]` | 缺省回退顶层 `sidebar`（链接加语言前缀） |
 | `footer` | `string \| FooterConfig` | 缺省回退顶层 `footer` |
-| `ui` | `Partial<UiStrings>` | 在内置词表上逐键覆盖（内置 zh / en，未知语言回退英文） |
+| `ui` | `Partial<UiStrings>` | 在内置词表上逐键覆盖（内置跟随组件库支持 17 个语种，未覆盖语言回退英文） |
 
 ::: warning 链接前缀：配置里自动加，Markdown 正文里不自动加
 - 在 `nav`、`sidebar`、`footer` 配置里写内部相对路由（如 `/guide/getting-started`），非 root 语言会自动补上语言前缀（例如英文站补成 `/en/guide/getting-started`；`'/'` 补成 `'/en'`）。已带该语言前缀的链接、`http(s):`、`//` 外链、`#` 锚点、`mailto:`、`tel:` 保持不变。
@@ -270,14 +270,15 @@ locales: {
 }
 ```
 
-内置词表共 30 个键，完整清单（`keyof UiStrings`）：
+内置词表共 34 个键，完整清单（`keyof UiStrings`）：
 
 ```text
 tocHeading, pagerPrev, pagerNext, themeLabel, themeAuto, themeLight, themeDark,
 versionRelease, headingAnchorLabel, backTop, notFoundTitle, notFoundText, backHome,
 home, breadcrumbLabel, footerLinksLabel, skipToContent, sidebarNavLabel, pagerNavLabel,
 copy, copyCodeLabel, langSwitchLabel, searchLabel, searchTooltip, searchPrompt,
-searchNoResults, searchPreparing, searchUnavailable, searchLoadFailed, otherGroup
+searchNoResults, searchPreparing, searchUnavailable, searchLoadFailed, otherGroup,
+taskCompletedLabel, taskIncompleteLabel, editLink, lastUpdated
 ```
 
 ## 完整配置示例（含多语言与站点级外观）

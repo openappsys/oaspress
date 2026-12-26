@@ -52,16 +52,19 @@ export interface LocaleOption {
   /** 覆盖页脚。 */
   footer?: string | FooterConfig
   /**
-   * 界面文案覆写：内置词表（按 locale.lang 提供 zh / en，未知语言回落英文）
-   * 为底，此处给出的键逐个覆盖；缺失键回退内置值。值支持 `{query}` 等占位符
-   * （见 UiStrings 字段说明）。404 页等壳层同样生效（用 root locale 的 ui）。
+   * 界面文案覆写：内置词表（按 locale.lang 提供组件库支持的 17 个语种，
+   * 未覆盖语言回落英文）为底，此处给出的键逐个覆盖；缺失键回退内置值。
+   * 值支持 `{query}` 等占位符（见 UiStrings 字段说明）。404 页等壳层同样
+   * 生效（用 root locale 的 ui）。
    */
   ui?: Partial<UiStrings>
 }
 
 /**
  * 壳层与产出物里框架自带的界面文案词表（公开类型，供 `LocaleOption.ui` 覆写）。
- * 内置 zh / en 两套按 locale.lang 提供；未知语言回落英文。
+ * 内置词表跟随组件库 `@oas-ui/i18n` 支持 17 个语种（zh-CN、zh-Hant、en、ja、ko、
+ * de、fr、es、pt、pt-BR、ru、ar、hi、th、uk、he、fa；部分界面词条与组件库同名
+ * 语义词条精确复用），未覆盖语言回落英文。
  */
 export interface UiStrings {
   /** 右栏目录标题。 */

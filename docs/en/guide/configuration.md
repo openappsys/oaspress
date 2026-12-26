@@ -42,7 +42,7 @@ This table covers all 32 `DocsConfig` fields. Fields marked "site-level" are set
 | `ogImage` | `string` | — | Social share image for `og:image` and `twitter:image` |
 | `titleTemplate` | `string \| false` | — | Global title template; `false` / `''` shows the page title only, `%s` is replaced with the page title, a string without `%s` is used verbatim (site-level). Page-level frontmatter `titleTemplate` wins |
 | `head` | `HeadTag[]` | — | Global extra head tags (site-level), tuples `[tag, attrs?, content?]`; tags limited to meta / link / style / script. Scripts run only on the page's first direct load and are never re-injected across SPA navigations |
-| `socialLinks` | `SocialLink[]` | — | Top-bar social links (site-level): `{ icon?, text, link, label? }`; known icons (github / gitlab / x / discord) render built-in SVG, otherwise a text link; always opened in a new window |
+| `socialLinks` | `SocialLink[]` | — | Top-bar social links (site-level): `{ icon?, text, link, label? }`; known icons (github / gitlab / x / discord) render built-in SVG, otherwise a text link; always opened in a new window. Hidden by default at ≤768px to keep the mobile top bar uncluttered (restore via a site style override) |
 | `editLink` | `EditLinkConfig` | — | "Edit this page" link (site-level): `{ pattern, text? }`; the `:path` / `{path}` placeholders are replaced with the source file path relative to the config directory |
 | `lastUpdated` | `boolean` | `false` | Show a "last updated" time (last git commit of the source file); silently hidden outside a git repository |
 | `ignoreDeadLinks` | `boolean \| string[]` | `false` | Build-time internal dead-link check (on by default; dead links fail the `build` with a per-link list of source page / href / reason); `true` skips the check entirely; a string array is an exemption list (exact match against the full href or its path part, a trailing `*` makes it a prefix match, e.g. `'/archive/*'`) |
@@ -247,7 +247,7 @@ Each `LocaleOption` supports:
 | `nav` | `NavItem[]` | Top-level `nav` (explicit per-locale config recommended) |
 | `sidebar` | `SidebarGroup[]` | Top-level `sidebar` (links get locale prefix added) |
 | `footer` | `string \| FooterConfig` | Top-level `footer` |
-| `ui` | `Partial<UiStrings>` | Overrides keys on the built-in strings (built-in zh / en; unknown languages fall back to English) |
+| `ui` | `Partial<UiStrings>` | Overrides keys on the built-in strings (17 built-in languages following the component library; uncovered languages fall back to English) |
 
 ::: warning Link prefixes: automatic in config, manual in Markdown body
 - Links in `nav`, `sidebar`, and `footer` config are locale-relative (`/guide/getting-started`), and non-root locales automatically prepend the prefix (e.g. `/en/guide/getting-started`, and `'/'` becomes `'/en'`). Links already carrying that prefix, `http(s):`, protocol-relative `//` URLs, `#` hashes, `mailto:`, and `tel:` stay unchanged.
@@ -272,14 +272,15 @@ locales: {
 }
 ```
 
-All 30 built-in `UiStrings` keys:
+All 34 built-in `UiStrings` keys:
 
 ```text
 tocHeading, pagerPrev, pagerNext, themeLabel, themeAuto, themeLight, themeDark,
 versionRelease, headingAnchorLabel, backTop, notFoundTitle, notFoundText, backHome,
 home, breadcrumbLabel, footerLinksLabel, skipToContent, sidebarNavLabel, pagerNavLabel,
 copy, copyCodeLabel, langSwitchLabel, searchLabel, searchTooltip, searchPrompt,
-searchNoResults, searchPreparing, searchUnavailable, searchLoadFailed, otherGroup
+searchNoResults, searchPreparing, searchUnavailable, searchLoadFailed, otherGroup,
+taskCompletedLabel, taskIncompleteLabel, editLink, lastUpdated
 ```
 
 ## Complete configuration example

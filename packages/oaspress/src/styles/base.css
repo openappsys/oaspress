@@ -1508,6 +1508,14 @@ body[data-toc='off'] .docs-toc {
   font-size: 14px;
 }
 
+/* 窄屏（≤768px）优先保证导航汉堡、搜索、主题与语言控件不拥挤：默认隐藏社交链接；
+   需要保留的站点可用 assets/site.css 更高优先级选择器覆写恢复 */
+@media (max-width: 768px) {
+  .docs-social-link {
+    display: none;
+  }
+}
+
 /* ── 首页 Hero（layout: home；主标题 = 页面唯一 h1）───────────────────── */
 .docs-hero {
   padding-block: 32px 8px;

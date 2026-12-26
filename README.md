@@ -215,7 +215,7 @@ export default {
 | `allowBarrelImport` | `boolean` | 允许客户端入口与页面级模块脚本全量导入 `'@oas-ui/ui'`（跳过构建门禁），默认 `false`。仅适合需要整库注册全量组件的站点（如组件库自己的文档站）；代价是客户端包包含全部组件、体积显著增大。详见「页面级模块脚本」。 |
 | `titleTemplate` | `string \| false` | 全局页面标题模板：`false` / `''` 只显示页面标题；含 `%s` 的字符串把 `%s` 替换为页面标题（如 `'%s · 我的站'`）；不含 `%s` 的非空字符串为完整自定义标题；缺省 = `页面标题 · 站点标题`。页级 frontmatter `titleTemplate` 优先于本值（含 `false`）。 |
 | `head` | `HeadTag[]` | 全局额外 head 标签（每页注入，页级 frontmatter `head` 追加在后）：元组 `[tag, attrs?, content?]`，tag 限 `meta` / `link` / `style` / `script`（其它标签忽略），属性名与内容构建期清洗转义。`script` 仅在页面首次直接加载时执行一次——SPA 换页不重复注入、不重复执行（适合全局统计脚本）；非 script 标签随换页同步。 |
-| `socialLinks` | `SocialLink[]` | 顶栏社交链接（导航之后、版本徽标与搜索入口之前；一律新窗口打开）：`{ icon?, text, link, label? }`。`icon` 命中内置键 `github` / `gitlab` / `x` / `discord` 渲染原创几何 SVG 图标，缺省或未命中渲染文字链接；`label` 为无障碍可读名称（缺省取 `text`）。 |
+| `socialLinks` | `SocialLink[]` | 顶栏社交链接（导航之后、版本徽标与搜索入口之前；一律新窗口打开）：`{ icon?, text, link, label? }`。`icon` 命中内置键 `github` / `gitlab` / `x` / `discord` 渲染原创几何 SVG 图标，缺省或未命中渲染文字链接；`label` 为无障碍可读名称（缺省取 `text`）。≤768px 窄屏顶栏默认隐藏社交链接避免拥挤（可在站点样式覆写恢复显示）。 |
 | `editLink` | `EditLinkConfig` | 「编辑此页」链接：`{ pattern, text? }`。`pattern` 为完整 http(s) URL 或站内相对地址，`:path` 与 `{path}` 占位符替换为**相对配置文件目录**的源文件 POSIX 路径（URL 编码，如 `guide/usage.md`）；`text` 缺省用内置词表「编辑此页」。markdown 与自定义 HTML 页均渲染在分页区下方，404 页不渲染。 |
 | `lastUpdated` | `boolean` | 显示「最后更新」时间（源文件的 git 最后一次提交时间），默认 `false`；与 `editLink` 同排两端对齐展示。需要 git 环境（非 git 仓 / 取不到时间静默不显示，绝不影响构建）。 |
 | `ignoreDeadLinks` | `boolean \| string[]` | 构建期内部死链检查，默认开启（见下方「构建期死链检查」）：`true` 完全跳过检查；字符串数组为豁免名单——每个模式与链接完整 `href` 或其去掉 hash / query 的路径部分精确相等，以 `*` 结尾则做前缀匹配（如 `'/archive/*'` 豁免 `/archive/` 下全部链接），空字符串模式被过滤。发现死链时 `build` 失败并逐条列出源页面、链接与原因（exit 1）。 |
@@ -544,8 +544,12 @@ locales: {
 （标题 / 导航链接 / 语言控件当前值 / 主题控件当前值与选项文案 / 版本徽标）、
 页脚与回到顶部 tooltip。
 
-**界面文案（内置词表 + `ui` 覆写）**：框架内置词表按 locale 的 `lang` 提供 zh / en
-两套（未知语言一律回落**英文**）；每个 locale 可用 `ui` 键逐条覆写界面文案，
+**界面文案（内置词表 + `ui` 覆写）**：框架内置词表按 locale 的 `lang` 跟随组件库
+`@oas-ui/i18n` 支持 17 个语种——zh-CN、zh-Hant（含 `zh-TW` / `zh-HK` 别名）、en、ja、
+ko、de、fr、es、pt、pt-BR、ru、ar、hi、th、uk、he、fa；其中部分界面词条（上一页 /
+下一页、回到顶部、面包屑、复制、浅色 / 深色、搜索）与组件库语言包同名语义词条
+精确复用（同一 key 同一值），其余界面词条由文档专属翻译提供。未覆盖的语言一律
+回落**英文**；每个 locale 可用 `ui` 键逐条覆写界面文案（优先级最高），
 缺失键回退内置值（内置表为底 → locale.ui 覆盖）：
 
 ```ts
@@ -554,7 +558,7 @@ locales: {
   ar: {
     label: 'العربية',
     lang: 'ar',
-    // 内置词表按 lang 回落英文；覆写后壳层文案为阿拉伯语（缺失键回退英文）
+    // 内置词表已含阿拉伯语；ui 覆写用于站点级逐键微调（缺失键回退内置值）
     ui: {
       tocHeading: 'محتويات الصفحة',
       backTop: 'العودة إلى الأعلى',
@@ -566,7 +570,8 @@ locales: {
 ```
 
 `UiStrings` 全部键与 zh / en 内置值（`searchNoResults` 支持 `{query}` 占位符，
-客户端替换为当前搜索词；其余键为纯文案）：
+客户端替换为当前搜索词；其余键为纯文案。其余 15 语种的内置值按上节口径生成，
+此处不再逐语种罗列）：
 
 | 键 | zh 内置 | en 内置 |
 | --- | --- | --- |
@@ -643,10 +648,11 @@ locales: {
 与 hreflang alternate 自动包含 RTL locale（示例站的 `ar` 首页 → `ar/index.md`，
 hreflang 值 `ar`）。
 
-已知限制：框架内置界面文案仅 zh / en 两套，RTL 语言缺省回落英文（与「多语言」的
-未知语言回落规则一致），可用 locale 的 `ui` 键覆写为该语言文案（见「界面文案
-覆写」）；oas-ui 组件内置文案经 `@oas-ui/i18n` 动态加载，缺失时保持英文。内容
-文案由站点自行负责。
+内置界面词表跟随组件库 `@oas-ui/i18n` 支持 17 个语种（阿拉伯语 / 希伯来语 /
+波斯语均有内置词表），未覆盖语言回落英文（与「多语言」的未知语言回落规则
+一致）；RTL 语言若需调整措辞，可用 locale 的 `ui` 键覆写为该语言文案（见
+「界面文案覆写」）；oas-ui 组件内置文案经 `@oas-ui/i18n` 动态加载，缺失时
+保持英文。内容文案由站点自行负责。
 
 
 ## SEO 与发现性
@@ -982,7 +988,9 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
   **构建期死链检查默认会在 `build` 时拦截这类失效链接**（确需保留回退可用
   `ignoreDeadLinks` 豁免，见「配置字段」）；
   当前路由无对应翻译页时，语言切换落到目标语言首页；
-  框架内置界面文案仅 zh / en 两套，其他语言回落英文（可用 locale 的 `ui` 覆写），
+  框架内置界面词表跟随组件库 `@oas-ui/i18n` 支持 17 个语种（zh-CN、zh-Hant、en、
+  ja、ko、de、fr、es、pt、pt-BR、ru、ar、hi、th、uk、he、fa；部分词条与组件库
+  同名语义词条精确复用），未覆盖语言回落英文（可用 locale 的 `ui` 覆写），
   内容文案由站点自行负责；
 - 构建产物资源为页面相对路径，页面间路由为站点根绝对路径——通过 `oaspress preview`
   或任意静态服务器访问；`file://` 直接双击打开时静态 HTML 可见，但组件脚本与路由跳转
