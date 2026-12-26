@@ -105,6 +105,68 @@ body {
   display: none;
 }
 
+/* ── 顶栏首帧预布局（JS 可用时升级前对齐 shadow .row 几何，防刷新左→右跳变） ──
+ *
+ * 顶栏 SSR light DOM 子元素全部带 slot="trailing"（topbar 骨架另有 slot="title"
+ * 富标题）。升级前无 shadow 的 title-wrap 弹簧与 .trailing flex 容器，浏览器按
+ * 普通流把整组控件排在宿主左侧；组件升级后弹簧出现，整组即跳到右缘——刷新页面
+ * 可见一次明显的横向跳动。本组规则在 JS 可用（html[data-oaspress-js]）且宿主
+ * 未定义（:not(:defined)）时给宿主预布局出与 shadow .row 一致的几何：
+ * - display:flex + align-items:center + column-gap（同 row 的 8px gap）+
+ *   justify-content:flex-end：trailing 子元素升级前就按 flex 行排在宿主末端；
+ * - > * { flex-shrink: 0 }：同 .trailing 的不收缩行为；
+ * - [slot='title'] { margin-inline-end: auto }：富标题存在时充当与 title-wrap
+ *   相同的左弹簧（标题留在行首、trailing 推到行末，中间保留 column-gap）；
+ * - 左右内距按骨架分流（升级后由 .docs-topbar::part(row) 规则提供，升级前在此
+ *   复刻同值）：'topbar' 骨架用 max() 复刻版心 max-width 居中版的等效内距，
+ *   'sidebar-first' 骨架与右列顶栏行同值（行首侧间距 + 页边距）；
+ * - inline-size 占位：dropdown 切换模式下空 light DOM <oas-select>（升级前宽 0、
+ *   升级后 auto-width 按选中项文字算宽）预置贴近实算值的固定宽度，trailing 组
+ *   其余元素不因它横移。
+ * :defined 一旦为真（shadow 挂载）本组规则立即整体失效、宿主恢复 display:block
+ * 由组件 shadow 接管——不会出现宿主 flex 与 shadow row 叠加。无 JS 环境无
+ * data-oaspress-js 标记，规则不生效，顶栏保持 SSR 普通流（链接可见可点）。 */
+html[data-oaspress-js] oas-app-bar.docs-topbar:not(:defined) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  column-gap: var(--oas-space-2);
+  box-sizing: border-box;
+  padding-inline: var(--docs-page-gutter, 24px);
+}
+
+html[data-oaspress-js] oas-app-bar.docs-topbar:not(:defined) > * {
+  flex-shrink: 0;
+}
+
+html[data-oaspress-js] oas-app-bar.docs-topbar:not(:defined) > [slot='title'] {
+  margin-inline-end: auto;
+}
+
+/* dropdown 切换控件升级前占位：88px 贴近「跟随系统 / 简体中文」等典型选中项
+   auto-width 实算值（87px），残余宽度差 ~1px，trailing 相邻元素几乎不移动 */
+html[data-oaspress-js] oas-app-bar.docs-topbar:not(:defined) > oas-select {
+  inline-size: 5.5rem;
+}
+
+@media (min-width: 769px) {
+  html[data-oaspress-js] body:not([data-shell-layout='sidebar-first']) oas-app-bar.docs-topbar:not(:defined) {
+    padding-inline: max(var(--docs-page-gutter, 24px), calc((100% - var(--docs-layout-max-width, var(--docs-max-width, 1280px))) / 2 + var(--docs-page-gutter, 24px)));
+  }
+
+  html[data-oaspress-js] body[data-shell-layout='sidebar-first'] oas-app-bar.docs-topbar:not(:defined) {
+    padding-inline-start: var(--docs-sidebar-main-gap, 24px);
+    padding-inline-end: var(--docs-page-gutter, 24px);
+  }
+}
+
+@media (max-width: 768px) {
+  html[data-oaspress-js] oas-app-bar.docs-topbar:not(:defined) {
+    padding-inline-start: calc(var(--docs-page-gutter, 16px) / 2);
+    padding-inline-end: var(--docs-page-gutter, 16px);
+  }
+}
+
 /* 锚点组件升级前稳定占位（自定义元素默认 inline） */
 oas-anchor {
   display: block;

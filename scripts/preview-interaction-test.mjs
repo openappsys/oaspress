@@ -54,9 +54,11 @@
  *    防止跑错配置假绿。
  * 截图输出到 scripts/tmp-preview-shots/。
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, rm } from 'node:fs/promises'
+import fs from 'node:fs'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
@@ -3041,6 +3043,441 @@ async function main() {
       } finally {
         await tocCtx.close().catch(() => {})
       }
+    }
+
+    /* ── 15. 顶栏首帧预布局回归（延迟 app-bar chunk 升级窗口） ──────────────
+       顶栏 SSR light DOM 全部子元素带 slot="trailing"（topbar 骨架另有 slot="title"
+       富标题），升级前无 shadow 弹簧与 trailing flex 容器，浏览器按普通流排在左侧，
+       组件升级后弹簧出现即整体跳到右侧。修复 = 升级前（:not(:defined)）给宿主预布局
+       成与 shadow .row 相同的 flex 末端对齐几何。本段拦 app-bar chunk 1000ms 造出
+       升级窗口：窗口内两次采样位置必须稳定，升级后逐元素 left/right/width/top/height
+       与升级前差必须 ≤1px（移动端只对比 trailing 组——汉堡钮在 shadow 内、升级后才
+       出现，不在 light DOM 对比集合里）；并覆盖交互 / 无 JS / axe / console。
+       （measureTopbar / maxDelta / filterTrailing 供段 15、段 16 共用。） */
+    // 顶栏宿主子元素矩形与前置条件快照（升级窗口与升级后共用同一读取路径）
+    const measureTopbar = (page) =>
+      page.evaluate(() => {
+        const host = document.querySelector('oas-app-bar.docs-topbar')
+        if (!host) return null
+        const rect = (el) => {
+          const r = el.getBoundingClientRect()
+          return { left: r.left, right: r.right, width: r.width, top: r.top, height: r.height }
+        }
+        return {
+          defined: customElements.get('oas-app-bar') !== undefined,
+          hasShadow: host.shadowRoot !== null,
+          jsFlag: document.documentElement.hasAttribute('data-oaspress-js'),
+          childCount: host.children.length,
+          dir: document.documentElement.getAttribute('dir') ?? 'ltr',
+          items: [...host.children].map((el) => ({
+            tag: el.tagName.toLowerCase(),
+            slot: el.getAttribute('slot') ?? '',
+            ...rect(el),
+          })),
+        }
+      })
+    // 逐元素取五维最大差（按子元素序号配对——组件原位接管、子元素集合升级前后不变）
+    const maxDelta = (before, after) => {
+      let worst = { key: '', d: 0 }
+      const n = Math.min(before.length, after.length)
+      for (let i = 0; i < n; i++) {
+        for (const k of ['left', 'right', 'width', 'top', 'height']) {
+          const d = Math.abs(before[i][k] - after[i][k])
+          if (d > worst.d) worst = { key: `${before[i].tag}#${i}${before[i].slot ? `[slot=${before[i].slot}]` : ''}.${k}`, d }
+        }
+      }
+      return worst
+    }
+    const filterTrailing = (m) => ({ ...m, items: m.items.filter((it) => it.slot === 'trailing') })
+    {
+      // 单场景驱动：拦 chunk → 窗口内两次采样 → 放行升级 → 升级后采样 → 断言
+      const runTopbarScenario = async (browser, base, sc) => {
+        const ctx = await browser.newContext({ viewport: sc.viewport })
+        const errs = []
+        const pg = await ctx.newPage()
+          pg.on('console', (message) => {
+            if (message.type() === 'error' || message.type() === 'warning') errs.push(`${message.type()}: ${message.text()}`)
+          })
+          pg.on('pageerror', (error) => errs.push(`pageerror: ${error.message}`))
+          let delayedCount = 0
+          // app-bar 组件代码打包在页面唯一入口 client chunk 内（defer module script）：
+          // 拦截该 chunk 即可制造「SSR 首帧已画出、组件未注册」的升级窗口
+          await ctx.route('**/assets/client-*.js', async (route) => {
+            delayedCount++
+            await new Promise((resolve) => setTimeout(resolve, 1000))
+            await route.continue()
+          })
+          await pg.goto(`${base}${sc.path}`, { waitUntil: 'commit', timeout: 20_000 })
+          // state:'attached'：SSR 子元素存在即可（移动端首个子元素是隐藏项，visible 永不满足）
+          await pg.waitForSelector('oas-app-bar.docs-topbar > *', { state: 'attached', timeout: 10_000 })
+          // base.css 经 link 异步加载：等宿主高度规则可计算（两骨架通用）再采样
+          await pg.waitForFunction(
+            () => {
+              const tb = document.querySelector('.docs-topbar')
+              return tb !== null && getComputedStyle(tb).height === '56px'
+            },
+            null,
+            { polling: 20, timeout: 10_000 },
+          )
+          const pre1 = await measureTopbar(pg)
+          await pg.waitForTimeout(300)
+          const pre2 = await measureTopbar(pg)
+          check(
+            `${sc.name} 前置：JS 标记已写入、组件未升级无 shadow、子元素 ≥3、app-bar chunk 已被延迟拦截`,
+            pre1 !== null && pre1.jsFlag === true && pre1.defined === false && pre1.hasShadow === false &&
+              pre2.defined === false && pre2.hasShadow === false && pre1.childCount >= 3 && delayedCount >= 1,
+            JSON.stringify({ jsFlag: pre1?.jsFlag, defined: pre1?.defined, shadow2: pre2?.hasShadow, childCount: pre1?.childCount, delayedCount }),
+          )
+          const dWindow = maxDelta(pre1.items, pre2.items)
+          check(
+            `${sc.name} 升级前窗口内位置稳定（两次采样差 ≤0.5px，不提前移动）`,
+            dWindow.d <= 0.5,
+            JSON.stringify({ maxKey: dWindow.key, maxD: Math.round(dWindow.d * 100) / 100 }),
+          )
+          if (sc.shot) {
+            const box = await pg.locator('oas-app-bar.docs-topbar').boundingBox()
+            if (box) {
+              await pg.screenshot({
+                path: path.join(SHOTS, `topbar-pre-${sc.shot}.png`),
+                clip: { x: Math.max(0, box.x), y: Math.max(0, box.y), width: Math.min(box.width, sc.viewport.width), height: box.height },
+              })
+            }
+          }
+          await pg.waitForFunction(() => document.querySelector('oas-app-bar.docs-topbar')?.shadowRoot !== null, null, {
+            polling: 25,
+            timeout: 15_000,
+          })
+          await pg.waitForTimeout(300)
+          const post = await measureTopbar(pg)
+          if (sc.shot) {
+            const box = await pg.locator('oas-app-bar.docs-topbar').boundingBox()
+            if (box) {
+              await pg.screenshot({
+                path: path.join(SHOTS, `topbar-post-${sc.shot}.png`),
+                clip: { x: Math.max(0, box.x), y: Math.max(0, box.y), width: Math.min(box.width, sc.viewport.width), height: box.height },
+              })
+            }
+          }
+          const preEff = sc.trailingOnly ? filterTrailing(pre2) : pre2
+          const postEff = sc.trailingOnly ? filterTrailing(post) : post
+          const dAfter = maxDelta(preEff.items, postEff.items)
+          check(
+            `${sc.name} 升级前后逐元素几何差 ≤${sc.tolerance ?? 1}px（${sc.trailingOnly ? 'trailing 组' : '全部子元素'} left/right/width/top/height）`,
+            dAfter.d <= (sc.tolerance ?? 1),
+            JSON.stringify({ maxKey: dAfter.key, maxD: Math.round(dAfter.d * 100) / 100, dir: post.dir }),
+          )
+          if (sc.shot === 'home-1440') {
+            // 主场景：context 保持打开，由外层完成交互 / axe / 截图复核后再关闭
+          } else {
+            await ctx.close().catch(() => {})
+          }
+          return { pg, post, errs, ctx }
+      }
+      const tbScenarios = [
+        { name: '顶栏桌面 1440 首页（sidebar-first · icon）', viewport: { width: 1440, height: 900 }, path: '/', shot: 'home-1440' },
+        { name: '顶栏桌面 1440 getting-started', viewport: { width: 1440, height: 900 }, path: '/guide/getting-started' },
+        { name: '顶栏宽屏 1920 版心（sidebar-first · icon）', viewport: { width: 1920, height: 1080 }, path: '/' },
+        { name: '顶栏移动 390（trailing 组对比）', viewport: { width: 390, height: 844 }, path: '/', trailingOnly: true, shot: 'mobile-390' },
+        { name: '顶栏 RTL /ar（trailing 组）', viewport: { width: 1440, height: 900 }, path: '/ar/', tolerance: 1.5 },
+      ]
+      const tbErrors = []
+      for (const sc of tbScenarios) {
+        const { pg, errs, ctx } = await runTopbarScenario(browser, base, sc)
+        tbErrors.push(...errs)
+        // 主桌面场景升级后补交互 / axe（light + dark），随后关闭该场景 context
+        if (sc.shot === 'home-1440') {
+          await pg.click('.docs-theme-icon-trigger')
+          const opened = await pg
+            .waitForFunction(() => document.querySelectorAll('[data-oas-dropdown-portal]').length > 0, null, { polling: 50, timeout: 5000 })
+            .then(() => true)
+            .catch(() => false)
+          await pg.keyboard.press('Escape')
+          const closed = await pg
+            .waitForFunction(
+              () => document.querySelector('.docs-theme-icon-dropdown')?.hasAttribute('open') === false &&
+                document.querySelectorAll('[data-oas-dropdown-portal]').length === 0,
+              null,
+              { polling: 50, timeout: 5000 },
+            )
+            .then(() => true)
+            .catch(() => false)
+          check('升级后交互不受预布局影响：点主题图标开弹层、Esc 关闭无 portal 残留', opened && closed, JSON.stringify({ opened, closed }))
+          const axeLight = await new AxeBuilder({ page: pg }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+          check('顶栏页 axe（升级后 · 亮色）0 violation', axeLight.violations.length === 0, JSON.stringify(axeLight.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))))
+          await pg.evaluate(() => localStorage.setItem('oaspress:theme', 'dark'))
+          await pg.reload({ waitUntil: 'load', timeout: 20_000 })
+          await pg.waitForTimeout(500)
+          const axeDark = await new AxeBuilder({ page: pg }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+          check('顶栏页 axe（升级后 · 暗色）0 violation', axeDark.violations.length === 0, JSON.stringify(axeDark.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))))
+        }
+        await ctx.close().catch(() => {})
+      }
+      // 无 JS：顶栏导航链接全部可见可点（无升级、无预布局规则生效，链接保持普通流但可读可用）
+      {
+        const njCtx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 900 } })
+        try {
+          const njPage = await njCtx.newPage()
+          await njPage.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
+          const nj = await njPage.evaluate(() => {
+            const host = document.querySelector('oas-app-bar.docs-topbar')
+            const links = [...(host?.querySelectorAll('a') ?? [])]
+            return {
+              jsFlag: document.documentElement.hasAttribute('data-oaspress-js'),
+              linkCount: links.length,
+              allVisible: links.length > 0 && links.every((el) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0),
+            }
+          })
+          check(
+            '无 JS：html 无 JS 标记、顶栏链接全部可见（宽高 >0）',
+            nj.jsFlag === false && nj.allVisible,
+            JSON.stringify(nj),
+          )
+          await njPage.click('.docs-topbar a[href="/guide/getting-started"]')
+          await njPage.waitForURL('**/guide/getting-started', { timeout: 15_000 })
+          const njPath = await njPage.evaluate(() => location.pathname)
+          check('无 JS：顶栏导航链接真点击整页跳转到 /guide/getting-started', njPath === '/guide/getting-started', njPath)
+        } finally {
+          await njCtx.close().catch(() => {})
+        }
+      }
+      check('顶栏场景 console 零告警', tbErrors.length === 0, tbErrors.slice(0, 3).join(' | '))
+    }
+
+    /* ── 16. 临时站点：topbar 骨架（slot="title" 路径）与 dropdown 切换模式 ────
+       示例站固定 icon 切换模式；本段自建两个最小站点（系统临时目录，finally 删除、
+       进程树强杀清理）：① shellLayout: 'topbar' + logo——首个子元素是
+       slot="title" 富标题，验证 [slot='title'] 左弹簧预布局与升级后 title-wrap 几何
+       一致（≤1.5px）；② langSwitch / themeSwitch 均为 'dropdown'——切换控件是空
+       light DOM <oas-select>（升级前宽 0、升级后 auto-width 按文字算宽），验证预升级
+       占位宽度把 trailing 组其余元素位移与 select 残余宽度差压到小范围。 */
+    {
+      const TB_TMP = path.join(os.tmpdir(), 'oaspress-topbar-tb-test')
+      const TOPBAR_CSS_READY = (page) =>
+        page.waitForFunction(
+          () => {
+            const tb = document.querySelector('.docs-topbar')
+            return tb !== null && getComputedStyle(tb).height === '56px'
+          },
+          null,
+          { polling: 20, timeout: 15_000 },
+        )
+      const scaffoldMini = (name, configLines) => {
+        const dir = path.join(TB_TMP, name)
+        fs.mkdirSync(path.join(dir, 'content', 'guide'), { recursive: true })
+        fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, private: true, type: 'module' }, null, 2), 'utf8')
+        fs.symlinkSync(path.join(DOCS_DIR, 'node_modules'), path.join(dir, 'node_modules'), 'junction')
+        fs.writeFileSync(path.join(dir, 'content', 'index.md'), '---\ntitle: 首页\n---\n\n# 首页\n\nHOME_MARK\n', 'utf8')
+        fs.writeFileSync(path.join(dir, 'content', 'guide', 'a.md'), '---\ntitle: A 页\n---\n\n# A 页\n\nA_MARK\n', 'utf8')
+        if (configLines.withLogo) {
+          fs.mkdirSync(path.join(dir, 'content', 'public'), { recursive: true })
+          fs.copyFileSync(path.join(DOCS_DIR, 'public', 'logo.svg'), path.join(dir, 'content', 'public', 'logo.svg'))
+        }
+        const src = [
+          "import type { DocsConfig } from 'oaspress'",
+          '',
+          'export default {',
+          `  title: '${name}',`,
+          "  lang: 'zh-CN',",
+          "  contentDir: './content',",
+          "  siteUrl: 'https://example.com/',",
+          `  logo: ${configLines.logo},`,
+          `  shellLayout: '${configLines.shellLayout}',`,
+          `  langSwitch: '${configLines.langSwitch}',`,
+          `  themeSwitch: '${configLines.themeSwitch}',`,
+          "  nav: [{ text: '首页', link: '/' }, { text: 'A 页', link: '/guide/a' }],",
+          "  sidebar: [{ text: '指南', items: [{ text: '首页', link: '/' }, { text: 'A 页', link: '/guide/a' }] }],",
+          '} satisfies DocsConfig',
+          '',
+        ].join('\n')
+        fs.writeFileSync(path.join(dir, 'oaspress.config.ts'), src, 'utf8')
+        return { dir, configPath: path.join(dir, 'oaspress.config.ts') }
+      }
+      const killTree = (child) => {
+        if (!child || child.exitCode !== null) return
+        // 平台守卫：Windows 用进程树强杀，其余平台直接 SIGKILL
+        if (process.platform === 'win32') {
+          try {
+            spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+          } catch {}
+        } else {
+          try {
+            child.kill('SIGKILL')
+          } catch {}
+        }
+      }
+      const runMiniScenario = async (label, configLines, assertions) => {
+        const site = scaffoldMini(label, configLines)
+        const port = await findFreePort()
+        let preview = null
+        try {
+          const build = spawnSync(process.execPath, [CLI_PATH, 'build', '--config', site.configPath], {
+            encoding: 'utf8',
+            timeout: 300_000,
+            cwd: site.dir,
+          })
+          check(
+            `${label}：临时站点构建成功`,
+            build.status === 0,
+            `exit=${build.status} ${String(build.stderr ?? '').split('\n')[0]?.slice(0, 120) ?? ''}`,
+          )
+          if (build.status !== 0) return
+          preview = spawn(process.execPath, [CLI_PATH, 'preview', '--port', String(port), '--config', site.configPath], {
+            stdio: ['ignore', 'pipe', 'pipe'],
+            cwd: site.dir,
+          })
+          const miniBase = `http://127.0.0.1:${port}`
+          const deadline = Date.now() + 30_000
+          while (Date.now() < deadline) {
+            try {
+              const res = await fetch(`${miniBase}/`, { signal: AbortSignal.timeout(2000) })
+              if (res.ok) break
+            } catch {}
+            await new Promise((r) => setTimeout(r, 200))
+          }
+          await assertions(miniBase)
+        } finally {
+          killTree(preview)
+          await rm(TB_TMP, { recursive: true, force: true }).catch(() => {})
+        }
+      }
+
+      // ① topbar 骨架 + logo：slot="title" 左弹簧路径
+      await runMiniScenario('tb-topbar-logo', { logo: "'/logo.svg'", shellLayout: 'topbar', langSwitch: 'icon', themeSwitch: 'icon', withLogo: true }, async (miniBase) => {
+        const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+        try {
+          const pg = await ctx.newPage()
+          let delayedCount = 0
+          // app-bar 组件代码打包在页面唯一入口 client chunk 内（defer module script）：
+          // 拦截该 chunk 即可制造「SSR 首帧已画出、组件未注册」的升级窗口
+          await ctx.route('**/assets/client-*.js', async (route) => {
+            delayedCount++
+            await new Promise((resolve) => setTimeout(resolve, 1000))
+            await route.continue()
+          })
+          await pg.goto(`${miniBase}/`, { waitUntil: 'commit', timeout: 20_000 })
+          await pg.waitForSelector('oas-app-bar.docs-topbar > *', { state: 'attached', timeout: 10_000 })
+          await TOPBAR_CSS_READY(pg)
+          const measure = () =>
+            pg.evaluate(() => {
+              const host = document.querySelector('oas-app-bar.docs-topbar')
+              const rect = (el) => {
+                const r = el.getBoundingClientRect()
+                return { left: r.left, right: r.right, width: r.width, top: r.top, height: r.height }
+              }
+              return {
+                defined: customElements.get('oas-app-bar') !== undefined,
+                hasShadow: host?.shadowRoot !== null,
+                childCount: host?.children.length ?? 0,
+                items: [...(host?.children ?? [])].map((el) => ({
+                  tag: el.tagName.toLowerCase(),
+                  slot: el.getAttribute('slot') ?? '',
+                  ...rect(el),
+                })),
+              }
+            })
+          const pre = await measure()
+          check(
+            'topbar+logo 前置：slot="title" 首子元素存在、组件未升级、chunk 已拦截',
+            pre !== null && pre.defined === false && pre.hasShadow === false && pre.childCount >= 3 &&
+              pre.items.some((it) => it.slot === 'title') && delayedCount >= 1,
+            JSON.stringify({ defined: pre?.defined, childCount: pre?.childCount, slots: pre?.items.map((i) => i.slot), delayedCount }),
+          )
+          await pg.waitForFunction(() => document.querySelector('oas-app-bar.docs-topbar')?.shadowRoot !== null, null, {
+            polling: 25,
+            timeout: 15_000,
+          })
+          await pg.waitForTimeout(300)
+          const post = await measure()
+          const dAll = maxDelta(pre.items, post.items)
+          check(
+            'topbar+logo：升级前后全部子元素几何差 ≤1.5px（含 slot="title" 标题弹簧路径）',
+            dAll.d <= 1.5,
+            JSON.stringify({ maxKey: dAll.key, maxD: Math.round(dAll.d * 100) / 100 }),
+          )
+          const titlePre = pre.items.find((it) => it.slot === 'title')
+          const titlePost = post.items.find((it) => it.slot === 'title')
+          check(
+            'topbar+logo：slot="title" 标题升级前后 left/top 一致（预升级左弹簧 = 升级后 title-wrap 弹簧）',
+            titlePre !== undefined && titlePost !== undefined &&
+              Math.abs(titlePre.left - titlePost.left) <= 1.5 && Math.abs(titlePre.top - titlePost.top) <= 1.5,
+            JSON.stringify({ preLeft: Math.round(titlePre?.left * 100) / 100, postLeft: Math.round(titlePost?.left * 100) / 100, preTop: titlePre?.top, postTop: titlePost?.top }),
+          )
+        } finally {
+          await ctx.close().catch(() => {})
+        }
+      })
+
+      // ② dropdown 切换模式：空 light DOM oas-select 预升级占位
+      await runMiniScenario('tb-dropdown', { logo: 'undefined', shellLayout: 'sidebar-first', langSwitch: 'dropdown', themeSwitch: 'dropdown', withLogo: false }, async (miniBase) => {
+        const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+        try {
+          const pg = await ctx.newPage()
+          let delayedCount = 0
+          // app-bar 组件代码打包在页面唯一入口 client chunk 内（defer module script）：
+          // 拦截该 chunk 即可制造「SSR 首帧已画出、组件未注册」的升级窗口
+          await ctx.route('**/assets/client-*.js', async (route) => {
+            delayedCount++
+            await new Promise((resolve) => setTimeout(resolve, 1000))
+            await route.continue()
+          })
+          await pg.goto(`${miniBase}/`, { waitUntil: 'commit', timeout: 20_000 })
+          await pg.waitForSelector('oas-app-bar.docs-topbar > *', { state: 'attached', timeout: 10_000 })
+          await TOPBAR_CSS_READY(pg)
+          const measure = () =>
+            pg.evaluate(() => {
+              const host = document.querySelector('oas-app-bar.docs-topbar')
+              const rect = (el) => {
+                const r = el.getBoundingClientRect()
+                return { left: r.left, right: r.right, width: r.width, top: r.top, height: r.height }
+              }
+              return {
+                defined: customElements.get('oas-app-bar') !== undefined,
+                hasShadow: host?.shadowRoot !== null,
+                childCount: host?.children.length ?? 0,
+                selects: [...(host?.querySelectorAll(':scope > oas-select') ?? [])].map((el) => ({ id: el.id, ...rect(el) })),
+                items: [...(host?.children ?? [])].map((el) => ({
+                  tag: el.tagName.toLowerCase(),
+                  slot: el.getAttribute('slot') ?? '',
+                  ...rect(el),
+                })),
+              }
+            })
+          const pre = await measure()
+          check(
+            'dropdown 前置：oas-select 空宿主存在（≥1 个）、组件未升级、chunk 已拦截',
+            pre !== null && pre.defined === false && pre.hasShadow === false && pre.selects.length >= 1 && delayedCount >= 1,
+            JSON.stringify({ defined: pre?.defined, selects: pre?.selects.map((s) => s.id), delayedCount }),
+          )
+          await pg.waitForFunction(() => document.querySelector('oas-app-bar.docs-topbar')?.shadowRoot !== null, null, {
+            polling: 25,
+            timeout: 15_000,
+          })
+          await pg.waitForTimeout(400)
+          const post = await measure()
+          // 升级后首个子元素（trailing 组首项 = 导航/搜索等非 select 项）位移
+          const firstPre = pre.items[0]
+          const firstPost = post.items.find((it) => it.slot === firstPre.slot && it.tag === firstPre.tag) ?? post.items[0]
+          const firstShift = Math.abs(firstPre.left - firstPost.left)
+          check(
+            'dropdown：trailing 组首项升级前后位移 ≤16px（select 占位把相邻元素位移压进小范围）',
+            firstShift <= 16,
+            JSON.stringify({ tag: firstPre.tag, preLeft: Math.round(firstPre.left * 100) / 100, postLeft: Math.round(firstPost.left * 100) / 100, shift: Math.round(firstShift * 100) / 100 }),
+          )
+          // 两个 select 各自的宽度残余差（占位固定值 vs auto-width 实算值的差）
+          const widthDeltas = post.selects.map((s) => {
+            const p = pre.selects.find((x) => x.id === s.id)
+            return { id: s.id, preW: Math.round((p?.width ?? 0) * 100) / 100, postW: Math.round(s.width * 100) / 100, delta: Math.round(Math.abs((p?.width ?? 0) - s.width) * 100) / 100 }
+          })
+          const maxSelectDelta = Math.max(...widthDeltas.map((w) => w.delta))
+          check(
+            'dropdown：oas-select 预升级占位宽度残余差 ≤8px（占位值贴近 auto-width 实算值）',
+            widthDeltas.length >= 1 && maxSelectDelta <= 8,
+            JSON.stringify({ widthDeltas, maxDelta: Math.round(maxSelectDelta * 100) / 100 }),
+          )
+        } finally {
+          await ctx.close().catch(() => {})
+        }
+      })
     }
 
     const realErrors = consoleMessages.filter((entry) => !entry.includes('Failed to load resource'))
