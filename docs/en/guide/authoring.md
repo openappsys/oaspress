@@ -42,6 +42,14 @@ Markdown is rendered by `markdown-it` with `html: true` (raw HTML allowed in con
   - Routes do not end in `.md` (`guide/configuration.md` is `/guide/configuration`).
   - **Body links are not locale-prefixed automatically**: inside English Markdown files, include `/en/...` explicitly so links stay in English.
   - To force a full browser load instead of SPA navigation for a specific link, add `data-no-router` to the HTML `<a>` tag (supported by the template router).
+- **Content image preview**: plain Markdown images (`![alt](/image.png)`, files under `public/`)
+  automatically get click-to-zoom preview (an `oas-image` fullscreen overlay with zoom /
+  rotate / flip / download, closed by Esc or clicking the mask); body `<img>` tags on custom
+  HTML pages work the same way, no configuration needed. The built HTML keeps a native
+  `<img>` (visible without JavaScript, no blank first frame); the client loads the component
+  on demand and swaps it in place. **Images wrapped in links** (`[![alt](img)](link)`) keep
+  their link behavior without preview, and images inside **demo blocks** keep the demo's own
+  interactions.
 
 ## Content containers
 

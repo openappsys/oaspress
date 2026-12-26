@@ -9,10 +9,13 @@
  *   字符串子路径（不加 @vite-ignore），让打包器正常拆 chunk；
  * - 内容组件（tabs / code / alert / collapsible / button / dropdown / select）
  *   由 `ensureContentComponents` 按 DOM 实际出现情况升级，SPA 换页与 dev 内容
- *   热更新后对新内容重扫（见 entry 的 `oaspress:after-swap` 接线）。
+ *   热更新后对新内容重扫（见 entry 的 `oaspress:after-swap` 接线）；正文图片
+ *   点击预览（image-preview.ts）同走这条扫描接线，且只在实际存在合格图片时
+ *   才动态加载 image 组件（无图页面零额外 JS 下载）。
  */
 
 import { registerIcon } from '@oas-ui/icons/runtime'
+import { enhanceContentImages } from './image-preview.js'
 import { chevronDownPath } from '@oas-ui/icons/icons/chevron-down'
 import { searchPath } from '@oas-ui/icons/icons/search'
 import { copyPath } from '@oas-ui/icons/icons/copy'
@@ -110,7 +113,9 @@ export function ensureCollapsible(): Promise<void> {
 /**
  * 扫描 root（通常为整个 document 或换页后的新内容容器），按标签出现情况加载
  * 对应组件模块；壳层配置级组件（select 外观 / dropdown）按 body data 属性与
- * 全文档判定。重复调用安全：各 ensureXxx 内部去重。完成后全部 Promise 落定。
+ * 全文档判定；正文图片按存在情况渐进增强为点击预览（image-preview.ts）。
+ * 重复调用安全：各 ensureXxx 内部去重，图片入队走 WeakSet 防重。完成后全部
+ * Promise 落定。
  */
 export function ensureContentComponents(root: ParentNode): Promise<void> {
   const tasks: Array<Promise<void>> = []
@@ -125,6 +130,9 @@ export function ensureContentComponents(root: ParentNode): Promise<void> {
   const switchMode =
     document.body.dataset.langSwitch === 'dropdown' || document.body.dataset.themeSwitch === 'dropdown'
   if (switchMode || document.querySelector('oas-select') !== null) tasks.push(ensureSelect())
+  // 正文图片渐进增强（Markdown / 自定义 HTML 页正文图 → oas-image 点击预览）：
+  // 内部无合格图片时零开销 resolve、不发起 image 组件模块加载
+  tasks.push(enhanceContentImages(root))
   if (tasks.length === 0) return Promise.resolve()
   return Promise.all(tasks).then(() => undefined)
 }

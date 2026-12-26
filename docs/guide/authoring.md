@@ -45,6 +45,12 @@ Markdown 由 `markdown-it` 渲染，默认开启 `html: true`（允许正文直�
   - 路由 URL 不带 `.md` 后缀（`guide/configuration.md` 对应 `/guide/configuration`）。
   - **英文等非默认语言页面的正文内链不会自动补语言前缀**：在 `docs/en/guide/authoring.md` 里要链到英文配置页，请写 `[Configuration](/en/guide/configuration)`。
   - 若某个链接不想走 SPA 换页（强制浏览器整页加载），在 HTML `<a>` 标签上加 `data-no-router` 属性即可（模板路由的显式退出通道）。
+- **正文图片预览**：普通 Markdown 图片（`![替代文字](/图片.png)`，图片放 `public/` 下）
+  自动获得点击放大预览（`oas-image` 全屏浮层：缩放 / 旋转 / 翻转 / 下载，Esc / 遮罩关闭），
+  自定义 HTML 页的正文 `<img>` 同样生效，无需任何配置。构建期 HTML 保持原生 `<img>`
+  （无 JS 直接可见、首帧不空白），客户端按需加载组件后原位替换；
+  **包在链接里的图片**（`[![说明](图)](链接)`）保持链接行为不启用预览，
+  **示例块内**的图片也保持示例自身交互不被接管。
 
 ## 内容容器
 

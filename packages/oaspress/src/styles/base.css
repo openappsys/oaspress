@@ -596,6 +596,26 @@ main.docs-content:focus {
   margin: 2em 0;
 }
 
+/* ── 正文图片渐进增强（oas-image）────────────────────────
+ * SSR 直出保持原生 <img>（无 JS 直接可见，样式零改动），客户端升级为
+ * <oas-image.docs-md-image> 后按块级展示并受正文列宽约束，点击开全屏预览。
+ * 故意不给裸 <img> 加任何规则：无 JS 时布局与既有视觉完全不变；
+ * inline-size: fit-content 让宿主收缩到图片实际宽度（贴近原生 <img> 的占位，
+ * 不撑满整列），max-inline-size: 100% 防大图撑破正文列。 */
+/* 正文裸图片响应式限宽：大图不撑破正文列或移动端窄屏（小图尺寸不变，height:auto 保持纵横比） */
+.docs-content img {
+  max-inline-size: 100%;
+  height: auto;
+}
+
+.docs-content oas-image.docs-md-image {
+  display: block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  /* 组件 .previewable 自带 zoom-in 光标，宿主层保持一致（含升级间隙期） */
+  cursor: zoom-in;
+}
+
 /* 行内代码 */
 .docs-content code {
   font-family: var(--docs-font-mono);
