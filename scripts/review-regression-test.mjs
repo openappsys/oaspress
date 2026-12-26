@@ -1,0 +1,304 @@
+#!/usr/bin/env node
+/**
+ * 交叉审核发现项的浏览器/服务器级固化回归（自包含临时站点 + 自带 preview/dev，不碰 4180/5175）：
+ *  1. Pagefind options/init 并发只执行一次（预热与输入防抖检索并发进入共享 Promise）；
+ *  2. dev 语义下首次 pagefind.js 加载失败后能重试成功（失败 Promise 不永久缓存）；
+ *  3. 搜索懒加载升级后摘要高亮观察器已挂载：结果描述节点被后续重渲染清空后自动补回 <mark>；
+ *  4. SPA 换页后 head 的 <link rel="alternate" type="text/markdown"> href 同步为新页镜像；
+ *  5. dev 下先预取 /page-b 入缓存再改磁盘 page-b.md：点击侧栏跳过去拿到新内容而非旧缓存；
+ *  6. 顶栏分组下拉鼠标点击与键盘 Enter 选中子项：pushState 恰 1 次（不叠历史记录）。
+ */
+import fs from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createRequire } from 'node:module'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const DIST = path.join(ROOT, 'packages', 'oaspress', 'dist')
+const CLI = path.join(DIST, 'cli.js')
+const DOCS_DIST = path.join(ROOT, 'docs', 'dist')
+const TMP = path.join(ROOT, `.tmp-review-reg-${process.pid}`)
+const require = createRequire(path.join(ROOT, 'package.json'))
+const { chromium } = require('@playwright/test')
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const results = []
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok })
+  console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name}${detail !== '' ? ` — ${String(detail).slice(0, 200)}` : ''}`)
+}
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer()
+    s.once('error', reject)
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)) })
+  })
+}
+
+async function waitHttp(url, timeoutMs = 45000) {
+  const end = Date.now() + timeoutMs
+  while (Date.now() < end) {
+    try { const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(3000) }); if (r.status === 200) return true } catch {}
+    await sleep(250)
+  }
+  return false
+}
+
+/** 可控 Pagefind mock 模块（计数挂 globalThis.__pfMock，excerpt 带 <mark> 供高亮测试） */
+const MOCK_PAGEFIND_JS = `
+globalThis.__pfMock = { options: 0, init: 0, destroy: 0, searches: 0 };
+export async function options() { globalThis.__pfMock.options++; }
+export async function init() { globalThis.__pfMock.init++; await new Promise((r) => setTimeout(r, 200)); }
+export async function destroy() { globalThis.__pfMock.destroy++; }
+export async function search(term) {
+  globalThis.__pfMock.searches++;
+  return {
+    results: [{
+      data: async () => ({
+        url: '/guide/configuration',
+        meta: { title: '配置参考' },
+        excerpt: '正文包含 <mark>' + term + '</mark> 的片段',
+        plain_excerpt: '正文包含 ' + term + ' 的片段',
+      }),
+    }],
+  };
+}
+`
+
+const deepCount = `(() => {
+  let n = 0;
+  const walk = (r) => { for (const e of r.querySelectorAll('*')) { if (e.tagName === 'MARK') n++; if (e.shadowRoot) walk(e.shadowRoot); } };
+  walk(document);
+  return n;
+})()`
+
+let previewServer = null
+let devChild = null
+let browser = null
+
+async function stopDevChild() {
+  if (!devChild || devChild.exitCode !== null) return
+  const exited = new Promise((r) => devChild.once('exit', r))
+  try { devChild.kill() } catch {}
+  const ok = await Promise.race([exited.then(() => true), sleep(3000).then(() => false)])
+  if (!ok) {
+    try { spawnSync('taskkill', ['/PID', String(devChild.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
+  }
+  devChild = null
+}
+
+async function main() {
+  if (!fs.existsSync(path.join(DOCS_DIST, 'index.html'))) throw new Error('docs/dist 未构建，请先 pnpm build')
+
+  // ── A. 构建产物 preview（搜索加载/重试/观察器、md alternate、下拉 pushState）──
+  const { startPreviewServer } = await import(pathToFileURL(path.join(DIST, 'preview.js')).href)
+  const previewPort = await findFreePort()
+  previewServer = await startPreviewServer({ distDir: DOCS_DIST, port: previewPort, host: '127.0.0.1' })
+  const base = `http://localhost:${previewPort}`
+
+  browser = await chromium.launch()
+
+  // A1：#6 预热与输入并发进入 ensurePagefind → options/init 只跑一次
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    const page = await ctx.newPage()
+    await page.route('**/pagefind/pagefind.js*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/javascript', body: MOCK_PAGEFIND_JS }),
+    )
+    await page.goto(`${base}/guide/configuration`, { waitUntil: 'networkidle' })
+    await page.click('#docs-search-trigger')
+    await page.waitForFunction(() => document.getElementById('docs-search-command')?.hasAttribute('open'))
+    await page.keyboard.type('容器') // 150ms 防抖后在 init 的 200ms 窗口内并发调用 ensurePagefind
+    await page.waitForFunction(() => (globalThis.__pfMock?.searches ?? 0) >= 1, null, { timeout: 10000 })
+    await sleep(300)
+    const m = await page.evaluate(() => globalThis.__pfMock)
+    check('Pagefind 并发预热+检索只执行一次 options 与 init', m.options === 1 && m.init === 1 && m.searches >= 1, JSON.stringify(m))
+    await ctx.close()
+  }
+
+  // A2：#1 dev 语义下首次 import 失败（503）后第二次自动重试成功（失败 Promise 不缓存）
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    const page = await ctx.newPage()
+    let pfRequests = 0
+    await page.route('**/pagefind/pagefind.js*', (route) => {
+      pfRequests++
+      if (pfRequests === 1) return route.fulfill({ status: 503, contentType: 'text/plain', body: 'index not ready yet' })
+      return route.fulfill({ status: 200, contentType: 'application/javascript', body: MOCK_PAGEFIND_JS })
+    })
+    await page.goto(`${base}/guide/configuration`, { waitUntil: 'networkidle' })
+    await page.evaluate(() => {
+      // 打开 dev 搜索重试语义标记（data-search-dev 为 layout 在 dev 写入的同一属性）
+      document.getElementById('docs-search-command')?.setAttribute('data-search-dev', '')
+    })
+    await page.click('#docs-search-trigger')
+    await page.waitForFunction(() => document.getElementById('docs-search-command')?.hasAttribute('open'))
+    await sleep(400) // 给首次预热失败留够时间落定
+    await page.keyboard.type('容器')
+    await page.waitForFunction(() => (globalThis.__pfMock?.searches ?? 0) >= 1, null, { timeout: 10000 }).catch(() => {})
+    await sleep(300)
+    const m = await page.evaluate(() => globalThis.__pfMock ?? null)
+    check('dev 搜索首次索引 503 失败后重试重新拉取并检索成功（pfRequests=2 且 search 执行）', pfRequests === 2 && m !== null && m.searches >= 1, `requests=${pfRequests} mock=${JSON.stringify(m)}`)
+
+    // A3：#5 懒加载升级后观察器已挂载：模拟组件重渲染把描述节点清空为无 <mark> 文本 → 自动补回高亮
+    const beforeMarks = await page.evaluate(deepCount)
+    await page.evaluate(() => {
+      const nodes = []
+      const walk = (r) => { for (const e of r.querySelectorAll('[part="option-desc"]')) nodes.push(e); for (const e of r.querySelectorAll('*')) if (e.shadowRoot) walk(e.shadowRoot) }
+      walk(document)
+      globalThis.__descCount = nodes.length
+      for (const d of nodes) {
+        // 模拟组件重渲染写回纯文本描述（移除已应用标记、清空子节点）
+        d.removeAttribute('data-docs-excerpt-applied')
+        d.textContent = d.textContent.replace(/容器/g, '容器')
+      }
+    })
+    await sleep(400)
+    const afterMarks = await page.evaluate(deepCount)
+    const descCount = await page.evaluate(() => globalThis.__descCount)
+    check('摘要高亮观察器在懒加载后已挂到真实结果树（重渲染清掉后自动补回 <mark>）', beforeMarks >= 1 && descCount >= 1 && afterMarks >= beforeMarks, `before=${beforeMarks} after=${afterMarks} desc=${descCount}`)
+    await ctx.close()
+  }
+
+  // A4：#2 SPA 换页后 head 的 markdown 镜像 alternate href 与新页一致
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    const page = await ctx.newPage()
+    await page.goto(`${base}/`, { waitUntil: 'networkidle' })
+    await page.evaluate(() => { window.__altKeep = '1' })
+    await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/guide/getting-started"]')
+    await page.waitForFunction(() => location.pathname === '/guide/getting-started' && document.querySelector('main h1') !== null, null, { timeout: 10000 })
+    await sleep(300)
+    const domHrefs = await page.$$eval('link[rel="alternate"][type="text/markdown"]', (els) => els.map((e) => e.getAttribute('href')))
+    const freshHtml = await (await fetch(`${base}/guide/getting-started`)).text()
+    const expectedHrefs = [...freshHtml.matchAll(/<link rel="alternate" type="text\/markdown" href="([^"]+)"[^>]*>/g)].map((m) => m[1])
+    const kept = await page.evaluate(() => window.__altKeep === '1')
+    check('SPA 换页后 head 的 markdown 镜像 alternate 同步为新页 href（无旧页残留）', kept && domHrefs.length === expectedHrefs.length && domHrefs.every((h, i) => h === expectedHrefs[i]) && domHrefs.length >= 1, `dom=${JSON.stringify(domHrefs)} expected=${JSON.stringify(expectedHrefs)}`)
+    await ctx.close()
+  }
+
+  // A5：#4 顶栏分组下拉鼠标点击与键盘 Enter：pushState 各仅 1 次
+  for (const mode of ['mouse', 'keyboard']) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const page = await ctx.newPage()
+    await page.goto(`${base}/`, { waitUntil: 'networkidle' })
+    await page.evaluate(() => {
+      window.__pushCount = 0
+      const orig = history.pushState.bind(history)
+      history.pushState = (...args) => { window.__pushCount++; return orig(...args) }
+    })
+    // 顶栏「示例」分组按钮（键盘路径用已验证的 Enter 打开 → ↓ 首项 → Enter 选中序列）
+    if (mode === 'mouse') {
+      await page.locator('.docs-topbar .docs-nav-dropdown button').first().click()
+      await page.waitForTimeout(500)
+      await page.getByRole('menuitem', { name: '组件演示' }).click()
+    } else {
+      await page.locator('.docs-topbar .docs-nav-dropdown button').first().focus()
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(400)
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('Enter')
+    }
+    await page.waitForFunction(() => location.pathname === '/components/demo', null, { timeout: 10000 })
+    await sleep(500)
+    const pushCount = await page.evaluate(() => window.__pushCount)
+    check(`顶栏分组下拉（${mode === 'mouse' ? '鼠标点击' : '键盘导航'}）跳转仅 pushState 1 次`, pushCount === 1, `pushCount=${pushCount} path=/components/demo`)
+    await ctx.close()
+  }
+
+  await browser.close()
+  browser = null
+  previewServer.close()
+  previewServer.closeAllConnections?.()
+  previewServer = null
+
+  // ── B. dev 下预取缓存失效（#3）：先预取 /page-b 再改磁盘文件，点击须拿到新内容 ──
+  const CONTENT = path.join(TMP, 'content')
+  fs.mkdirSync(CONTENT, { recursive: true })
+  fs.writeFileSync(path.join(TMP, 'package.json'), JSON.stringify({ name: 'review-reg-tmp', private: true, type: 'module' }, null, 2), 'utf8')
+  fs.symlinkSync(path.join(ROOT, 'docs', 'node_modules'), path.join(TMP, 'node_modules'), 'junction')
+  fs.writeFileSync(
+    path.join(TMP, 'oaspress.config.ts'),
+    [
+      "import type { DocsConfig } from 'oaspress'",
+      'export default {',
+      "  title: '缓存失效测试',",
+      "  contentDir: './content',",
+      "  sidebar: [{ text: '组', items: [{ text: '首页', link: '/' }, { text: '第二页', link: '/page-b' }] }],",
+      '} satisfies DocsConfig',
+      '',
+    ].join('\n'),
+    'utf8',
+  )
+  fs.writeFileSync(path.join(CONTENT, 'index.md'), '---\ntitle: 首页\n---\n\n# 首页\n\n起点。\n', 'utf8')
+  fs.writeFileSync(path.join(CONTENT, 'page-b.md'), '---\ntitle: 第二页\n---\n\n# 第二页\n\nOLD_B_CONTENT_MARKER\n', 'utf8')
+
+  const devPort = await findFreePort()
+  devChild = spawn(process.execPath, [CLI, 'dev', '--config', path.join(TMP, 'oaspress.config.ts'), '--port', String(devPort), '--host', '127.0.0.1'], { cwd: TMP, stdio: ['ignore', 'pipe', 'pipe'] })
+  const devBase = `http://localhost:${devPort}`
+  check('临时 dev server 就绪（/ 200）', await waitHttp(`${devBase}/`))
+
+  browser = await chromium.launch()
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
+  await page.goto(`${devBase}/`, { waitUntil: 'networkidle' })
+
+  // 真实触发悬停预取，确保 /page-b 已进 router 的 HTML 缓存
+  const prefetchResp = page.waitForResponse((r) => r.url().includes('/page-b') && r.request().resourceType() === 'fetch' && r.status() === 200, { timeout: 15000 })
+  await page.locator('#docs-nav-desktop a.oas-sidenav-link[href="/page-b"]').dispatchEvent('pointerenter')
+  await prefetchResp
+  await sleep(300) // 等 prefetch .then 写 cache 完成
+
+  // 修改磁盘上的 page-b.md 并确认 dev 服务端已渲染出新内容
+  fs.writeFileSync(path.join(CONTENT, 'page-b.md'), '---\ntitle: 第二页\n---\n\n# 第二页\n\nNEW_B_CONTENT_UPDATED\n', 'utf8')
+  await (async () => {
+    const end = Date.now() + 15000
+    while (Date.now() < end) {
+      try { const r = await fetch(`${devBase}/page-b`, { cache: 'no-store' }); if (r.status === 200 && (await r.text()).includes('NEW_B_CONTENT_UPDATED')) return } catch {}
+      await sleep(200)
+    }
+    throw new Error('dev 服务端未在限时内渲染出修改后的 page-b 内容')
+  })()
+  // 等浏览器收到 content-changed 并完成缓存失效（当前页原地刷新完成）
+  await sleep(1500)
+
+  await page.evaluate(() => { window.__cacheSpaMarker = 'kept' })
+  await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/page-b"]')
+  await page.waitForFunction(() => location.pathname === '/page-b' && document.querySelector('main h1') !== null, null, { timeout: 10000 })
+  await sleep(500)
+  const state = await page.evaluate(() => ({
+    hasNew: document.querySelector('main')?.textContent?.includes('NEW_B_CONTENT_UPDATED') ?? false,
+    hasOld: document.querySelector('main')?.textContent?.includes('OLD_B_CONTENT_MARKER') ?? false,
+    spa: window.__cacheSpaMarker === 'kept',
+  }))
+  check('dev 预取过其它页后发生内容变更：点击跳转拿到新内容而非旧预取缓存', state.hasNew && !state.hasOld, JSON.stringify(state))
+
+  const failed = results.filter((r) => !r.ok)
+  console.log(`\n[review-regression] 结果：${results.length - failed.length}/${results.length} 通过`)
+  if (failed.length) process.exitCode = 1
+}
+
+let exitCode = 0
+try {
+  await main()
+  exitCode = process.exitCode ?? 0
+} catch (error) {
+  console.error('[review-regression] 异常：', error)
+  exitCode = 1
+} finally {
+  if (browser) await browser.close().catch(() => {})
+  if (previewServer) {
+    previewServer.close()
+    previewServer.closeAllConnections?.()
+  }
+  await stopDevChild()
+  try { fs.unlinkSync(path.join(TMP, 'node_modules')) } catch {}
+  try { fs.rmSync(TMP, { recursive: true, force: true }) } catch {}
+  const cleaned = !fs.existsSync(TMP)
+  const sharedIntact = fs.existsSync(path.join(ROOT, 'docs', 'node_modules', '@oas-ui', 'theme'))
+  console.log(`[review-regression] 临时目录清理=${cleaned}，共享依赖完好=${sharedIntact}`)
+  if (!cleaned || !sharedIntact) exitCode = 1
+  process.exit(exitCode)
+}

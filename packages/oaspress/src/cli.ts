@@ -64,6 +64,7 @@ interface InitArgs {
 /** 解析 init 子命令参数：一个位置参数目录 + --title <标题> + --force。 */
 function parseInitArgs(args: string[]): InitArgs {
   const result: InitArgs = { dir: '.', force: false }
+  let dirSet = false
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
     if (arg === '--title') {
@@ -76,10 +77,11 @@ function parseInitArgs(args: string[]): InitArgs {
       result.force = true
     } else if (arg.startsWith('--')) {
       throw new Error(`init 不支持选项：${arg}（可用：[dir] --title <标题> --force）`)
-    } else if (result.dir !== '.') {
+    } else if (dirSet) {
       throw new Error('init 只接受一个目录参数')
     } else {
       result.dir = arg
+      dirSet = true
     }
   }
   return result

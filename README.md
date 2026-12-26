@@ -124,7 +124,7 @@ pnpm build      # 构建框架包 + 示例站（产出 docs/dist）
 pnpm preview    # http://localhost:4181 预览构建产物
 pnpm dev        # http://localhost:4180 开发模式（md 改动原地热更新，dev 搜索可用）
 pnpm typecheck
-pnpm test       # 构建 + 类型检查 + dev 内容/配置热重载 / host 绑定 / preview 交互回归
+pnpm test       # 构建 + 类型检查 + 内容/配置热重载 + host + preview 交互 + 性能预算 + Node 兼容 + pack 安装 + 页面元信息 + 死链 + 审核回归
 pnpm test:a11y  # axe 全页无障碍门禁（light / dark 等）
 ```
 
@@ -815,7 +815,8 @@ typescript 判 ts，默认 js；多个脚本按出现顺序合并展示；`src=`
 `custom-page.html` → `/custom-page`，正文原样进入
 `.docs-content`，可写原生元素与 `<script>`（SPA 换页后重新执行）；
 `assets/client.ts` 是可选的高级自定义客户端入口
-（缺省时框架自动加载包内客户端运行时：按需注册 oas-ui 组件、载入
+（自定义时框架仍自动加载包内基线样式与可选 `assets/site.css`，仅客户端 JS 启动编排交给你；
+缺省时框架自动加载包内客户端运行时：按需注册 oas-ui 组件、载入
 `@oas-ui/theme` token 与包内基线样式、主题切换与壳层交互；侧栏导航由
 `@oas-ui/ui/navigation/sidenav` 接管的 `<oas-sidenav>` SSR 直出子树自治）。
 站点自定义入口文件必须用**子路径按需导入**（如 `import '@oas-ui/ui/basic/button'`），

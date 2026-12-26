@@ -1,14 +1,15 @@
 /**
  * 客户端入口插件（dev 与 build 共用同一工厂，行为严格一致）：
  *
- * - 默认路径（外部用户零配置）：生成虚拟模块 `virtual:oaspress-client`——
- *   依次静态导入 ① 包内基线样式 `dist/styles.css`、② 可选用户 `assets/site.css`
- *   （排在基线之后，纯 CSS 覆写）；③ 显式调用包内客户端启动函数
- *   `bootDocsClient()`（`dist/client/entry.js` 导出，不在模块顶层自启，
- *   保证自定义入口分支可复用同一函数且不重复启动）。
- * - 高级路径：站点存在 `assets/client.ts` 时，虚拟模块退化为对该文件的副作用
- *   导入——用户文件完全接管客户端逻辑（可 `import { bootDocsClient } from
- *   'oaspress/client'` 并自行编排），框架不隐式注入任何客户端行为。
+ * - 样式加载两分支统一：虚拟模块总是先静态导入 ① 包内基线样式 `dist/styles.css`
+ *   与 ② 可选用户 `assets/site.css`（排在基线之后可覆写），再接入客户端脚本——
+ *   保证自定义 `assets/client.ts` 分支在 dev（/docs.css）与 build（manifest entry.css）
+ *   下都带完整基线样式与覆写，级联顺序一致。
+ * - 默认脚本路径（站点无自定义入口）：静态导入包内 `dist/client/entry.js` 的
+ *   `bootDocsClient` 并显式调用一次（该模块只导出幂等函数、不在顶层自启）。
+ * - 自定义脚本路径（站点存在 `assets/client.ts`）：在上述样式导入之后副作用导入
+ *   用户文件——用户接管客户端 JS 启动逻辑（可 `import { bootDocsClient } from
+ *   'oaspress/client'` 并自行编排扩展），框架不隐式调用 `bootDocsClient()`。
  * - 包内文件路径一律以编译产物（`dist/`）为基准，用 `import.meta.url` 解析，
  *   与 Node 侧消费方式（CLI / loadConfig / buildSite）的运行位置无关。
  */
@@ -54,19 +55,22 @@ function toImportPath(p: string): string {
  * 绝对路径经正斜杠归一 + JSON.stringify 写进模块源码，即合法字符串字面量。
  */
 function virtualClientModuleCode(contentDir: string): string {
-  const userEntry = userClientEntryPath(contentDir)
-  if (existsSync(userEntry)) {
-    // 分支 A：站点自定义入口完全接管客户端逻辑（框架不隐式注入任何行为）
-    return `import ${JSON.stringify(toImportPath(userEntry))}\n`
-  }
-  // 分支 B：默认入口（零客户端文件）——基线样式 → 可选用户覆写 → 显式启动
+  // 两个分支共有的样式导入：基线样式在前、可选用户 site.css 覆写在后
   const lines: string[] = [`import ${JSON.stringify(toImportPath(packageStylesPath()))}`]
   const siteCss = userSiteCssPath(contentDir)
   if (existsSync(siteCss)) lines.push(`import ${JSON.stringify(toImportPath(siteCss))}`)
-  lines.push(
-    `import { bootDocsClient } from ${JSON.stringify(toImportPath(packageClientEntryPath()))}`,
-    'void bootDocsClient()',
-  )
+
+  const userEntry = userClientEntryPath(contentDir)
+  if (existsSync(userEntry)) {
+    // 分支 A：自定义入口接管 JS 启动逻辑（基线与覆写样式已在上方加载，框架不隐式调 boot）
+    lines.push(`import ${JSON.stringify(toImportPath(userEntry))}`)
+  } else {
+    // 分支 B：默认入口——显式调用包内幂等启动函数
+    lines.push(
+      `import { bootDocsClient } from ${JSON.stringify(toImportPath(packageClientEntryPath()))}`,
+      'void bootDocsClient()',
+    )
+  }
   return lines.join('\n') + '\n'
 }
 

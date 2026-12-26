@@ -19,7 +19,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -353,6 +353,83 @@ async function main() {
   check('init：--force 后不再含哨兵', !fs.readFileSync(path.join(conflictDir, 'package.json'), 'utf8').includes('sentinel'))
   const helpRun = spawnSync(process.execPath, [CLI, '--help'], { encoding: 'utf8', shell: false, timeout: 30_000 })
   check('--help 输出含 init 说明', helpRun.stdout.includes('oaspress init'))
+
+  // ── 9. init 特殊字符标题 YAML 安全 + 重复位置参数拒绝 ──
+  const yamlTitleDir = path.join(TMP, 'init-yaml-title')
+  const specialTitle = '示例: 站点 #一'
+  const ytRun = spawnSync(process.execPath, [CLI, 'init', yamlTitleDir, '--title', specialTitle], { encoding: 'utf8', shell: false, timeout: 60_000 })
+  check('init：带冒号空格与 # 的 --title 生成成功 exit 0', ytRun.status === 0, (ytRun.stdout + ytRun.stderr).slice(0, 200))
+  const distDirAbs = path.join(ROOT, 'packages', 'oaspress', 'dist')
+  const { loadConfig: loadCfgFn } = await import(pathToFileURL(path.join(distDirAbs, 'config.js')).href)
+  const { parseFrontmatter: parseFmFn } = await import(pathToFileURL(path.join(distDirAbs, 'markdown.js')).href)
+  let yamlTitleOk = false
+  let yamlTitleDetail = ''
+  try {
+    const loadedSpecial = await loadCfgFn(path.join(yamlTitleDir, 'oaspress.config.ts'), yamlTitleDir)
+    const fm = parseFmFn(fs.readFileSync(path.join(yamlTitleDir, 'index.md'), 'utf8'))
+    yamlTitleOk = loadedSpecial.config.title === specialTitle && fm.data.description.includes(specialTitle)
+    yamlTitleDetail = JSON.stringify({ title: loadedSpecial.config.title, desc: fm.data.description })
+  } catch (e) {
+    yamlTitleDetail = String(e?.message ?? e)
+  }
+  check('init：特殊字符 --title 生成的配置与首页 YAML frontmatter 均解析正确且原样保留', yamlTitleOk, yamlTitleDetail)
+  const twoPosRun = spawnSync(process.execPath, [CLI, 'init', '.', 'second-dir'], { cwd: TMP, encoding: 'utf8', shell: false, timeout: 30_000 })
+  check('init：显式传 . 后再传第二个位置目录被拒绝（退出码非 0）', twoPosRun.status !== 0, `status=${twoPosRun.status}`)
+
+  // ── 10. 自定义 assets/client.ts 入口：build 产物仍含基线 CSS 与 site.css 覆写 ──
+  // 回归此前「自定义 client.ts 分支只打包用户 import，导致 build 丢基线 CSS」缺陷
+  fs.mkdirSync(path.join(SITE, 'assets'), { recursive: true })
+  fs.writeFileSync(
+    path.join(SITE, 'assets', 'client.ts'),
+    [
+      "import { bootDocsClient } from 'oaspress/client'",
+      "window.__customBootMarker = 'custom-ok'",
+      'await bootDocsClient()',
+      '',
+    ].join('\n'),
+    'utf8',
+  )
+  fs.writeFileSync(path.join(SITE, 'assets', 'site.css'), ':root { --docs-custom-flag: 42; }\n', 'utf8')
+  const customBuildRun = spawnSync(process.execPath, [siteCli, 'build'], { cwd: SITE, encoding: 'utf8', shell: false, timeout: 180_000 })
+  check('自定义 client.ts：外部站点 build exit 0（含默认死链检查）', customBuildRun.status === 0, (customBuildRun.stdout + customBuildRun.stderr).slice(-400))
+  const builtCssText = fs.readdirSync(path.join(SITE, 'dist', 'assets'))
+    .filter((f) => f.endsWith('.css'))
+    .map((f) => fs.readFileSync(path.join(SITE, 'dist', 'assets', f), 'utf8'))
+    .join('\n')
+  const baseIdx = builtCssText.indexOf('.docs-social-link')
+  const overrideIdx = builtCssText.indexOf('--docs-custom-flag')
+  check('自定义 client.ts：build 产物 CSS 同时含基线样式与 site.css 覆写且顺序正确（基线在前）', baseIdx >= 0 && overrideIdx >= 0 && baseIdx < overrideIdx, `baseIdx=${baseIdx} overrideIdx=${overrideIdx}`)
+
+  const customPreviewPort = await findFreePort()
+  const customPreview = spawnNode([siteCli, 'preview', '--port', String(customPreviewPort), '--host', '127.0.0.1'], SITE, 'preview-custom')
+  const customReady = await waitForHttp(`http://127.0.0.1:${customPreviewPort}/`)
+  check('自定义 client.ts：preview 就绪（/ 200）', customReady !== null)
+  if (customReady !== null) {
+    const browser = await chromium.launch()
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
+      const errors = []
+      page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`))
+      page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${m.type()}: ${m.text()}`) })
+      await page.goto(`http://127.0.0.1:${customPreviewPort}/`, { waitUntil: 'networkidle' })
+      const state = await page.evaluate(() => {
+        const shell = document.querySelector('.docs-shell')
+        const rect = shell?.getBoundingClientRect()
+        return {
+          marker: window.__customBootMarker,
+          flag: getComputedStyle(document.documentElement).getPropertyValue('--docs-custom-flag').trim(),
+          shellH: rect?.height ?? 0,
+          bg: getComputedStyle(document.body).backgroundColor,
+          navEnhanced: document.querySelector('oas-sidenav')?.classList.contains('is-enhanced') ?? false,
+        }
+      })
+      check('自定义 client.ts：preview 浏览器自定义入口执行且基线布局/主题样式完整不裸奔', state.marker === 'custom-ok' && state.flag === '42' && state.shellH > 200 && !['', 'rgba(0, 0, 0, 0)', 'transparent'].includes(state.bg) && state.navEnhanced, JSON.stringify(state))
+      check('自定义 client.ts：preview 页面 console 零告警 + 无 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '))
+    } finally {
+      await browser.close().catch(() => {})
+    }
+  }
+  await stopAllChildren()
 
   console.log(`\n[pack-smoke] 结果：${fails.length === 0 ? '全部通过' : fails.length + ' 项失败'}`)
   if (fails.length > 0) exitCode = 1

@@ -42,6 +42,16 @@ let renderedPath = typeof location === 'undefined' ? '' : location.pathname + lo
 /** 同一 URL 的在途 HTML 请求（预取与点击并发时复用同一 Promise，只发一次网络请求） */
 const inflightFetches = new Map<string, Promise<string | null>>()
 
+/** 缓存代数：内容变更清空缓存时自增，防止在途预取/导航的迟到响应把旧 HTML 重新写回缓存 */
+let cacheEpoch = 0
+
+/** 清空全部预取/访问缓存与在途复用表（dev 任意页面内容变更后调用，保证跳转到其它页也拿新 HTML） */
+export function invalidatePageCache(): void {
+  cacheEpoch++
+  cache.clear()
+  inflightFetches.clear()
+}
+
 /** 缓存 key：origin + pathname + search（hash 不参与） */
 function cacheKey(url: URL): string {
   return url.origin + url.pathname + url.search
@@ -191,7 +201,7 @@ function reviveScripts(container: ParentNode): void {
 /**
  * SPA 换页后同步 head 元信息：description、canonical、hreflang alternates、
  * Open Graph、Twitter card 与 JSON-LD（新页缺失则移除；当前页缺失而新页有则补建）。
- * md 镜像 alternate（type="text/markdown"）不随换页变化，无需同步。
+ * md 镜像 alternate（type="text/markdown"）的 href 逐页不同，随换页同步重建。
  */
 function syncHeadMeta(doc: Document): void {
   const metaKeys: Array<['name' | 'property', string]> = [
@@ -241,6 +251,19 @@ function syncHeadMeta(doc: Document): void {
     link.setAttribute('hreflang', incoming.getAttribute('hreflang') ?? '')
     link.setAttribute('href', incoming.getAttribute('href') ?? '')
     document.head.append(link)
+  }
+
+  // 每页 markdown 镜像 alternate：href 逐页不同（如 /index.md vs /components/demo.md），
+  // SPA 换页按新文档重建（新页无镜像如 404 时移除，不残留上一页链接）
+  for (const current of Array.from(
+    document.head.querySelectorAll('link[rel="alternate"][type="text/markdown"]'),
+  )) {
+    current.remove()
+  }
+  for (const incoming of Array.from(
+    doc.head.querySelectorAll('link[rel="alternate"][type="text/markdown"]'),
+  )) {
+    document.head.append(incoming.cloneNode(true))
   }
 
   const incomingLd = doc.head.querySelector('script[type="application/ld+json"]')
@@ -569,14 +592,18 @@ function fetchHtmlShared(url: URL): Promise<string | null> {
 }
 
 async function navigate(url: URL, options: { push: boolean }): Promise<void> {
-  // 同页（pathname + search 一致，含 hash 变化）：只更新历史与滚动，不重取
+  // 同页（pathname + search 一致，含 hash 变化）：只更新历史与滚动，不重取；
+  // 地址栏已是目标 URL 时不重复 pushState（防御双入口并发触发产生重复历史条目）
   if (url.pathname + url.search === renderedPath) {
-    if (options.push) history.pushState({ oaspress: true }, '', url.href)
+    const alreadyAtUrl =
+      url.pathname + url.search === location.pathname + location.search && url.hash === location.hash
+    if (options.push && !alreadyAtUrl) history.pushState({ oaspress: true }, '', url.href)
     scrollToTarget(url)
     return
   }
 
   const seq = ++navigationSeq
+  const epoch = cacheEpoch
   currentFetch?.abort()
   currentFetch = null
 
@@ -591,8 +618,11 @@ async function navigate(url: URL, options: { push: boolean }): Promise<void> {
     }
     if (seq !== navigationSeq) return // 期间发起了更新的导航：丢弃本次结果
     html = fetched
-    cache.set(key, html)
-    trimCache()
+    // 仅缓存代数未变时写入缓存（若期间发生内容变更整表失效，不把旧响应写回）
+    if (epoch === cacheEpoch) {
+      cache.set(key, html)
+      trimCache()
+    }
   }
 
   const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -622,8 +652,9 @@ function maybePrefetch(anchor: HTMLAnchorElement): void {
   if (!url) return
   const key = cacheKey(url)
   if (cache.has(key) || inflightFetches.has(key)) return
+  const epoch = cacheEpoch
   void fetchHtmlShared(url).then((html) => {
-    if (html === null) return
+    if (html === null || epoch !== cacheEpoch) return
     cache.set(key, html)
     trimCache()
   })

@@ -42,7 +42,7 @@ Peer 依赖（宿主需自行安装）：
 的加载顺序）。两个可选出口：
 
 - **样式覆写**：放 `assets/site.css`（排在基线之后加载，纯 CSS 覆写，无需复制框架文件）；
-- **高级自定义入口**：放 `assets/client.ts` 完全接管客户端逻辑（可与包内启动函数组合）：
+- **高级自定义入口**：放 `assets/client.ts` 接管客户端 JS 启动逻辑（基线样式与 `assets/site.css` 仍由框架自动加载；可与包内启动函数组合）：
 
   ```ts
   import { bootDocsClient } from 'oaspress/client'
@@ -57,6 +57,7 @@ Peer 依赖（宿主需自行安装）：
 oaspress dev     [--config <path>] [--port <n>] [--host <addr>]   # 开发服务器（默认端口 4180）
 oaspress build   [--config <path>]                                # 构建静态站点到输出目录
 oaspress preview [--config <path>] [--port <n>] [--host <addr>]   # 预览构建产物（默认端口 4181）
+oaspress init    [dir] [--title <标题>] [--force]                 # 生成新站骨架（缺省当前目录，冲突需 --force）
 ```
 
 - `--host <addr>`：监听地址，默认 `'localhost'`（仅本机回环）；`--host 0.0.0.0` 或裸 `--host` 开放局域网访问，`--host` 优先于配置的 `host`。

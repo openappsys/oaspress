@@ -21,7 +21,7 @@ import '@oas-ui/ui/navigation/breadcrumb'
 import '@oas-ui/ui/navigation/sidenav'
 import '@oas-ui/theme'
 import { defineDocsDemoElement } from './demo-element.js'
-import { bootRouter, localeKeyFromPathname, navigateTo, refreshCurrentPageAsync } from './router.js'
+import { bootRouter, invalidatePageCache, localeKeyFromPathname, navigateTo, refreshCurrentPageAsync } from './router.js'
 import { bootSearch, resetSearchIndex } from './search.js'
 import { MOON_ICON_SVG, SUN_ICON_SVG } from '../theme-icons.js'
 import {
@@ -529,6 +529,8 @@ function bootNavDropdowns(): void {
 function bootDevContentHotReload(): void {
   if (import.meta.hot === undefined) return
   import.meta.hot.on('oaspress:content-changed', () => {
+    // 任何页面内容变更都可能使预取缓存里的其它页过期：先整表失效再原地刷新当前页
+    invalidatePageCache()
     refreshCurrentPageAsync()
     // 索引随内容变更在 dev 侧重建：丢弃当前实例，下次检索拉新索引
     resetSearchIndex()

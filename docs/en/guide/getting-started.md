@@ -112,7 +112,7 @@ Then do two things:
 
 ::: tip Optional overrides and custom entry
 - **Style overrides**: put an optional `assets/site.css` — it loads after the built-in baseline styles, plain CSS overrides (custom properties / selector overrides), no framework files to copy.
-- **Advanced custom client entry**: put an optional `assets/client.ts` — it takes over the client logic entirely and can compose with the built-in bootstrap:
+- **Advanced custom client entry**: put an optional `assets/client.ts` — it takes over client JS bootstrap and can compose with the built-in bootstrap (baseline styles and `assets/site.css` are still loaded automatically):
 
   ```ts
   import { bootDocsClient } from 'oaspress/client'
@@ -121,7 +121,7 @@ Then do two things:
   // Register your own extensions here (custom elements, event listeners, …)
   ```
 
-  When this file exists, the framework no longer injects any client behavior implicitly (baseline styles are still provided via `/docs.css` and the build stylesheet, so the page never renders unstyled).
+  When this file exists, the framework stops calling `bootDocsClient()` implicitly (baseline styles are still provided via `/docs.css` and the build stylesheet, so the page never renders unstyled).
 :::
 
 ### On-demand loading of content components

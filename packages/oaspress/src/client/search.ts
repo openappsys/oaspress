@@ -116,7 +116,10 @@ let pagefindModule: PagefindApi | null = null
 let pagefindReady = false
 /** 永久失败（build 产物索引确实缺失 / 加载持续失败）：不再重试，空态给「加载失败」。 */
 let pagefindFailed = false
-let pagefindLoading: Promise<boolean> | null = null
+/** 共享加载+初始化 Promise：包住 import + options + init 全流程，并发预热/检索只初始化一次 */
+let pagefindLoading: Promise<PagefindApi | null> | null = null
+/** 实例代数：reset 自增使在途旧加载结果落地时不覆写新实例状态 */
+let pagefindGen = 0
 let pagefindBaseUrl = '/'
 
 /** dev 模式标记（layout 在 dev 给搜索命令写 data-search-dev）：失败可重试。 */
@@ -135,17 +138,23 @@ function markLoadFailure(): void {
   if (!isDevSearch()) pagefindFailed = true
 }
 
-/** 动态加载索引入口并初始化（幂等）；失败标记 failed 并降级为空态提示，不抛错。 */
-async function ensurePagefind(): Promise<PagefindApi | null> {
-  if (pagefindFailed) return null
-  if (pagefindModule !== null && pagefindReady) return pagefindModule
-  if (pagefindModule === null) {
-    if (pagefindLoading === null) {
-      pagefindLoading = (async () => {
+/**
+ * 动态加载索引入口并完成 options + init（共享一个 Promise，严格只初始化一次）：
+ * 成功缓存模块与就绪态；失败（含 dev 索引未就绪窗口期）不缓存失败结果，自动释放
+ * pagefindLoading 占位允许下次调用重新加载/重试；仅 build 持续失败置永久 pagefindFailed。
+ */
+function ensurePagefind(): Promise<PagefindApi | null> {
+  if (pagefindFailed) return Promise.resolve(null)
+  if (pagefindModule !== null && pagefindReady) return Promise.resolve(pagefindModule)
+  if (pagefindLoading === null) {
+    const gen = pagefindGen
+    const task = (async (): Promise<PagefindApi | null> => {
+      let mod = pagefindModule
+      if (mod === null) {
         const raw = commandEl()?.getAttribute('data-search-src') ?? ''
         if (raw === '') {
           markLoadFailure()
-          return false
+          return null
         }
         // data-search-src 是页面相对路径（布局按页面深度写 rel 前缀）：原生 import()
         // 以模块自身 URL 为基准解析相对路径，须先按页面 URL 解析成绝对地址
@@ -154,43 +163,59 @@ async function ensurePagefind(): Promise<PagefindApi | null> {
           src = new URL(raw, location.href).href
         } catch {
           markLoadFailure()
-          return false
+          return null
         }
         pagefindBaseUrl = baseUrlFromSrc(src)
         try {
           // 运行时加载构建产物内的索引入口：不进客户端包（@vite-ignore 保持原样）
-          pagefindModule = (await import(/* @vite-ignore */ src)) as PagefindApi
-          return true
+          mod = (await import(/* @vite-ignore */ src)) as PagefindApi
         } catch {
           markLoadFailure()
-          return false
+          return null
         }
-      })()
-    }
-    if (!(await pagefindLoading)) return null
+      }
+      try {
+        await mod.options({ baseUrl: pagefindBaseUrl })
+        await mod.init()
+      } catch {
+        markLoadFailure()
+        return null
+      }
+      // 若加载途中实例被 reset（语言切换 / 内容热更新），旧实例不落地并销毁，返回 null 让下次重试
+      if (gen !== pagefindGen) {
+        void Promise.resolve(mod.destroy()).catch(() => {})
+        return null
+      }
+      pagefindModule = mod
+      pagefindReady = true
+      return mod
+    })()
+    pagefindLoading = task
+    // 失败（resolve null 或 reject）自动释放占位 Promise：下次调用重新发起，不永久卡死
+    void task.then(
+      (result) => {
+        if (result === null && pagefindLoading === task) pagefindLoading = null
+      },
+      () => {
+        if (pagefindLoading === task) pagefindLoading = null
+      },
+    )
   }
-  const mod = pagefindModule!
-  try {
-    await mod.options({ baseUrl: pagefindBaseUrl })
-    await mod.init()
-  } catch {
-    markLoadFailure()
-    return null
-  }
-  pagefindReady = true
-  return mod
+  return pagefindLoading
 }
 
 /**
  * 销毁当前 Pagefind 实例：下次检索按当前索引产物重建（dev 内容变更后新索引
  * 由中间件 no-store 提供，重建实例即重新拉取，已打开的页面也能命中新内容）。
+ * 无条件清空加载占位与代数（即便模块尚未加载完成，也不残留已完成的失败 Promise）。
  */
 function resetPagefindInstance(): void {
-  if (pagefindModule === null) return
+  pagefindGen++
   pagefindReady = false
   pagefindLoading = null
-  void Promise.resolve(pagefindModule.destroy()).catch(() => {})
+  const prev = pagefindModule
   pagefindModule = null
+  if (prev !== null) void Promise.resolve(prev.destroy()).catch(() => {})
 }
 
 /** dev 内容变更后调用（client.ts 的 HMR 事件）：丢弃实例 + 失败标记，允许重试。 */
@@ -433,6 +458,9 @@ function onOpenChange(event: Event): void {
   if (!detail?.open) return
   const command = commandEl()
   if (command === null) return
+  // 弹层已打开（组件已升级）：补挂摘要观察器并兜底重放高亮（覆盖懒加载后首次打开）
+  attachExcerptObserver()
+  scheduleAttachExcerptObserver()
   // 打开即给空态：索引缺失（dev）给不可用提示，否则给输入提示并后台预热索引
   if (!command.hasAttribute('data-search-src')) {
     command.setAttribute('items', '[]')
@@ -479,6 +507,9 @@ function onDocumentClick(event: MouseEvent): void {
 async function openSearchOverlay(): Promise<void> {
   await ensureCommand()
   commandEl()?.setAttribute('open', '')
+  // 懒加载后 shadowRoot 已就绪：立即挂一次并在下一帧补挂（覆盖组件首帧渲染 portal 的场景）
+  attachExcerptObserver()
+  scheduleAttachExcerptObserver()
 }
 
 /**
@@ -494,17 +525,31 @@ function onDocumentKeydown(event: KeyboardEvent): void {
   void openSearchOverlay()
 }
 
-/** 摘要高亮重应用兜底：组件 shadow 内任何重渲染（slot 更新 / 重渲染路径）后重放。 */
+/** 摘要高亮重应用兜底：组件 shadow 与 portal 宿主 shadow 内重渲染后重放（fillExcerpt 自带已应用标记防回路）。 */
 let excerptObserver: MutationObserver | null = null
+const observedExcerptRoots = new WeakSet<ShadowRoot>()
 
 function attachExcerptObserver(): void {
-  const root = commandEl()?.shadowRoot
-  if (root === null || root === undefined || excerptObserver !== null) return
-  excerptObserver = new MutationObserver(() => {
-    // fillExcerpt 带 dataset 标记（已应用即跳过），不会与观察器形成回路
+  const roots: Array<ShadowRoot | null> = [commandEl()?.shadowRoot ?? null]
+  for (const host of document.querySelectorAll('[data-oas-command-portal]')) {
+    roots.push(host.shadowRoot)
+  }
+  const validRoots = roots.filter((r): r is ShadowRoot => r !== null)
+  if (validRoots.length === 0) return
+  excerptObserver ??= new MutationObserver(() => {
     applyExcerpts()
   })
-  excerptObserver.observe(root, { childList: true, subtree: true })
+  for (const root of validRoots) {
+    if (!observedExcerptRoots.has(root)) {
+      excerptObserver.observe(root, { childList: true, subtree: true })
+      observedExcerptRoots.add(root)
+    }
+  }
+  applyExcerpts()
+}
+
+function scheduleAttachExcerptObserver(): void {
+  window.requestAnimationFrame(() => attachExcerptObserver())
 }
 
 /** 页面语言变化（SPA 切换语言 / 首次进入）：同步内置文案 locale、重置检索语言、刷新空态文案。 */

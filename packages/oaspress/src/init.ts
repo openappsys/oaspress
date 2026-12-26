@@ -164,7 +164,7 @@ export default {
 
   const indexMd = `---
 title: 介绍
-description: ${title} 欢迎页
+description: ${JSON.stringify(`${title} 欢迎页`)}
 ---
 
 # 欢迎

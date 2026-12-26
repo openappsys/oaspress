@@ -120,8 +120,8 @@ pnpm add @oas-ui/ui @oas-ui/theme @oas-ui/icons @oas-ui/i18n
 ::: tip 可选的覆写与自定义出口
 - **样式覆写**：放 `assets/site.css`（可选）——排在包内基线样式之后加载，纯 CSS
   覆写（改 CSS 变量 / 覆盖选择器），无需复制框架文件。
-- **高级自定义客户端入口**：放 `assets/client.ts`（可选）——完全接管客户端逻辑，
-  可与包内启动函数组合，并追加站点自有扩展：
+- **高级自定义客户端入口**：放 `assets/client.ts`（可选）——接管客户端 JS 启动逻辑，
+  可与包内启动函数组合，并追加站点自有扩展（基线样式与 `assets/site.css` 仍自动加载）：
 
   ```ts
   import { bootDocsClient } from 'oaspress/client'
@@ -130,8 +130,8 @@ pnpm add @oas-ui/ui @oas-ui/theme @oas-ui/icons @oas-ui/i18n
   // 此处注册站点自有扩展（自定义元素、事件监听等）
   ```
 
-  存在该文件时框架不再隐式注入任何客户端行为（基线样式仍由 `/docs.css` 与构建
-  样式表提供，不会裸奔）。
+  存在该文件时框架不再隐式调用 `bootDocsClient()`，只接管 JS 启动编排（基线样式仍由
+  `/docs.css` 与构建样式表自动提供，`site.css` 照常覆写，不会裸奔）。
 :::
 
 ### 正文组件的按需加载
