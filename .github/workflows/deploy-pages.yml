@@ -1,0 +1,89 @@
+name: Deploy Pages
+
+# 站点静态产物发布到 GitHub Pages：
+# - push 到 main 自动部署；
+# - workflow_dispatch 手动部署，可临时覆盖部署参数；
+# - OASPRESS_BASE / OASPRESS_SITE_URL 环境变量用于覆盖站点 base / siteUrl
+#   （优先级：手动输入 > 仓库 Variables（vars）> 配置默认值）；
+# - 绑定自定义域名：在仓库 Settings → Pages 配置 Custom domain，或在
+#   docs/public/ 放置 CNAME 文件随构建产出一并发布；本 workflow 不硬编码任何域名。
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+      base:
+        description: '部署子路径前缀（自定义域名根路径留空；github.io 项目地址填如 /oaspress/）'
+        required: false
+        default: ''
+        type: string
+      site_url:
+        description: '站点正式地址（覆盖 siteUrl，用于 sitemap / canonical / llms 等；留空用配置默认值）'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Pages 部署不建议中途取消正在进行的部署，设为 false
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout oaspress
+        uses: actions/checkout@v4
+        with:
+          path: oaspress
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.5.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Install oaspress deps
+        working-directory: oaspress
+        run: pnpm install --frozen-lockfile
+
+      # 根命令 pnpm build = pnpm -r build：同时构建 oaspress 包与示例站
+      # （示例站 build 即 oaspress build），产出 docs/dist 即发布产物
+      - name: Build framework package & site
+        working-directory: oaspress
+        env:
+          OASPRESS_BASE: ${{ inputs.base || vars.OASPRESS_BASE || '' }}
+          OASPRESS_SITE_URL: ${{ inputs.site_url || vars.OASPRESS_SITE_URL || '' }}
+        run: pnpm build
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: oaspress/docs/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

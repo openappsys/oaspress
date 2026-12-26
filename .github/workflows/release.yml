@@ -1,0 +1,104 @@
+name: Release npm
+
+# 发布 oaspress 到 npm registry：
+# - push v* tag 触发正式发布（发布前强制校验 tag 版本与 package.json version 严格一致，防错版发布）；
+# - workflow_dispatch 手动触发，dry_run 默认开启：仅本地打包演练不真实发布，
+#   需要真实发布时取消勾选 dry_run（如需发布其他版本请先在仓库修改 package.json version）。
+# 前置条件：在 GitHub 仓库 Settings → Secrets and variables → Actions 配置
+# NPM_TOKEN（npm 账号的 access token，需有对应包的发布权限）。
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+      dry_run:
+        description: '仅打包演练，不真实发布（默认开启）'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-npm
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout oaspress
+        uses: actions/checkout@v4
+        with:
+          path: oaspress
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.5.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Install, build & typecheck oaspress
+        working-directory: oaspress
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter oaspress build
+          pnpm typecheck
+
+      # 版本与 tag 一致性硬校验：tag 触发时 GITHUB_REF_NAME 去掉前导 v
+      # 必须与 package.json version 严格相等，不一致立即失败
+      - name: Verify version & tag consistency
+        working-directory: oaspress
+        run: |
+          node --input-type=module <<'EOF'
+          import { readFileSync } from 'node:fs';
+          const pkg = JSON.parse(readFileSync('packages/oaspress/package.json', 'utf8'));
+          const version = pkg.version;
+          if (!version || typeof version !== 'string' || version === '0.0.0') {
+            console.error(`package.json version 非法或为占位值：${version}`);
+            process.exit(1);
+          }
+          const eventName = process.env.GITHUB_EVENT_NAME ?? '';
+          if (eventName === 'push') {
+            const tagName = process.env.GITHUB_REF_NAME ?? '';
+            const tagVersion = tagName.replace(/^v/, '');
+            if (tagVersion !== version) {
+              console.error(`tag 版本与 package.json version 不一致：tag=${tagName} version=${version}`);
+              process.exit(1);
+            }
+            console.log(`发布校验通过：${pkg.name}@${version}（tag ${tagName}）`);
+          } else {
+            console.log(`将发布 ${pkg.name}@${version}（手动触发；如需发布其他版本请先在仓库修改 package.json version）`);
+          }
+          EOF
+
+      # 发布前质量门禁：纯 Node 单测 + 示例站构建冒烟（均不启动浏览器，无需装 Playwright 浏览器）
+      - name: Unit tests
+        working-directory: oaspress
+        run: pnpm test:unit
+
+      - name: Example site build smoke
+        working-directory: oaspress
+        run: pnpm --filter oaspress-example build
+
+      # dry-run 路径：仅本地打包核验，不发布
+      - name: Pack tarball (dry run)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        working-directory: oaspress
+        run: |
+          pnpm --filter oaspress pack --pack-destination "$RUNNER_TEMP"
+          ls -lh "$RUNNER_TEMP"/*.tgz
+
+      # 正式发布路径：需要仓库 secret NPM_TOKEN
+      - name: Publish to npm
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run) }}
+        working-directory: oaspress
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: pnpm --filter oaspress publish --access public --no-git-checks

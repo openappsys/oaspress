@@ -4,6 +4,16 @@
   "description": "原生、框架无关的文档站框架：markdown 输入，静态 HTML + Web Components 输出，客户端零框架运行时",
   "type": "module",
   "license": "MIT OR Apache-2.0",
+  "keywords": ["docs", "documentation", "static-site-generator", "web-components", "markdown", "oas-ui"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openappsys/oaspress.git",
+    "directory": "packages/oaspress"
+  },
+  "homepage": "https://github.com/openappsys/oaspress#readme",
+  "bugs": {
+    "url": "https://github.com/openappsys/oaspress/issues"
+  },
   "engines": {
     "node": "^22.18.0 || ^24.0.0 || >=26.0.0"
   },

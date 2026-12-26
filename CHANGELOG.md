@@ -1,0 +1,18 @@
+# 更新日志
+
+本文件记录 `oaspress` 的版本变更，遵循语义化版本。
+
+## [0.1.0]
+
+首个公开初始版本。
+
+### 新增
+
+- **核心与构建**：`oaspress dev` / `build` / `preview` CLI（`--config` / `--port` / `--host` 可调）；`init` 非交互项目脚手架（可在 CI 中直接使用）；文件路由（`.md` 页面与 `.html` 自定义页同一套路由、侧栏与上下页推导）；代码围栏构建期 Shiki 高亮（浅色 / 暗色双主题静态 HTML，行高亮 / 行聚焦 / diff 标记 / 行号可组合，顶部语言标签与复制按钮）；Pagefind 构建期静态搜索与 dev 站内实时搜索（多语言站点按每页 `html lang` 分语言检索，结果摘要关键词 `<mark>` 高亮走白名单净化）；SPA 路由（链接预取 + 同文档 View Transitions 过渡 + head SEO 元信息同步）与内容原地热更新（保留滚动位置与焦点）；配置热重载（支持函数式配置文件，写坏配置保留旧服务继续运行）。
+- **写作与配置**：YAML frontmatter 页面元信息（多行 / 嵌套值，页面级 `head` / `prev` / `next` / `outline` / `sidebar` / `titleTemplate` / `editLink` / `lastUpdated` 等字段）；`layout: home` 首页布局（hero 与 features）；内置默认基线样式与客户端运行时（包内子路径导出 `oaspress/client` 与 `oaspress/styles.css`，站点零客户端文件起步）；`:::` 容器插件化与 `markdown.config` 自定义 markdown-it 钩子；脚注、`::: code-group` 代码组、GitHub 风格提示块、任务列表；正文图片点击预览、示例容器源码查看、标题锚点链接与页内目录；构建期默认死链检查与 `ignoreDeadLinks` 豁免；`base` 子路径部署前缀。
+- **壳层与国际化**：`oas-ui` Web Components 壳层（顶栏 / 侧栏 / 页内目录 / 面包屑 / 返回顶部 / 移动抽屉等）；通栏顶栏与通高侧栏双骨架布局（间距与连接线可配置）；主题三态切换（跟随系统 / 浅色 / 深色，下拉与图标双控件外观）；顶栏语言切换；内置 17 种语言界面词表（复用 `@oas-ui/i18n`，支持 `locale.ui` 覆写）；RTL 布局支持（ar / he / fa 自动右到左）；窄屏（≤768px）社交链接自动隐藏。
+- **多版本与扩展**：`versions` 多版本文档（本地目录版本与外链版本共存、语言与版本正交路由、顶栏版本切换下拉、版本上下文侧栏 / 上下页 / 面包屑闭环、sitemap / canonical 版本覆盖、llms 产出聚焦主版本）；`plugins` 生命周期钩子（`transformHead` / `transformHtml` / `buildEnd`）。
+- **SEO 与发现性 / 可访问性**：每页 canonical、Open Graph、Twitter card、JSON-LD、多语言 hreflang；`sitemap.xml`、`robots.txt`、`llms.txt` / `llms-full.txt` 与每页 `.md` 镜像；404 页与 noindex；默认无障碍门禁与键盘可达（跳转正文 skip link、landmark 可读名称）。
+- **工程与质量**：Node 引擎范围 `^22.18.0 || ^24.0.0 || >=26.0.0`；Vitest 纯函数单测层与失败不中断的 e2e 聚合 runner（支持 `--skip` 指定子集）；Chromium / Firefox 跨浏览器冒烟；GitHub Actions 多平台 CI（Ubuntu / Windows、Firefox 冒烟、Node 22 / 24 兼容矩阵）。
+
+[0.1.0]: https://github.com/openappsys/oaspress/releases/tag/v0.1.0
