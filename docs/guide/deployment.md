@@ -164,6 +164,26 @@ server {
 3. **DNS 解析**：在域名注册商 DNS 里把 `oaspress.dev` 的 A/AAAA 记录指向 GitHub Pages 官方 IP，或按 GitHub 文档配置 ALIAS/ANAME；开启 HTTPS（`.dev` 后缀强制要求 HTTPS，GitHub Pages 签好证书后即可正常访问）。
 4. **验证路径**：访问 `/`、任一嵌套指南页、`/en/guide/getting-started`，以及一个故意不存在的地址确认返回自定义 404 页面。
 
+## GitHub Actions 自动部署与发布
+
+仓库内置两条发布流水线（`.github/workflows/`），开箱即用：
+
+### GitHub Pages 部署（`deploy-pages.yml`）
+
+- **触发**：push 到 `main` 自动部署；`workflow_dispatch` 手动触发。
+- **前置配置**：仓库 Settings → Pages → Source 选择 **GitHub Actions**（否则部署步骤无法落位）。
+- **自定义域名**：在 Settings → Pages 填 Custom domain，或在内容目录 `public/` 下放 `CNAME` 文件（内容为纯域名一行，构建时原样复制进产物根目录）。
+- **子路径部署**（GitHub Pages 默认项目地址 `https://<user>.github.io/<repo>/`）：在仓库 Variables 配 `OASPRESS_BASE`（如 `/oaspress/`）与 `OASPRESS_SITE_URL`（origin 根地址，如 `https://openappsys.github.io`），或手动触发时经 inputs 传入。优先级：**手动 inputs > 仓库 Variables > 配置文件默认值**（默认 `siteUrl` + 根路径不启用 `base`）。
+
+### npm 发布（`release.yml`）
+
+- **前置配置**：仓库 Settings → Secrets and variables → Actions 配置 `NPM_TOKEN`（npm access token，需对应包的发布权限）。
+- **手动演练**：`workflow_dispatch` 默认 `dry_run: true`，仅打包不发布（仓库当前版本 `0.1.0`）；确认无误后取消勾选 dry run，或推 `v0.1.0` tag 触发正式发布。
+- **版本一致性校验**：tag 去 `v` 前缀后必须等于 `packages/oaspress/package.json` 的 `version`，否则校验失败拦截发布。
+- **发布前门禁**：自动执行 `typecheck`、Vitest 单测与示例站构建（含死链检查）。
+
+首版 `0.1.0` 的完整交付清单见根 `CHANGELOG.md`。
+
 ## 部署到子路径（`base`）
 
 没有独立域名、挂在子路径下（最典型的是 GitHub Pages 项目地址

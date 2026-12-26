@@ -237,8 +237,10 @@ For components outside that list (e.g. `<oas-switch>`), import the subpath from 
 **Opening and closing tags must each be on their own line** (content lines are unrestricted; mentioning the tag in inline code in prose is never mistaken for a block):
 
 - Supports `title="..."`; the element adds a header bar and a "View source / Hide source" toggle.
-- The source panel shows the HTML source (rendered by `oas-code` with copy support).
-- An **inline `<script>`** inside the block is extracted into a second script source block below the HTML, while the script stays in the preview and runs normally (runs on initial load and again after SPA navigation back to the page). `lang="ts"` or `type` containing `typescript` labels it `ts`; scripts with `src=` stay inline in the HTML source.
+- The "View source" panel loads lazily: the HTML source is rendered by `oas-code` (with copy support).
+- An **inline `<script>`** inside the block is extracted into a second script source block, while the script stays in the preview and runs normally (runs on initial load and again after SPA navigation back to the page). `lang="ts"` or `type` containing `typescript` labels it `ts`; scripts with `src=` stay inline in the HTML source.
+- When both HTML and script sources exist, the source toolbar provides **HTML / TS(JS) tab switching** (click or Left/Right arrow keys; `Home` / `End` jump to the ends), with full two-way ARIA wiring between tabs and panels. A single source renders directly without tabs.
+- The toolbar also offers a "**Download HTML**" button: one click saves a standalone file containing the preview HTML and the inline script — double-click the saved file to run it offline (a local download instead of an external online sandbox: zero external requests, code never leaves the machine).
 
 <oaspress-demo title="Interactive example: toggle an alert">
 <oas-button id="en-authoring-tip-btn" type="primary">Toggle message</oas-button>

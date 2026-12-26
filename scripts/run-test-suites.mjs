@@ -40,6 +40,7 @@ export const SUITES = [
   { name: 'plugins-hooks', file: 'scripts/plugins-hooks-test.mjs' },
   { name: 'versions', file: 'scripts/versions-test.mjs' },
   { name: 'base-path', file: 'scripts/base-path-test.mjs' },
+  { name: 'demo-search', file: 'scripts/demo-search-test.mjs' },
 ]
 
 /**

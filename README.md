@@ -77,10 +77,12 @@
   站点级配套：`titleTemplate` / `head` / `socialLinks`（顶栏社交链接）/
   `editLink`（「编辑此页」）/ `lastUpdated`（最后更新时间），见「配置字段」表与
   指南「Frontmatter 页面元信息」章节；
-- **`<oaspress-demo>`**：示例容器。构建期把示例块源码捕获并注入 `data-source`（base64，
+- **`<oaspress-demo>`**：示例容器。构建期把示例块源码捕获并注入 `data-source`（base64,
   不依赖运行时序列化），示例块内的**内联脚本**同时抽取为脚本源码（`data-script-source`
-  + 语言标记）；运行期提供标题栏 + 查看源码（`oas-code`，自带复制；有脚本时同时展示
-  HTML 与脚本两个代码块），脚本保留在预览区照常执行；
+  + 语言标记）；运行期提供标题栏 + 查看源码（`oas-code`，自带复制；同时含 HTML 与脚本
+  时提供 HTML / TS(JS) 标签切换，支持点击与左右方向键），源码工具条提供「下载 HTML」
+  按钮，一键下载含预览 HTML 与内联脚本的独立单文件，保存后双击即可离线运行（采用本地
+  下载而非外部在线沙箱：零外网依赖、代码不外发）；脚本保留在预览区照常执行；
 - **壳层**：`oas-app-bar` 顶栏、`oas-sidenav` 侧栏导航树（oas-ui 的 Light-DOM
   增强型 Web Component，构建期 SSR 直出 + 浏览器端按需注册原位接管，见「左侧边栏」）、
   `oas-drawer` 移动抽屉、

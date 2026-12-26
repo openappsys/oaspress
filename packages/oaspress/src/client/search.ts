@@ -289,6 +289,19 @@ function normalizeUrl(url: string): string {
 /** value（结果路由）→ 净化后的高亮摘要（仅含转义文本与成对 <mark> 标记）。 */
 const excerptMap = new Map<string, string>()
 
+/**
+ * mark 高亮两种状态的颜色（面板在 portal 宿主 open shadow 里，外部选择器不可达，
+ * 一律内联样式引用主题 token，明暗主题下自动重算）：
+ * - 普通态：半透明主色胶囊 + 主色文字；
+ * - 选中态：选中行底色是主色实底（--oas-color-primary），半透明胶囊叠上去会失去
+ *   对比——改用不透明表面胶囊（--oas-color-bg）+ 正文文字色（--oas-color-text-primary），
+ *   明暗主题都与实底行背景保持高对比。
+ */
+const NORMAL_MARK_BG = 'color-mix(in srgb, var(--oas-color-primary) 18%, transparent)'
+const NORMAL_MARK_FG = 'var(--oas-color-primary-text)'
+const SELECTED_MARK_BG = 'var(--oas-color-bg)'
+const SELECTED_MARK_FG = 'var(--oas-color-text-primary)'
+
 /** 解码 HTML 实体（&quot; / &amp; / &lt; …）为真实字符：textarea 是 RCDATA 上下文，
  *  innerHTML 赋值只做实体解码、不创建任何元素，安全无脚本执行面。 */
 function decodeHtmlEntities(input: string): string {
@@ -326,9 +339,10 @@ function fillExcerpt(node: HTMLElement, html: string): void {
       flushText()
       mark = document.createElement('mark')
       // 高亮样式以内联样式写入（面板在 portal 宿主 open shadow 里，外部选择器
-      // 不可达）：值全部引用主题 token，:root 定义的变量自然继承进 shadow，明暗自适应
-      mark.style.background = 'color-mix(in srgb, var(--oas-color-primary) 18%, transparent)'
-      mark.style.color = 'var(--oas-color-primary-text)'
+      // 不可达）：值全部引用主题 token，:root 定义的变量自然继承进 shadow，明暗
+      // 自适应。这里先写普通态；选中行由 syncMarkColors 按行选中态统一刷色
+      mark.style.background = NORMAL_MARK_BG
+      mark.style.color = NORMAL_MARK_FG
       mark.style.borderRadius = '3px'
       mark.style.padding = '0 1px'
       node.append(mark)
@@ -340,6 +354,10 @@ function fillExcerpt(node: HTMLElement, html: string): void {
     }
   }
   flushText()
+  // 纯空白 / 空的高亮标记不保留胶囊壳：实底背景下空白 mark 会渲染成无字小色块，解包回普通文本节点
+  for (const m of Array.from(node.querySelectorAll('mark'))) {
+    if ((m.textContent ?? '').trim() === '') m.replaceWith(document.createTextNode(m.textContent ?? ''))
+  }
   node.dataset.docsExcerptApplied = '1'
 }
 
@@ -347,7 +365,8 @@ function fillExcerpt(node: HTMLElement, html: string): void {
  * 对已渲染的结果行应用摘要高亮：行节点带 data-value（结果路由），描述节点为
  * shadow 内 [part="option-desc"]。面板可能被 oas-command portal 迁到宿主
  * （[data-oas-command-portal]）的 open shadow 里——两处都查。已应用过的节点
- * 跳过（防 MutationObserver 回路）。
+ * 跳过（防 MutationObserver 回路）。填充完成后按当前选中行同步一次 mark
+ * 选中态颜色（首帧默认选中行立即带选中态高亮）。
  */
 function applyExcerpts(): void {
   const command = commandEl()
@@ -364,6 +383,34 @@ function applyExcerpts(): void {
       const html = excerptMap.get(row.getAttribute('data-value') ?? '')
       if (html === undefined) continue
       fillExcerpt(desc, html)
+    }
+  }
+  syncMarkColors()
+}
+
+/**
+ * 按行选中态同步 mark 颜色：选中行（aria-selected=true 或 .active）的 mark 刷成
+ * 选中态（不透明表面胶囊 + 正文文字色），其余行恢复普通态。直接写 mark.style——
+ * 观察器 attributeFilter 只含 aria-selected / class，不监听 style，因此不会触发
+ * 观察器回路。oas-command 切换选中项走 syncActive 只改 class / aria-selected
+ * （不重建 DOM），本函数负责让 mark 颜色跟上选中变化。
+ */
+function syncMarkColors(): void {
+  const command = commandEl()
+  const roots: Array<ParentNode> = []
+  if (command !== null && command.shadowRoot !== null) roots.push(command.shadowRoot)
+  for (const host of document.querySelectorAll('[data-oas-command-portal]')) {
+    if (host.shadowRoot !== null) roots.push(host.shadowRoot)
+  }
+  for (const root of roots) {
+    for (const row of root.querySelectorAll<HTMLElement>('[data-value]')) {
+      const selected = row.getAttribute('aria-selected') === 'true' || row.classList.contains('active')
+      const bg = selected ? SELECTED_MARK_BG : NORMAL_MARK_BG
+      const fg = selected ? SELECTED_MARK_FG : NORMAL_MARK_FG
+      for (const mark of row.querySelectorAll<HTMLElement>('[part="option-desc"] mark')) {
+        mark.style.background = bg
+        mark.style.color = fg
+      }
     }
   }
 }
@@ -532,16 +579,26 @@ function attachExcerptObserver(): void {
   }
   const validRoots = roots.filter((r): r is ShadowRoot => r !== null)
   if (validRoots.length === 0) return
+  // applyExcerpts 内部已调用 syncMarkColors（且有已应用标记守卫防回路），回调只调一次
   excerptObserver ??= new MutationObserver(() => {
     applyExcerpts()
   })
   for (const root of validRoots) {
     if (!observedExcerptRoots.has(root)) {
-      excerptObserver.observe(root, { childList: true, subtree: true })
+      // attributes 只订阅 aria-selected / class（oas-command 切换选中项的
+      // syncActive 只改这两者）：fillExcerpt 写 data-* 已应用标记、
+      // syncMarkColors 写 mark.style 都不在过滤范围，不会触发观察器回路
+      excerptObserver.observe(root, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['aria-selected', 'class'],
+      })
       observedExcerptRoots.add(root)
     }
   }
   applyExcerpts()
+  syncMarkColors()
 }
 
 function scheduleAttachExcerptObserver(): void {

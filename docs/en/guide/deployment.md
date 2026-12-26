@@ -167,6 +167,26 @@ server {
 3. **DNS and HTTPS**: point `oaspress.dev` A/AAAA records (or ALIAS/ANAME per GitHub's docs) to GitHub Pages at your registrar, then enable HTTPS in repository Pages settings. `.dev` domains require HTTPS.
 4. **Verify**: check `/`, a nested guide route, `/en/guide/getting-started`, and a non-existent URL to confirm the custom 404 page renders with status 404.
 
+## GitHub Actions deployment & release pipelines
+
+The repository ships two release pipelines (`.github/workflows/`) that work out of the box:
+
+### GitHub Pages deployment (`deploy-pages.yml`)
+
+- **Triggers**: automatic on push to `main`; `workflow_dispatch` for manual runs.
+- **Prerequisite**: repository Settings → Pages → Source must be set to **GitHub Actions** (otherwise the deploy step cannot land).
+- **Custom domain**: fill in Custom domain under Settings → Pages, or place a `CNAME` file in `public/` (bare domain on one line, copied verbatim into the output root).
+- **Sub-path deployment** (default GitHub Pages project URL `https://<user>.github.io/<repo>/`): set repository Variables `OASPRESS_BASE` (e.g. `/oaspress/`) and `OASPRESS_SITE_URL` (origin root, e.g. `https://openappsys.github.io`), or pass them via inputs on a manual run. Precedence: **manual inputs > repository Variables > config file defaults** (default `siteUrl` with no `base`).
+
+### npm release (`release.yml`)
+
+- **Prerequisite**: repository Settings → Secrets and variables → Actions must contain `NPM_TOKEN` (an npm access token with publish rights to the package).
+- **Manual dry run**: `workflow_dispatch` defaults to `dry_run: true` (pack only, no publish; the repository is currently at version `0.1.0`). Once verified, uncheck dry run or push a `v0.1.0` tag for a real release.
+- **Version consistency check**: the tag with the `v` prefix stripped must equal `packages/oaspress/package.json` `version`, otherwise the release is blocked.
+- **Pre-publish gates**: `typecheck`, Vitest unit tests, and the example site build (including dead-link checks) run automatically.
+
+See the root `CHANGELOG.md` for the full delivery list of the first `0.1.0` release.
+
 ## Deploying to a sub-path (`base`)
 
 Without a dedicated domain, host the site under a sub-path — most typically a

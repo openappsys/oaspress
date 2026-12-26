@@ -7,8 +7,12 @@ import type { DocsConfig } from 'oaspress'
 export default {
   title: 'OASPress',
   description: '原生、框架无关的文档站框架示例站点',
-  // 站点根 URL（影响 canonical / og:url / sitemap / llms 链接）：主域 oaspress.dev（注册商购买域名后生效）
-  siteUrl: 'https://oaspress.dev',
+  // 站点根 URL（影响 canonical / og:url / sitemap / llms 链接）：主域 oaspress.dev（注册商购买域名后生效）；
+  // 部署 workflow 可用 OASPRESS_SITE_URL 环境变量覆盖（未设置保持默认）
+  siteUrl: process.env.OASPRESS_SITE_URL || 'https://oaspress.dev',
+  // 子路径前缀：默认根路径不启用 base；GitHub Pages 默认项目地址部署时由部署
+  // workflow 的 OASPRESS_BASE（如 /oaspress/）注入，绑定自定义域名根路径留空即可
+  base: process.env.OASPRESS_BASE || undefined,
   lang: 'zh-CN',
   // 站点 favicon（public/ 下的静态资源，构建期原样复制进 dist）
   favicon: '/favicon.svg',
