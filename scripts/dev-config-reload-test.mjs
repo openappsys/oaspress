@@ -212,14 +212,26 @@ async function main() {
     }
     check('点击自动新增的侧栏链接正常打开页面', await page.evaluate(() => document.querySelector('main')?.textContent?.includes('HOT_PAGE_BODY_MARK')))
 
-    // 3. 写坏主配置：保留当前 server 与页面不刷新（marker 原样保留）；修好后自动恢复
+    // 3. 写坏主配置：保留当前 server 与页面不刷新（marker 原样保留且 0 次主框架导航）；修好后自动恢复
+    // 先等上一次成功重建的页面完成 load 与网络空闲，避免把上一次重启的收尾加载/模块优化刷新
+    // 误算进本次「写坏配置」观察窗；再用主框架 framenavigated 精确计量写坏配置落盘后的刷新次数。
+    await page.waitForLoadState('load')
+    await page.waitForLoadState('networkidle')
     await page.evaluate(() => { window.__keepMarker2 = 'keep-2-token' })
+    let brokenWritten = false
+    let navigationsAfterBroken = 0
+    const onFrameNavigated = (frame) => {
+      if (frame === page.mainFrame() && brokenWritten) navigationsAfterBroken++
+    }
+    page.on('framenavigated', onFrameNavigated)
     fs.writeFileSync(CONFIG_PATH, "export default { sidebar: [ { text: 'broken\n", 'utf8')
+    brokenWritten = true
     await waitUntil(() => getOutput().includes('配置解析失败，保留当前运行中的服务'), { timeoutMs: 20000, label: 'broken config warning logged' })
     await sleep(800)
+    page.off('framenavigated', onFrameNavigated)
     const markerAfterBroken = await page.evaluate(() => window.__keepMarker2 ?? null)
     const afterBrokenHtml = (await fetchOk(`${base}/`)).text
-    check('配置语法错误：旧 server 未关闭、页面未刷新（window marker 原样保留）', markerAfterBroken === 'keep-2-token' && child.exitCode === null && child.pid === pid)
+    check('配置语法错误：旧 server 未关闭、页面未刷新（marker 保留且 0 次导航、进程存活）', markerAfterBroken === 'keep-2-token' && navigationsAfterBroken === 0 && child.exitCode === null && child.pid === pid, `marker=${String(markerAfterBroken)} nav=${navigationsAfterBroken}`)
     check('配置语法错误：HTTP 服务仍返回上一份有效侧栏', afterBrokenHtml.includes('/guide-hot') && !afterBrokenHtml.includes('broken'))
 
     writeNavPartial([{ text: '首页', link: '/' }])

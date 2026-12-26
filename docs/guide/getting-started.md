@@ -9,7 +9,7 @@ oaspress 是一个原生、框架无关的文档站框架：你编写 Markdown�
 
 ## 环境要求
 
-- **Node.js `>= 26`**（配置文件经 Vite `loadConfigFromFile` 打包执行，无需手动预编译）。
+- **Node.js `^22.18.0 || ^24.0.0 || >=26.0.0`**（支持 22 / 24 LTS 线与 26+；配置文件经 Vite `loadConfigFromFile` 打包执行，无需手动预编译）。
 - **pnpm `>= 12`**（也可以用 npm 等包管理器，仓库示例统一使用 pnpm workspace）。
 
 ::: tip 配置文件支持标准 TypeScript 与本地模块拆分
@@ -28,9 +28,30 @@ oaspress 是一个原生、框架无关的文档站框架：你编写 Markdown�
 | `typescript` | 类型检查（`tsc --noEmit`） | peer 声明 `>= 5.6`（可选但推荐安装） |
 
 
-## 起步方式一：以仓库模板起步（当前推荐）
+## 起步方式一：脚手架 init（推荐）
 
-当前 `oaspress` 把壳层样式与客户端引导脚本作为模板文件放在内容目录的 `assets/` 下（npm 包负责构建、配置、CLI 与服务器引擎）。因此**复制模板的 `assets/` 起步是最快、最完整的方式**，不用手写壳层交互。
+框架 CLI 内置非交互脚手架，直接生成一个零客户端文件的完整站点骨架
+（客户端运行时与基线样式由 `oaspress` 包内置；生成的站点不含任何
+`assets/client.ts` / `assets/site.css`）：
+
+```bash
+oaspress init my-docs --title 我的文档站
+cd my-docs
+pnpm install
+pnpm dev        # http://localhost:4180
+```
+
+- `dir` 缺省为当前目录；`--title` 缺省取目标目录名；
+- `--force` 才允许覆盖已存在的同名目标文件（不带 `--force` 时先整批检查，
+  发现冲突直接报错退出、零落盘）；
+- 生成的 `package.json` 依赖版本从框架包自身 version 与 `peerDependencies` 派生；
+- 需要自定义外观时新建 `assets/site.css` 纯 CSS 覆写即可（见包级 README）。
+
+## 起步方式二：以仓库模板起步
+
+自建站也可以复制本仓库 `docs/` 目录作为站点目录（构建、配置、CLI 与服务器
+引擎由 npm 包负责；壳层客户端运行时与基线样式已内置在包内，站点侧无需复制
+任何客户端文件）。
 
 克隆仓库（或把仓库 `docs/` 目录作为你的站点目录复制走），目录结构如下：
 
@@ -80,7 +101,7 @@ pnpm dev        # http://localhost:4180 启动开发服务器
 pnpm preview    # http://localhost:4181 预览构建产物
 ```
 
-## 起步方式二：在已有项目中引入 npm 包
+## 起步方式三：在已有项目中引入 npm 包
 
 如果你的文档目录已经在另一个仓库里，只需安装框架包与 peer 依赖——客户端运行时
 与基线样式已内置在 `oaspress` 包内，`contentDir` 下写 `.md` / `.html` 即可：

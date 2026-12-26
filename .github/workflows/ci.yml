@@ -51,3 +51,40 @@ jobs:
       - name: Accessibility gate (axe)
         working-directory: oaspress
         run: pnpm test:a11y
+
+  # Node LTS 线兼容冒烟（无浏览器依赖，纯 Node API + 框架产物实测）：
+  # 不装 Playwright
+  node-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.18.0', '24.21.0']
+    steps:
+      - name: Checkout oaspress
+        uses: actions/checkout@v4
+        with:
+          path: oaspress
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.5.1
+
+      - name: Setup Node ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install oaspress deps
+        working-directory: oaspress
+        run: pnpm install --frozen-lockfile
+
+      - name: Build framework package
+        working-directory: oaspress
+        run: pnpm --filter oaspress build
+
+      - name: Node compatibility smoke
+        working-directory: oaspress
+        run: node scripts/node-compat-smoke.mjs

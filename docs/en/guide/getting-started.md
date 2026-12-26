@@ -9,7 +9,7 @@ oaspress is a native, framework-agnostic documentation site framework: you write
 
 ## Requirements
 
-- **Node.js `>= 26`** (config files are bundled and executed via Vite `loadConfigFromFile`, no manual precompile step).
+- **Node.js `^22.18.0 || ^24.0.0 || >=26.0.0`** (Node 22 / 24 LTS lines and 26+ are supported; config files are bundled and executed via Vite `loadConfigFromFile`, no manual precompile step).
 - **pnpm `>= 12`** (other package managers work too; examples in this repository use pnpm workspaces).
 
 ::: tip Standard TypeScript and local module imports supported
@@ -28,9 +28,25 @@ oaspress is a native, framework-agnostic documentation site framework: you write
 | `typescript` | Type checking (`tsc --noEmit`) | Peer `>= 5.6` (optional but recommended) |
 
 
-## Option A: Start from the repository template (recommended today)
+## Option A: Scaffold with `init` (recommended)
 
-`oaspress` currently keeps the shell stylesheet and client bootstrap scripts as template files under `assets/` inside the content directory (the npm package provides the build, config, CLI, and server engine). **Copying the template's `assets/` is the fastest way to get a complete working shell** without writing shell interactions by hand.
+The framework CLI ships a non-interactive scaffold that generates a complete site skeleton with zero client files (the client runtime and baseline styles ship inside `oaspress`; the generated site contains no `assets/client.ts` / `assets/site.css`):
+
+```bash
+oaspress init my-docs --title My Docs
+cd my-docs
+pnpm install
+pnpm dev        # http://localhost:4180
+```
+
+- `dir` defaults to the current directory; `--title` defaults to the target directory name;
+- `--force` is required to overwrite existing same-named target files (without it, all target paths are checked up front and any conflict aborts the run before writing anything);
+- generated dependency versions derive from the framework package's own version and `peerDependencies`;
+- to customize styling, add an `assets/site.css` plain-CSS override (see the package README).
+
+## Option B: Start from the repository template
+
+You can also copy this repository's `docs/` directory as your site directory (the npm package provides the build, config, CLI, and server engine; the shell client runtime and baseline styles ship inside the package, so the site side copies no client files).
 
 Clone this repository (or copy the repository's `docs/` directory as your site directory). Layout:
 
@@ -80,7 +96,7 @@ pnpm dev        # Dev server at http://localhost:4180
 pnpm preview    # Preview built output at http://localhost:4181
 ```
 
-## Option B: Add the npm package to an existing project
+## Option C: Add the npm package to an existing project
 
 If your content already lives in another repository, just install the package plus peer dependencies — the client runtime and baseline styles ship inside `oaspress`, so writing `.md` / `.html` files under `contentDir` is enough:
 

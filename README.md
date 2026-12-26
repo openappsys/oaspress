@@ -73,7 +73,28 @@
 
 ## 快速开始
 
-要求 Node >= 26、pnpm >= 12。
+要求 Node.js `^22.18.0 || ^24.0.0 || >=26.0.0`（支持 22 / 24 LTS 线与 26+）、pnpm >= 12。
+
+### 脚手架创建新站（推荐）
+
+框架 CLI 自带 `init` 非交互脚手架（零客户端文件起步，客户端运行时与基线样式由
+框架包内置；不读 stdin，可在 CI 中直接使用）：
+
+```bash
+# 本地构建出 CLI 后（仓库内 pnpm build 产出 packages/oaspress/dist）
+node packages/oaspress/dist/cli.js init my-docs --title 我的文档站
+
+cd my-docs
+pnpm install
+pnpm dev        # http://localhost:4180
+```
+
+- `dir` 缺省为当前目录；`--title` 缺省取目录名；`--force` 才允许覆盖已存在的同名
+  目标文件（不带 `--force` 时先整批检查，发现冲突直接报错退出、零落盘）。
+- 生成的站点含 `package.json` / `tsconfig.json` / `oaspress.config.ts` / 欢迎页与
+  快速开始页 / `.gitignore` / README；依赖版本从框架包 `package.json` 的
+  version 与 `peerDependencies` 派生（单一事实源）。
+- 默认没有任何客户端文件：需要自定义外观时放 `assets/site.css` 纯 CSS 覆写即可。
 
 框架包 peer 依赖：`@oas-ui/ui`、`@oas-ui/theme`、`@oas-ui/icons`、`@oas-ui/i18n`
 （均 >= 2.7.0：侧栏 SSR 渲染、图标解析与组件内置文案语言同步用）与可选的

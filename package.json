@@ -5,15 +5,17 @@
   "type": "module",
   "description": "oaspress 示例站与框架包的 workspace 根",
   "engines": {
-    "node": ">=26"
+    "node": "^22.18.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
     "dev": "pnpm --filter oaspress build && pnpm --filter oaspress-example dev",
     "build": "pnpm -r build",
     "preview": "pnpm --filter oaspress-example preview",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm build && pnpm typecheck && node scripts/perf-budget-check.mjs && node scripts/dev-hot-test.mjs && node scripts/dev-config-reload-test.mjs && node scripts/host-binding-test.mjs && node scripts/preview-interaction-test.mjs",
+    "test": "pnpm build && pnpm typecheck && node scripts/dev-hot-test.mjs && node scripts/dev-config-reload-test.mjs && node scripts/host-binding-test.mjs && node scripts/preview-interaction-test.mjs && node scripts/perf-budget-check.mjs && node scripts/node-compat-smoke.mjs && node scripts/pack-smoke-test.mjs",
     "test:perf": "node scripts/perf-budget-check.mjs",
+    "test:node-compat": "node scripts/node-compat-smoke.mjs",
+    "test:pack": "node scripts/pack-smoke-test.mjs",
     "test:preview": "node scripts/preview-interaction-test.mjs",
     "test:hot": "node scripts/dev-hot-test.mjs",
     "test:host": "node scripts/host-binding-test.mjs",

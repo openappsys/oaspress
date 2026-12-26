@@ -8,7 +8,23 @@
 pnpm add -D oaspress
 ```
 
-环境要求：Node `>=26`、pnpm `>=12`。
+环境要求：Node.js `^22.18.0 || ^24.0.0 || >=26.0.0`（支持 22 / 24 LTS 线与 26+）、pnpm `>=12`。
+
+## 创建新站（init 脚手架）
+
+框架 CLI 内置非交互脚手架（零客户端文件起步；不读 stdin，适配 CI）：
+
+```bash
+oaspress init my-docs --title 我的文档站
+cd my-docs
+pnpm install
+pnpm dev        # http://localhost:4180
+```
+
+- `dir` 缺省为当前目录；`--title` 缺省取目标目录名；`--force` 才允许覆盖已存在的
+  同名目标文件（不带 `--force` 时先整批检查，发现冲突直接报错退出、零落盘）。
+- 生成的站点不含任何客户端文件：客户端运行时与基线样式由框架包内置；需要自定义
+  外观时新建 `assets/site.css` 纯 CSS 覆写即可。
 
 Peer 依赖（宿主需自行安装）：
 
