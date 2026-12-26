@@ -809,6 +809,56 @@ html.dark .docs-code-plain {
   border-radius: 2px;
 }
 
+/* ── 任务列表（- [x] / - [ ]）：去圆点 + 禁用 checkbox 对齐 ──
+   颜色走主题 token（accent-color 含暗色变体），未选中 / 已选形态由浏览器原生绘制 */
+
+.docs-content .docs-task-list {
+  list-style: none;
+  padding-inline-start: 0.2em;
+}
+
+.docs-content .docs-task-item {
+  margin-inline-start: 0;
+}
+
+.docs-content .docs-task-checkbox {
+  accent-color: var(--oas-color-primary);
+  margin-inline-end: 0.5em;
+  inline-size: 1em;
+  block-size: 1em;
+  vertical-align: -0.12em;
+}
+
+/* ── 脚注（markdown-it-footnote 默认结构的站点排版）────────
+   引用与返回链接的下划线装饰（非颜色线索）继承正文链接规则
+   （.docs-content a：underline + 半透明装饰色，hover 实色），本段只补
+   上标间距、文末分隔线、列表缩进与字号；颜色全部走主题 token（含暗色变体） */
+
+.docs-content sup.footnote-ref {
+  margin-inline-start: 2px;
+}
+
+.docs-content hr.footnotes-sep {
+  margin: 2em 0 1em;
+}
+
+.docs-content section.footnotes {
+  font-size: 13.5px;
+  color: var(--oas-color-text-secondary);
+}
+
+.docs-content section.footnotes ol {
+  margin: 0.6em 0;
+}
+
+.docs-content section.footnotes .footnote-item p {
+  margin: 0.4em 0;
+}
+
+.docs-content section.footnotes .footnote-backref {
+  margin-inline-start: 4px;
+}
+
 /* ── 上下页 ───────────────────────────────────────────── */
 
 /* 上下页随中间列（正文列）铺开：与正文左右缘对齐，不再整宽居中。
@@ -956,9 +1006,15 @@ oaspress-demo .demo-source oas-code + oas-code {
 /* ── 提示容器与折叠的间距 ─────────────────────────────── */
 
 .docs-content oas-alert,
-.docs-content oas-collapsible {
+.docs-content oas-collapsible,
+.docs-content .docs-code-group {
   display: block;
   margin: 16px 0;
+}
+
+/* 代码组面板内的代码块：外层已有组级外距，去掉逐块外距贴住面板 */
+.docs-content .docs-code-group .docs-code-block {
+  margin: 0;
 }
 
 /* 嵌套提示容器（容器嵌套渲染出 alert 套 alert）：组件的半透明底色

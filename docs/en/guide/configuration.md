@@ -11,7 +11,7 @@ In `dev`, editing the config file (or a local file it imports) automatically rel
 
 ## Field reference
 
-This table covers all 31 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
+This table covers all 32 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -46,6 +46,38 @@ This table covers all 31 `DocsConfig` fields. Fields marked "site-level" are set
 | `editLink` | `EditLinkConfig` | — | "Edit this page" link (site-level): `{ pattern, text? }`; the `:path` / `{path}` placeholders are replaced with the source file path relative to the config directory |
 | `lastUpdated` | `boolean` | `false` | Show a "last updated" time (last git commit of the source file); silently hidden outside a git repository |
 | `ignoreDeadLinks` | `boolean \| string[]` | `false` | Build-time internal dead-link check (on by default; dead links fail the `build` with a per-link list of source page / href / reason); `true` skips the check entirely; a string array is an exemption list (exact match against the full href or its path part, a trailing `*` makes it a prefix match, e.g. `'/archive/*'`) |
+| `markdown` | `{ options?, config? }` | — | Markdown pipeline extension (site-level): `options.html` / `options.linkify` override the underlying markdown-it flags (both default `true`); `config(md)` registers custom markdown-it plugins or overrides renderer rules (runs after all built-in rules). Editing the `config` function body in `dev` reloads automatically — see "Markdown pipeline extension" below |
+
+## Markdown pipeline extension
+
+The `markdown` option customizes the framework's markdown rendering pipeline:
+
+```ts
+markdown: {
+  // Base flags (both default to true; matching historical behavior)
+  options: {
+    html: true,    // allow raw HTML in the page body
+    linkify: true, // auto-link bare URLs
+  },
+  // Custom markdown-it hook: receives the pipeline's internal markdown-it instance
+  config(md) {
+    md.use(myPlugin)                         // register a custom plugin
+    md.renderer.rules.heading_open = (tokens, idx, options, env, self) => {
+      // Override built-in renderer rules (overrides inside this hook win)
+      return self.renderToken(tokens, idx, options)
+    }
+  },
+}
+```
+
+- `config(md)` runs once after every built-in rule is in place (scrollable tables,
+  heading anchors, `:::` containers, code groups, footnotes, GitHub-style alerts,
+  task lists, code highlighting) and before the first render — user overrides apply last.
+- **Editing the `config` function body in `dev` triggers an automatic rebuild and
+  reload**: function-typed config is exempt from the JSON-equality dedup, so a
+  function-body-only change always takes effect (build / preview output requires a rebuild).
+- `options` values are sanitized per key: non-boolean values are ignored; a
+  non-object `markdown` is ignored entirely.
 
 ## Page frontmatter
 

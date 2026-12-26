@@ -11,7 +11,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 
 ## 全字段速查
 
-下表覆盖 `DocsConfig` 的全部 31 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
+下表覆盖 `DocsConfig` 的全部 32 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -46,6 +46,36 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `editLink` | `EditLinkConfig` | — | 「编辑此页」链接（站点级）：`{ pattern, text? }`；`:path` / `{path}` 占位替换为相对配置目录的源文件路径 |
 | `lastUpdated` | `boolean` | `false` | 显示「最后更新」时间（源文件 git 最后提交时间）；非 git 环境静默不显示 |
 | `ignoreDeadLinks` | `boolean \| string[]` | `false` | 构建期内部死链检查（默认开启，死链让 `build` 失败并逐条列出源页 / 链接 / 原因）；`true` 完全跳过；字符串数组为豁免名单（精确匹配完整 href 或路径部分，尾部 `*` 为前缀匹配，如 `'/archive/*'`） |
+| `markdown` | `{ options?, config? }` | — | markdown 管线扩展（站点级）：`options.html` / `options.linkify` 覆盖底层 markdown-it 基础开关（缺省均为 `true`）；`config(md)` 钩子注册自定义 markdown-it 插件或覆写渲染规则（在框架全部内置规则之后执行）。dev 下修改 `config` 函数体保存自动重建重载生效，见下方「markdown 管线扩展」 |
+
+## markdown 管线扩展
+
+`markdown` 配置自定义框架的 markdown 渲染管线：
+
+```ts
+markdown: {
+  // 基础开关（缺省均为 true；与历史行为一致）
+  options: {
+    html: true,    // 允许正文直接写 HTML 标签
+    linkify: true, // 自动识别正文中的裸链接 URL
+  },
+  // 自定义 markdown-it 钩子：拿到管线内部的 markdown-it 实例
+  config(md) {
+    md.use(myPlugin)                         // 注册自定义插件
+    md.renderer.rules.heading_open = (tokens, idx, options, env, self) => {
+      // 覆写内置渲染规则（在本钩子内覆写才不会被内置规则覆盖）
+      return self.renderToken(tokens, idx, options)
+    }
+  },
+}
+```
+
+- `config(md)` 在框架全部内置规则（表格滚动容器、标题锚点、`:::` 容器、代码组、
+  脚注、GitHub 式提示块、任务列表、代码块高亮渲染器）挂载完成后、首次渲染前
+  调用一次——用户覆写与扩展排在最后生效。
+- **dev 下修改 `config` 函数体保存会自动触发重建重载**：函数型配置不走
+  JSON 相等的去重判断，只改函数体也一定生效（build / preview 产物需重新 build）。
+- `options` 逐键布尔清洗：非 boolean 值忽略；整体不是对象时忽略并保持默认。
 
 ## Frontmatter 页面元信息
 

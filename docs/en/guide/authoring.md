@@ -1,6 +1,6 @@
 ---
 title: Writing pages
-description: Frontmatter, internal links, containers, Shiki code block syntax, component demo blocks, and custom HTML pages
+description: Frontmatter, internal links, containers, code groups, footnotes, alerts, task lists, Shiki code block syntax, component demo blocks, and custom HTML pages
 ---
 
 # Writing pages
@@ -34,7 +34,7 @@ Besides `title` / `description`, the full set of page-level meta fields is suppo
 
 ## Markdown and internal links
 
-Markdown is rendered by `markdown-it` with `html: true` (raw HTML allowed in content) and `linkify: true` (bare URLs become links), plus default GFM tables and strikethrough.
+Markdown is rendered by `markdown-it` with `html: true` (raw HTML allowed in content) and `linkify: true` (bare URLs become links) by default, plus default GFM tables and strikethrough; both flags can be overridden via `markdown.options` and the pipeline extended via the `markdown.config` hook (see the [configuration reference](/en/guide/configuration), "Markdown pipeline extension").
 
 - **Headings & TOC**: h2 / h3 get an id and are collected into the right-hand "On this page" outline, with an appended `#` permalink; h1 is the page heading and does not appear in the right outline.
 - **Markdown tables**: wrapped in a scrollable `div.docs-table-scroll` container (`tabindex="0"` with a focus ring). Wide tables scroll horizontally inside the container without widening the page, and keyboard users can Tab into the container and scroll with arrow keys.
@@ -45,7 +45,7 @@ Markdown is rendered by `markdown-it` with `html: true` (raw HTML allowed in con
 
 ## Content containers
 
-Seven built-in `:::` containers map to oas-ui custom elements (the client runtime loads and upgrades them on demand based on what the DOM contains — no manual registration needed):
+Eight built-in `:::` containers (7 callout/collapsible + code groups) are implemented as a standard markdown-it block container plugin and map to oas-ui custom elements (the client runtime loads and upgrades them on demand based on what the DOM contains — no manual registration needed):
 
 | Container syntax | Rendered element | Appearance / behavior |
 | --- | --- | --- |
@@ -56,6 +56,7 @@ Seven built-in `:::` containers map to oas-ui custom elements (the client runtim
 | `::: danger Title` | `oas-alert type="error"` | Danger / error callout |
 | `::: error Title` | `oas-alert type="error"` | Same `error` callout as `danger` |
 | `::: details Title` | `oas-collapsible` | Collapsible panel, **initially open** (`default-open`), click header to collapse; omit `Title` to omit `header` |
+| `::: code-group` | `oas-tabs` | Code group: fenced blocks inside the container become switchable code panels (see "Code groups" below) |
 
 ::: tip Live example
 Containers accept Markdown lists, emphasis, links, inline code, and nested containers.
@@ -67,10 +68,10 @@ Use this for release checks that must be verified before going live.
 
 Rules and edge cases:
 
-- Opening `::: name Optional title` (3+ colons) on its own line; closing with `:::` (no name) at line start. More colons such as `::::` also work.
-- **Nesting is stack-paired**: bare `:::` closes the innermost open container. Unclosed containers are auto-closed in reverse order at end of file, so they never swallow following sections.
-- Unknown container names (e.g. `::: unknown`) and stray `:::` lines are left as plain text.
-- **Important limitation: the container preprocessor scans raw text lines before Markdown parsing and does not skip code fences.** Writing multi-line `::: tip` lines at column 0 inside a code fence would get replaced with `<oas-alert>` strings. That's why this page shows syntax in a table with inline code — prefer `` `::: tip` `` inline code when quoting syntax.
+- Opening `::: name Optional title` (3+ colons, whitespace, a name starting with a letter and optionally containing hyphens) on its own line; closing with a line containing only colons (no name, no title). **A close marker pairs with the innermost open container when its colon count is ≥ that opener's colon count.**
+- **`:::` inside code fences is code content and is preserved verbatim** — show container syntax inside code blocks without escaping or indenting.
+- **Nesting is stack-paired**: a bare close marker closes the innermost open container first, and the outer container keeps going — outer and inner can both use plain `:::` (3 colons), and using more colons on the outer (`::::` wrapping `:::`) works too. Lists, fences, and other containers inside a container are parsed by standard Markdown.
+- Unclosed containers close gracefully at the end of their block / file and never swallow following sections; unknown names (e.g. `::: unknown`) and stray `:::` lines are left as plain text.
 
 Here is a **nested container** pair rendered live:
 
@@ -86,6 +87,87 @@ The inner alert closes independently. Nested alerts use opaque equivalent backgr
 
 Back in the outer container.
 :::
+
+## Code groups (`::: code-group`)
+
+Put several fenced code blocks inside a `::: code-group` container to render a switchable `oas-tabs` code group:
+
+`````md
+::: code-group
+```bash [pnpm]
+pnpm install
+```
+```bash [npm]
+npm install
+```
+:::
+`````
+
+::: code-group
+```bash [pnpm]
+pnpm install
+```
+```bash [npm]
+npm install
+```
+:::
+
+- A trailing `[label]` in the fence info becomes the panel label (stripped before
+  code highlighting, so line-highlight / diff / line-number meta still works);
+  unlabeled panels fall back to the normalized language name (`sh` → `bash`).
+- Panels reuse the full code-block feature set: dual-theme Shiki highlighting and
+  the copy button.
+- Only fences render inside the group; anything else mixed in is ignored (keep
+  fences only).
+
+## Footnotes
+
+`[^name]` references plus `[^name]: content` definitions render a footnote list at
+the end of the page (separator, numbered list, back-links); the same footnote may
+be referenced repeatedly (the caption gains a `:sub` suffix):
+
+```md
+Body text with a footnote[^1], referenced again[^1].
+
+[^1]: Footnote content.
+```
+
+## GitHub-style alerts
+
+A blockquote whose first line starts with an `[!TYPE]` marker (case-insensitive)
+renders as an `oas-alert`; the same line may continue with a custom title. Regular
+quotes that do not match stay native `<blockquote>`:
+
+| Marker | Rendered | Default title |
+| --- | --- | --- |
+| `> [!NOTE]` | `oas-alert type="info"` | Note |
+| `> [!TIP]` | `oas-alert type="success"` | Tip |
+| `> [!IMPORTANT]` | `oas-alert type="warning"` | Important |
+| `> [!WARNING]` | `oas-alert type="warning"` | Warning |
+| `> [!CAUTION]` | `oas-alert type="error"` | Caution |
+
+```md
+> [!NOTE] Custom title
+> The body supports **bold**, links, and other Markdown; the marker line itself
+> does not appear in the output.
+```
+
+> [!NOTE] This renders live
+> Content after the marker line is ordinary Markdown.
+
+## Task lists
+
+List items starting with `- [x]` / `- [ ]` (capital `X` accepted) render as task
+lists: the checkboxes are disabled (`aria-label` marks done / todo, not keyboard
+focusable) and the list drops its bullets; regular lists are untouched:
+
+```md
+- [x] Done item
+- [ ] Todo item
+```
+
+- [x] Done item
+- [ ] Todo item
 
 ## Code blocks and highlighting
 

@@ -127,6 +127,30 @@ function safeDescribe(value: unknown): string {
   }
 }
 
+/**
+ * markdown 管线扩展归一：`options` 逐键布尔清洗（只保留 boolean 值），
+ * `config` 仅保留函数引用（白名单逐字段构造会丢弃函数型字段，这里显式保留）。
+ * 整体不是对象或缺省时返回 undefined。
+ */
+function normalizeMarkdown(raw: unknown): DocsConfig['markdown'] | undefined {
+  if (raw === undefined || raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return undefined
+  }
+  const record = raw as { options?: unknown; config?: unknown }
+  const result: DocsConfig['markdown'] = {}
+  if (record.options !== undefined && record.options !== null && typeof record.options === 'object' && !Array.isArray(record.options)) {
+    const options = record.options as { html?: unknown; linkify?: unknown }
+    const cleaned: { html?: boolean; linkify?: boolean } = {}
+    if (typeof options.html === 'boolean') cleaned.html = options.html
+    if (typeof options.linkify === 'boolean') cleaned.linkify = options.linkify
+    if (Object.keys(cleaned).length > 0) result.options = cleaned
+  }
+  if (typeof record.config === 'function') {
+    result.config = record.config as NonNullable<DocsConfig['markdown']>['config']
+  }
+  return Object.keys(result).length > 0 ? result : undefined
+}
+
 export interface LoadedConfig {
   config: DocsConfig
   /** 配置文件所在目录（contentDir / outDir 的基准）。 */
@@ -196,6 +220,8 @@ export function normalizeUserConfig(raw: unknown): DocsConfig {
     lastUpdated: user.lastUpdated === true,
     // 死链检查：true 完全跳过；非空字符串数组为豁免名单；缺省 / false 开启检查
     ignoreDeadLinks: normalizeIgnoreDeadLinks(user.ignoreDeadLinks),
+    // markdown 管线扩展：options 布尔清洗，config 函数引用原样保留
+    markdown: normalizeMarkdown(user.markdown),
   }
   return config
 }

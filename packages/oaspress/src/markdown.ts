@@ -6,7 +6,8 @@
  */
 
 import MarkdownIt from 'markdown-it'
-import type { MarkdownIt as MarkdownItInstance, StateCore, Token } from 'markdown-it'
+import type { MarkdownIt as MarkdownItInstance, StateBlock, StateCore, Token } from 'markdown-it'
+import footnotePlugin from 'markdown-it-footnote'
 import { bundledLanguages, createHighlighter } from 'shiki'
 import type { ShikiTransformer } from 'shiki'
 import {
@@ -220,15 +221,79 @@ const CONTAINERS: Record<string, { tag: string; open: (title: string) => string 
   },
 }
 
+/** 代码组容器名：容器插件里与 CONTAINERS 并列的内置名，token 交给代码组 core 规则重写。 */
+const CODE_GROUP_CONTAINER = 'code-group'
+
 function alertOpen(type: string, title: string): string {
   return ` type="${type}"${title ? ` title="${escapeHtml(title)}"` : ''}`
 }
 
 /**
- * 容器预处理：`::: tip 标题`（或更多冒号 `::::`）→ 对应自定义元素开标签，
- * 行首 `:::`（无名称）关闭最内层容器——按栈配对，支持嵌套；容器内 markdown
- * （列表 / 代码块 / 其他容器）正常解析。未闭合容器在文末优雅补闭合；
- * 未知名容器 / 无容器时的孤立 `:::` 按普通文本原样保留。
+ * GitHub 式提示块（`> [!NOTE]` 等 blockquote 扩展）：标记 → oas-alert 的
+ * type 映射与缺省标题。IMPORTANT 与 WARNING 同为 warning（琥珀）色，
+ * CAUTION 独占 error（红）色，五类标记的可见区分见文档映射表。
+ */
+const ALERT_TYPES: Record<string, { type: string; defaultTitle: string }> = {
+  NOTE: { type: 'info', defaultTitle: 'Note' },
+  TIP: { type: 'success', defaultTitle: 'Tip' },
+  IMPORTANT: { type: 'warning', defaultTitle: 'Important' },
+  WARNING: { type: 'warning', defaultTitle: 'Warning' },
+  CAUTION: { type: 'error', defaultTitle: 'Caution' },
+}
+
+/** GitHub 式提示块首行标记：`[!TYPE]` 后可接同行的自定义标题（空格分隔）。 */
+const ALERT_MARKER_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:[ \t]+([^\n]*))?(?:\r?\n|$)/i
+
+/** 任务列表前缀：`[x]` / `[X]` 已完成，`[ ]` 未完成（后接至少一个空白）。 */
+const TASK_PREFIX_RE = /^\[([ xX])\][ \t]+/
+
+/** 容器开标记：≤3 空格缩进 + `:{3,}` + 空白 + 容器名（字母开头可含连字符）+ 可选标题。 */
+const CONTAINER_OPEN_RE = /^(:{3,})[ \t]+([A-Za-z][A-Za-z-]*)(?:[ \t]+(.*?))?[ \t]*$/
+
+/** 容器闭标记：≤3 空格缩进 + 仅冒号（无名称无标题；数量在匹配处另行比较）。 */
+const CONTAINER_CLOSE_RE = /^(:{3,})[ \t]*$/
+
+/** 代码围栏开行：捕获缩进与标记串（≥3 个反引号或波浪号）。 */
+const FENCE_OPEN_RE = /^([ \t]*)(`{3,}|~{3,})/
+
+/** 代码组面板标签：fence info 末尾的 `[标签]`（要求前方是空白或 info 为空）。 */
+const FENCE_TAB_LABEL_RE = /(?:^|\s)\[([^\]]+)\]$/
+
+/**
+ * 从 fence info 里剥离末尾的 `[标签]`（代码组面板用）：
+ * 有非空标签 → 返回剥除后的 info 与标签；否则 info 原样、标签 null。
+ */
+function splitFenceTabLabel(info: string): { info: string; label: string | null } {
+  const trimmed = info.replace(/[ \t]+$/, '')
+  const match = FENCE_TAB_LABEL_RE.exec(trimmed)
+  if (!match) return { info, label: null }
+  const label = match[1].trim()
+  if (label === '') return { info, label: null }
+  return { info: trimmed.slice(0, match.index).trimEnd(), label }
+}
+
+/** 行文本（按 block 状态的行标记切原始源文）。 */
+function rawLineOf(state: StateBlock, line: number): string {
+  return state.src.slice(state.bMarks[line], state.eMarks[line])
+}
+
+/** fence info 的规范化语言名（LANG_ALIAS 映射后的第一词；空回落 'text'）。 */
+function normalizedLangLabel(info: string): string {
+  const langRaw = info.trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+  return (LANG_ALIAS[langRaw] ?? langRaw) || 'text'
+}
+
+/** 剥掉行首 ≤3 个空白（缩进 >3 的容器标记视为代码块内容，不识别）。 */
+function stripUpToThreeSpaces(line: string): string {
+  return line.replace(/^[ \t]{0,3}/, '')
+}
+
+/**
+ * 旧容器预处理器（字符串行替换）：**已废弃**，`MarkdownPipeline` 内部已改用
+ * 标准 markdown-it block 容器插件（token 流，代码围栏内的 `:::` 原样保留）。
+ * 导出名保留供既有消费方过渡；新代码请勿使用。
+ *
+ * @deprecated 由管线内置的 `oas_container` block 规则取代。
  */
 export function transformContainers(md: string): string {
   const lines = md.split(/\r?\n/)
@@ -260,6 +325,86 @@ export function transformContainers(md: string): string {
     out.push('', `</${stack.pop()!}>`, '')
   }
   return out.join('\n')
+}
+
+/**
+ * 容器 block 规则（标准 block ruler 算法，精简原创实现）：
+ * 开标记行（≤3 空格缩进 + `:{3,}` + 空白 + 已知容器名 + 可选标题）后，
+ * 从下一行向后扫描匹配的闭标记（冒号数 ≥ 开标记；**跳过代码围栏段**——
+ * 围栏内部的 `:::` 属于代码内容，绝不当作容器标记），命中后取内部行区间
+ * 交回 markdown-it 默认 block 解析器解析（列表 / 围栏 / 嵌套容器全部原生
+ * 支持），再收 `oas_container_close`。到块尾仍无闭标记时内部区间取到父块
+ * 结束，优雅闭合；未知名容器与孤立的闭标记行 `return false` 按普通文本保留。
+ */
+function containerBlockRule(
+  state: StateBlock,
+  startLine: number,
+  endLine: number,
+  silent: boolean,
+): boolean {
+  const lineTrimmed = stripUpToThreeSpaces(rawLineOf(state, startLine))
+  // 纯冒号闭标记行：作为 paragraph 终止器（silent=true）返回 true 让前一段落干净断开，
+  // 避免无空行时「正文\n:::」把 ::: 吞成段落内懒续文本；正常块模式（silent=false）返回 false 按普通文本独立渲染
+  if (CONTAINER_CLOSE_RE.test(lineTrimmed)) return silent
+  const openMatch = CONTAINER_OPEN_RE.exec(lineTrimmed)
+  if (!openMatch) return false
+  const colonCount = openMatch[1]!.length
+  const name = openMatch[2]!.toLowerCase()
+  const isKnown = name in CONTAINERS || name === CODE_GROUP_CONTAINER
+  if (!isKnown) return false
+  const title = (openMatch[3] ?? '').trim()
+  if (silent) return true
+
+  // 栈式扫描闭标记（跳过代码围栏段）：开栈记录各级冒号数，嵌套开容器入栈、
+  // 裸闭标记先闭最内层（冒号数 ≥ 栈顶开冒号数才匹配），栈清空那一行才是外层闭标记——
+  // 因此「外层 3 冒号 + 内层 3 冒号」同栈嵌套与「外层更多冒号」两种写法都原生支持。
+  const stack: number[] = [colonCount]
+  let closeLine = -1
+  for (let line = startLine + 1; line < endLine; line++) {
+    const raw = rawLineOf(state, line)
+    const fence = FENCE_OPEN_RE.exec(raw)
+    if (fence && fence[1]!.length < 4) {
+      const markerChar = fence[2]![0]!
+      const markerLen = fence[2]!.length
+      const fenceChar = markerChar === '~' ? '~' : String.fromCharCode(96)
+      const fenceCloseRe = new RegExp('^[ \\t]{0,3}' + fenceChar + '{' + markerLen + ',}[ \\t]*$')
+      line++
+      while (line < endLine && !fenceCloseRe.test(rawLineOf(state, line))) line++
+      continue
+    }
+    const lineText = stripUpToThreeSpaces(raw)
+    const innerOpen = CONTAINER_OPEN_RE.exec(lineText)
+    if (innerOpen) {
+      const innerName = innerOpen[2]!.toLowerCase()
+      if (innerName in CONTAINERS || innerName === CODE_GROUP_CONTAINER) {
+        stack.push(innerOpen[1]!.length)
+        continue
+      }
+    }
+    const closeMatch = CONTAINER_CLOSE_RE.exec(lineText)
+    if (closeMatch && closeMatch[1]!.length >= stack[stack.length - 1]!) {
+      stack.pop()
+      if (stack.length === 0) {
+        closeLine = line
+        break
+      }
+    }
+  }
+
+  const innerEnd = closeLine === -1 ? endLine : closeLine
+  const open = state.push('oas_container_open', '', 1)
+  open.block = true
+  open.markup = ':'.repeat(colonCount)
+  open.meta = { name, title }
+  open.map = [startLine, innerEnd + 1]
+  // 内部行区间交给默认 block 解析器（子 tokens 追加到当前 token 流），嵌套容器随递归生效
+  state.md.block.parse(state.getLines(startLine + 1, innerEnd, 0, true), state.md, state.env, state.tokens)
+  const close = state.push('oas_container_close', '', -1)
+  close.block = true
+  close.markup = ':'.repeat(colonCount)
+  close.meta = { name, title }
+  state.line = innerEnd + 1
+  return true
 }
 
 /** 扫描内容源里的代码围栏语言集合（建高亮器前调用）。 */
@@ -485,6 +630,8 @@ export class MarkdownPipeline {
   private firstH1: string | null = null
   /** 当前渲染页的界面文案（代码块复制按钮等），随 render(locale) 更新。 */
   private strings: UiStrings = uiStrings('en')
+  /** 代码组 value 的实例级递增段号（每次 render 重置，页内 id 如 cg-1-0 / cg-1-1）。 */
+  private codeGroupSeq = 0
 
   constructor(
     private readonly highlighter: ShikiHighlighter,
@@ -494,7 +641,11 @@ export class MarkdownPipeline {
     for (const lang of highlighter.getLoadedLanguages()) {
       this.knownLangs.add(lang)
     }
-    this.md = new MarkdownIt({ html: true, linkify: true })
+    const markdownOptions = this.siteConfig.markdown?.options
+    this.md = new MarkdownIt({
+      html: markdownOptions?.html ?? true,
+      linkify: markdownOptions?.linkify ?? true,
+    })
     // 表格外包一层可横向滚动且可键盘聚焦的容器：窄屏宽表格不撑破页面，
     // 键盘用户可 Tab 聚焦后用方向键滚动（满足 scrollable-region-focusable，Safari 亦可键盘滚动）。
     // 外层为普通 div（不加 role=region，避免多表格产生重复 landmark 标签问题）。
@@ -512,10 +663,57 @@ export class MarkdownPipeline {
         : self.renderToken(tokens, idx, options)
       return `${inner}</div>\n`
     }
+    // `:::` 容器走标准 block 容器插件（token 流；代码围栏内的 ::: 原样保留）。
+    // 挂到 fence 之前：paragraph 规则在链尾会先吞掉 ::: 行，链末 push 不生效
+    this.md.block.ruler.before('fence', 'oas_container', containerBlockRule, {
+      alt: ['paragraph', 'reference', 'blockquote'],
+    })
+    // 容器开闭 token → 对应自定义元素标签（映射与历史版本完全一致）
+    this.md.renderer.rules.oas_container_open = (tokens: Token[], idx: number) => {
+      const token = tokens[idx]!
+      const container = CONTAINERS[String(token.meta?.name ?? '')]
+      if (!container) return ''
+      return `<${container.tag}${container.open(String(token.meta?.title ?? ''))}>\n`
+    }
+    this.md.renderer.rules.oas_container_close = (tokens: Token[], idx: number) => {
+      const container = CONTAINERS[String(tokens[idx]!.meta?.name ?? '')]
+      if (!container) return ''
+      return `</${container.tag}>\n`
+    }
+    // 代码组（::: code-group 内的代码围栏 → oas-tabs 面板）token 重写与渲染
+    this.md.core.ruler.push('oaspress_code_group', (state: StateCore) => {
+      this.rewriteCodeGroups(state)
+    })
+    this.md.renderer.rules.oas_code_group_open = (tokens: Token[], idx: number) => {
+      const active = tokens[idx]!.meta?.active
+      return typeof active === 'string' && active !== ''
+        ? `<oas-tabs class="docs-code-group" active="${escapeHtml(active)}">\n`
+        : '<oas-tabs class="docs-code-group">\n'
+    }
+    this.md.renderer.rules.oas_code_group_close = () => '</oas-tabs>\n'
+    this.md.renderer.rules.oas_code_panel_open = (tokens: Token[], idx: number) => {
+      const token = tokens[idx]!
+      return (
+        `<oas-tab-panel label="${escapeHtml(String(token.meta?.label ?? ''))}"` +
+        ` value="${escapeHtml(String(token.meta?.value ?? ''))}">\n`
+      )
+    }
+    this.md.renderer.rules.oas_code_panel_close = () => '</oas-tab-panel>\n'
+    // GitHub 式提示块（> [!NOTE] 等）与任务列表（- [x]）token 重写
+    this.md.core.ruler.push('oaspress_alerts', (state: StateCore) => {
+      this.rewriteAlerts(state)
+    })
+    this.md.core.ruler.push('oaspress_task_lists', (state: StateCore) => {
+      this.rewriteTaskLists(state)
+    })
     this.md.core.ruler.push('oaspress_heading_anchor', (state: StateCore) => {
       this.collectHeadings(state)
     })
     this.md.renderer.rules.fence = (tokens: Token[], idx: number) => this.renderFence(tokens[idx])
+    // 脚注语法（markdown-it-footnote；默认输出结构 + 基线样式排版）
+    this.md.use(footnotePlugin)
+    // 用户 markdown-it 钩子最后执行：框架内置规则全部就位后，覆写与扩展才不被动覆盖
+    this.siteConfig.markdown?.config?.(this.md)
   }
 
   /** 标题加 id 锚点、h2/h3 追加可点击锚点链接并收集目录。 */
@@ -551,24 +749,187 @@ export class MarkdownPipeline {
   }
 
   /**
-   * 代码围栏 → 容器（语言标签 + 复制按钮）+ Shiki 双主题静态 HTML。
-   * meta / 注释标记提供行高亮、行聚焦、diff 标记、行号；未知语言回退纯文本。
+   * 代码组重写：把 `::: code-group` 容器 token 区间改写为
+   * `oas_code_group_open` + 逐个 `oas_code_panel_open`/fence/`oas_code_panel_close`
+   * + `oas_code_group_close`。面板标签取 fence info 末尾的 `[标签]`（剥除后
+   * 不再传给 Shiki meta），无标签回退规范化语言名；value 用实例级递增段号
+   * `cg-<n>-<i>` 保证页内唯一，`active` 指向第一个面板。组内非围栏 token 丢弃
+   * （文档约定 code-group 内只放代码围栏）；整组无围栏时整体移除不留空组。
    */
-  private renderFence(token: { info: string; content: string }): string {
-    const parts = token.info.trim().split(/\s+/)
-    const langRaw = parts.shift()?.toLowerCase() ?? ''
-    const meta = parts.join(' ')
-    const lang = (LANG_ALIAS[langRaw] ?? langRaw) || 'text'
-    const code = token.content.replace(/\n$/, '')
-    const lineNumbers = hasMetaToken(meta, 'line-numbers')
+  private rewriteCodeGroups(state: StateCore): void {
+    const tokens = state.tokens
+    for (let i = 0; i < tokens.length; i++) {
+      const open = tokens[i]
+      if (!open || open.type !== 'oas_container_open' || open.meta?.name !== CODE_GROUP_CONTAINER) {
+        continue
+      }
+      // 配对本容器的 close token（区间内若出现嵌套容器按深度计数跳过）
+      let depth = 1
+      let closeIdx = -1
+      for (let j = i + 1; j < tokens.length; j++) {
+        const token = tokens[j]
+        if (!token) continue
+        if (token.type === 'oas_container_open') depth++
+        else if (token.type === 'oas_container_close') {
+          depth--
+          if (depth === 0) {
+            closeIdx = j
+            break
+          }
+        }
+      }
+      if (closeIdx === -1) continue
+      const seq = this.codeGroupSeq + 1
+      const rewritten: Token[] = []
+      let activeValue: string | null = null
+      let panelIndex = 0
+      for (let k = i + 1; k < closeIdx; k++) {
+        const fence = tokens[k]
+        if (!fence || fence.type !== 'fence') continue
+        const { info, label } = splitFenceTabLabel(fence.info)
+        const value = `cg-${seq}-${panelIndex}`
+        if (activeValue === null) activeValue = value
+        const panelOpen = new state.Token('oas_code_panel_open', '', 1)
+        panelOpen.block = true
+        panelOpen.meta = { label: label ?? normalizedLangLabel(fence.info), value }
+        const panelClose = new state.Token('oas_code_panel_close', '', -1)
+        panelClose.block = true
+        rewritten.push(panelOpen)
+        fence.info = info
+        rewritten.push(fence)
+        rewritten.push(panelClose)
+        panelIndex++
+      }
+      if (panelIndex === 0) {
+        // 空代码组：整组移除（组内本就只有会被忽略的非围栏内容）
+        tokens.splice(i, closeIdx - i + 1)
+        i--
+        continue
+      }
+      this.codeGroupSeq++
+      const groupOpen = new state.Token('oas_code_group_open', '', 1)
+      groupOpen.block = true
+      groupOpen.meta = { active: activeValue }
+      const groupClose = new state.Token('oas_code_group_close', '', -1)
+      groupClose.block = true
+      tokens.splice(i, closeIdx - i + 1, groupOpen, ...rewritten, groupClose)
+      i += rewritten.length + 1
+    }
+  }
+
+  /**
+   * GitHub 式提示块重写：顶层 token 流中的 `blockquote_open`…`blockquote_close`
+   * 若首段 inline 内容以 `[!TYPE]` 标记开头（大小写不敏感），把这对 token 改为
+   * `oas_alert_open` / `oas_alert_close`（渲染 `<oas-alert type title>`），首行标记
+   * 从正文剥除（同行剩余文本为自定义标题，缺省用各类型默认标题）并按剩余内容
+   * 重建 inline children；首行后无正文时移除空段落。不匹配标记的普通引用保持
+   * 原生 `<blockquote>` 不变。
+   */
+  private rewriteAlerts(state: StateCore): void {
+    const tokens = state.tokens
+    for (let i = 0; i < tokens.length; i++) {
+      const open = tokens[i]
+      if (!open || open.type !== 'blockquote_open') continue
+      let depth = 1
+      let closeIdx = -1
+      for (let j = i + 1; j < tokens.length; j++) {
+        const token = tokens[j]
+        if (!token) continue
+        if (token.type === 'blockquote_open') depth++
+        else if (token.type === 'blockquote_close') {
+          depth--
+          if (depth === 0) {
+            closeIdx = j
+            break
+          }
+        }
+      }
+      if (closeIdx === -1) continue
+      const paraOpen = tokens[i + 1]
+      const inline = tokens[i + 2]
+      if (paraOpen?.type !== 'paragraph_open' || inline?.type !== 'inline') continue
+      const match = ALERT_MARKER_RE.exec(inline.content)
+      if (!match) continue
+      const alert = ALERT_TYPES[match[1]!.toUpperCase()]!
+      const title = (match[2] ?? '').trim()
+      const rest = inline.content.slice(match[0].length)
+      // 先改写 open / close token 对象（引用不受后续 splice 影响）
+      open.type = 'oas_alert_open'
+      open.tag = 'oas-alert'
+      open.attrSet('type', alert.type)
+      open.attrSet('title', title !== '' ? title : alert.defaultTitle)
+      const close = tokens[closeIdx]!
+      close.type = 'oas_alert_close'
+      close.tag = 'oas-alert'
+      if (rest.trim() === '') {
+        // 标记行即整段：移除空段落（paragraph_open / inline / paragraph_close）
+        tokens.splice(i + 1, 3)
+      } else {
+        inline.content = rest
+        inline.children = []
+        state.md.inline.parse(rest, state.md, state.env, inline.children)
+      }
+    }
+  }
+
+  /**
+   * 任务列表重写：`list_item_open` 后首段 inline 内容以 `[x]` / `[ ]` 开头时
+   * 剥除前缀并重建 children，在其行首插入禁用 checkbox 的 `html_inline`
+   * （带 aria-label 保证读屏可读、tabindex=-1 不进 Tab 序），并给该列表项
+   * 与其直接父列表加类（样式由基线 CSS 去圆点对齐）。
+   */
+  private rewriteTaskLists(state: StateCore): void {
+    const tokens = state.tokens
+    for (let i = 0; i < tokens.length; i++) {
+      const item = tokens[i]
+      if (!item || item.type !== 'list_item_open') continue
+      const paraOpen = tokens[i + 1]
+      const inline = tokens[i + 2]
+      if (paraOpen?.type !== 'paragraph_open' || inline?.type !== 'inline') continue
+      const match = TASK_PREFIX_RE.exec(inline.content)
+      if (!match) continue
+      const checked = match[1] !== ' '
+      const rest = inline.content.slice(match[0].length)
+      inline.content = rest
+      inline.children = []
+      state.md.inline.parse(rest, state.md, state.env, inline.children)
+      const checkbox = new state.Token('html_inline', '', 0)
+      checkbox.content =
+        `<input type="checkbox" class="docs-task-checkbox" disabled${checked ? ' checked' : ''}` +
+        ` aria-label="${escapeHtml(checked ? this.strings.taskCompletedLabel : this.strings.taskIncompleteLabel)}" tabindex="-1">`
+      inline.children.unshift(checkbox)
+      item.attrJoin('class', 'docs-task-item')
+      // 向前找直接父列表 open（bullet / ordered；close 深度计数防跨列表误认）；
+      // 多个任务项共享同一父列表，重复加类前先查重
+      let depth = 0
+      for (let k = i - 1; k >= 0; k--) {
+        const token = tokens[k]
+        if (!token) continue
+        if (token.type === 'bullet_list_close' || token.type === 'ordered_list_close' || token.type === 'list_item_close') {
+          depth++
+        } else if (token.type === 'bullet_list_open' || token.type === 'ordered_list_open') {
+          if (depth === 0) {
+            const classes = String(token.attrGet('class') ?? '').split(/\s+/)
+            if (!classes.includes('docs-task-list')) token.attrJoin('class', 'docs-task-list')
+            break
+          }
+          depth--
+        } else if (token.type === 'list_item_open') {
+          if (depth === 0) break
+          depth--
+        }
+      }
+    }
+  }
+
+  /**
+   * 代码块正文 HTML：Shiki 双主题高亮（构建期）+ 对比度修正；未知语言或
+   * 高亮失败回退纯文本。普通围栏与代码组面板共用本方法（增强完全一致）。
+   */
+  private renderCodeInner(lang: string, meta: string, code: string): string {
     const leadingDiff = lang === 'diff' || hasMetaToken(meta, 'diff')
     if (!this.knownLangs.has(lang)) {
-      return renderCodeBlockContainer(
-        lang,
-        `<pre class="docs-code-plain"><code>${escapeHtml(code)}</code></pre>`,
-        lineNumbers,
-        this.strings,
-      )
+      return `<pre class="docs-code-plain"><code>${escapeHtml(code)}</code></pre>`
     }
     try {
       const highlighted = this.highlighter.codeToHtml(code, {
@@ -579,26 +940,36 @@ export class MarkdownPipeline {
         transformers: leadingDiff ? [...FENCE_TRANSFORMERS, leadingDiffTransformer(code)] : FENCE_TRANSFORMERS,
       })
       // 对比度门禁：低对比度 token 色构建期加深 / 提亮（含暗色主题与底色余量）
-      return renderCodeBlockContainer(lang, fixDualThemeContrast(collapseLineBreaks(highlighted)), lineNumbers, this.strings)
+      return fixDualThemeContrast(collapseLineBreaks(highlighted))
     } catch {
-      return renderCodeBlockContainer(
-        lang,
-        `<pre class="docs-code-plain"><code>${escapeHtml(code)}</code></pre>`,
-        lineNumbers,
-        this.strings,
-      )
+      return `<pre class="docs-code-plain"><code>${escapeHtml(code)}</code></pre>`
     }
+  }
+
+  /**
+   * 代码围栏 → 容器（语言标签 + 复制按钮）+ Shiki 双主题静态 HTML。
+   * meta / 注释标记提供行高亮、行聚焦、diff 标记、行号；未知语言回退纯文本。
+   */
+  private renderFence(token: { info: string; content: string }): string {
+    const parts = token.info.trim().split(/\s+/)
+    const langRaw = parts.shift()?.toLowerCase() ?? ''
+    const meta = parts.join(' ')
+    const lang = (LANG_ALIAS[langRaw] ?? langRaw) || 'text'
+    const code = token.content.replace(/\n$/, '')
+    const lineNumbers = hasMetaToken(meta, 'line-numbers')
+    return renderCodeBlockContainer(lang, this.renderCodeInner(lang, meta, code), lineNumbers, this.strings)
   }
 
   /** 渲染一个 markdown 页面（locale 决定描述回退与界面文案；locale.ui 覆写生效）。 */
   render(source: string, route: string, locale?: ResolvedLocale): RenderedPage {
     const { data, body } = parseFrontmatter(source)
     this.firstH1 = null
+    this.codeGroupSeq = 0
     this.strings = locale
       ? effectiveUiStrings(locale)
       : uiStrings(this.siteConfig.lang ?? '')
     const { md, demos } = extractDemoBlocks(body)
-    const html = this.md.render(transformContainers(md))
+    const html = this.md.render(md)
     const bodyHtml = restoreDemoBlocks(html, demos)
     const title = data.title ?? this.firstH1 ?? route
     const description = data.description ?? locale?.description ?? this.siteConfig.description ?? ''

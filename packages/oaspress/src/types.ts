@@ -1,5 +1,7 @@
 /** 站点配置与页面数据的公共类型。 */
 
+import type { MarkdownIt } from 'markdown-it'
+
 /** 顶部导航项。`link` 与 `items` 二选一：给 `items`（非空数组）时渲染为分组下拉，`link` 忽略；子项沿用 text/link（子项 link 必填，外链 http(s) 自动新窗口打开）。 */
 export interface NavItem {
   text: string
@@ -116,6 +118,10 @@ export interface UiStrings {
   editLink: string
   /** 「最后更新」标签可见文案（`lastUpdated: true` 时显示在时间前）。 */
   lastUpdated: string
+  /** 任务列表已完成 checkbox 的读屏 aria-label。 */
+  taskCompletedLabel: string
+  /** 任务列表未完成 checkbox 的读屏 aria-label。 */
+  taskIncompleteLabel: string
 }
 
 /** 页脚链接。 */
@@ -302,6 +308,37 @@ export interface Frontmatter {
   features?: FeatureItem[]
 }
 
+/**
+ * markdown 管线基础选项（`markdown.options`）：底层 markdown-it 实例的两个
+ * 基础开关。缺省均为 `true`（与历史版本行为一致）。
+ */
+export interface MarkdownPipelineOptions {
+  /** 允许正文直接写 HTML 标签（markdown-it `html` 选项），默认 `true`。 */
+  html?: boolean
+  /** 自动识别正文中的裸链接 URL（markdown-it `linkify` 选项），默认 `true`。 */
+  linkify?: boolean
+}
+
+/**
+ * markdown 管线扩展（`DocsConfig.markdown`）：覆盖底层 markdown-it 基础开关，
+ * 或注册自定义 markdown-it 插件 / 规则。框架内置的全部规则（表格滚动容器、
+ * 标题锚点、`:::` 容器、代码组、脚注、GitHub 式提示块、任务列表、代码块
+ * 高亮渲染器）挂载完成后才调用用户钩子——钩子里的覆写与新增规则排在
+ * 内置规则之后生效。
+ */
+export interface MarkdownPipelineConfig {
+  /** 基础开关（`html` / `linkify`），缺省均为 `true`。 */
+  options?: MarkdownPipelineOptions
+  /**
+   * 自定义 markdown-it 钩子：拿到管线内部的 markdown-it 实例，可
+   * `md.use(插件)` 注册插件、改写 `md.renderer.rules` 或追加 core 规则。
+   * 在框架全部内置规则之后、首次渲染前调用；`build` 每次构建调用一次，
+   * dev 每次按配置重建管线时调用——**dev 下修改本函数体保存会自动触发
+   * 配置热重载并生效**（函数型配置不走 JSON 相等的去重判断）。
+   */
+  config?: (md: MarkdownIt) => void
+}
+
 /** oaspress.config.ts 的 default 导出类型。 */
 export interface DocsConfig {
   /** 站点标题（顶栏与页面 title 后缀）。 */
@@ -485,6 +522,13 @@ export interface DocsConfig {
    * 典型用途：多语言站 locale 侧栏回退产生的暂时性失效链接、计划下线的旧路由。
    */
   ignoreDeadLinks?: boolean | string[]
+  /**
+   * markdown 管线扩展（站点级）：`options` 覆盖底层 markdown-it 的 `html` /
+   * `linkify` 基础开关（缺省均为 `true`）；`config(md)` 钩子拿到管线内部的
+   * markdown-it 实例注册自定义插件或覆写渲染规则（在框架全部内置规则之后
+   * 执行，方便覆写）。dev 下修改 `config` 函数体保存会自动重建重载生效。
+   */
+  markdown?: MarkdownPipelineConfig
 }
 
 /** 页内标题（h2/h3），用于右侧目录。 */

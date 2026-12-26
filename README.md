@@ -12,11 +12,16 @@
 - **配置**：`title` / `description` / `lang` / `nav` / `sidebar`（侧栏分组、当前页高亮、
   上一页 / 下一页按 sidebar 顺序推导）/ `shellLayout`（页面骨架：通栏顶栏 / 通高侧栏，
   见下方「页面骨架」）/ `footer`（页脚文案与链接）/ `locales`
-  （多语言路由，见下方「多语言」）/ `version`（顶栏版本徽标）/ `ogImage`（社交分享图）；
+  （多语言路由，见下方「多语言」）/ `version`（顶栏版本徽标）/ `ogImage`（社交分享图）/
+  `markdown`（markdown 管线扩展：基础开关与自定义 markdown-it 插件钩子，见「配置字段」）；
 - **markdown 管线**：标题自动加 id 锚点并收集 h2/h3 目录；h2/h3 悬停浮现
   「链接到本节」锚点链接（点击直达本节，键盘聚焦可见）；段落 / 列表 / 表格 / 行内代码 /
   引用；`::: tip / info / success / warning / danger / details 标题` 容器（渲染为
-  oas-alert / oas-collapsible，**支持嵌套**）；代码围栏构建期 Shiki 高亮（浅色 / 暗色双主题静态 HTML，
+  oas-alert / oas-collapsible，标准 markdown-it 容器插件实现——**支持任意嵌套**，
+  代码围栏内的 `:::` 原样保留）；`::: code-group` 代码组（多语言命令 / 代码切换，
+  见下方「代码组」）；脚注（`[^1]` 引用 + 文末列表）；GitHub 式提示块
+  （`> [!NOTE]` 等五种标记渲染为 oas-alert）；任务列表（`- [x]` / `- [ ]` 渲染
+  禁用 checkbox）；代码围栏构建期 Shiki 高亮（浅色 / 暗色双主题静态 HTML，
   前端不加载 markdown-it / shiki）；
 - **代码块增强**（构建期注入类名 / 结构，交互由站点客户端事件委托承担，SPA 换页后同样生效）：
   - 顶部条：语言标签 + 复制按钮（`navigator.clipboard`，成功 / 失败文案反馈）；
@@ -214,6 +219,7 @@ export default {
 | `editLink` | `EditLinkConfig` | 「编辑此页」链接：`{ pattern, text? }`。`pattern` 为完整 http(s) URL 或站内相对地址，`:path` 与 `{path}` 占位符替换为**相对配置文件目录**的源文件 POSIX 路径（URL 编码，如 `guide/usage.md`）；`text` 缺省用内置词表「编辑此页」。markdown 与自定义 HTML 页均渲染在分页区下方，404 页不渲染。 |
 | `lastUpdated` | `boolean` | 显示「最后更新」时间（源文件的 git 最后一次提交时间），默认 `false`；与 `editLink` 同排两端对齐展示。需要 git 环境（非 git 仓 / 取不到时间静默不显示，绝不影响构建）。 |
 | `ignoreDeadLinks` | `boolean \| string[]` | 构建期内部死链检查，默认开启（见下方「构建期死链检查」）：`true` 完全跳过检查；字符串数组为豁免名单——每个模式与链接完整 `href` 或其去掉 hash / query 的路径部分精确相等，以 `*` 结尾则做前缀匹配（如 `'/archive/*'` 豁免 `/archive/` 下全部链接），空字符串模式被过滤。发现死链时 `build` 失败并逐条列出源页面、链接与原因（exit 1）。 |
+| `markdown` | `{ options?, config? }` | markdown 管线扩展（站点级）。`options.html` / `options.linkify` 覆盖底层 markdown-it 基础开关（缺省均为 `true`）；`config(md)` 钩子拿到管线内部的 markdown-it 实例，可注册自定义插件、覆写渲染规则或追加 core 规则——在框架全部内置规则（表格、标题锚点、容器、代码组、脚注、提示块、任务列表、代码高亮）**之后**执行，方便覆写。dev 下修改 `config` 函数体保存会自动触发重建重载（函数型配置不走 JSON 相等的去重判断）。 |
 
 ## 构建期死链检查
 
@@ -836,6 +842,65 @@ typescript 判 ts，默认 js；多个脚本按出现顺序合并展示；`src=`
 
 语言名也可以直接用 `diff`（Shiki diff 语法着色 + 增 / 删底色）。
 
+## 代码组（`::: code-group`）
+
+把多个代码围栏放进 `::: code-group` 容器，渲染为 `oas-tabs` 代码切换组
+（组件客户端按需加载，SPA 换页后同样生效）：
+
+````md
+::: code-group
+```bash [pnpm]
+pnpm install
+```
+```bash [npm]
+npm install
+```
+````
+
+- 围栏 info 末尾的 `[标签]` 作为面板标签（剥离后不会传给代码高亮，meta 增强
+  `{1}` / `diff` / `line-numbers` 等照常可用）；无标签的面板回退为规范化语言名
+  （如 `sh` → `bash`）。
+- 组内只渲染代码围栏；混入的其它内容会被忽略（请只在组内放围栏）。
+- 每个面板复用普通代码块的完整能力：Shiki 双主题高亮、行高亮 / 聚焦 / diff、
+  行号与复制按钮。
+
+## Markdown 扩展语法
+
+除容器与代码组外，管线还内置三组常用语法：
+
+**脚注**：`[^1]` 引用 + `[^1]: 内容` 定义（文末自动生成脚注列表，同一脚注可
+重复引用，返回锚点可跳回引用位）：
+
+```md
+正文带脚注[^1]。
+
+[^1]: 脚注内容。
+```
+
+**GitHub 式提示块**（blockquote 扩展，渲染为 `oas-alert`）：首行 `[!TYPE]`
+标记，可接自定义标题；不匹配标记的普通引用保持原生 `<blockquote>`：
+
+| 标记 | 渲染 | 默认标题 |
+| --- | --- | --- |
+| `> [!NOTE]` | `oas-alert type="info"` | Note |
+| `> [!TIP]` | `oas-alert type="success"` | Tip |
+| `> [!IMPORTANT]` | `oas-alert type="warning"` | Important |
+| `> [!WARNING]` | `oas-alert type="warning"` | Warning |
+| `> [!CAUTION]` | `oas-alert type="error"` | Caution |
+
+```md
+> [!NOTE] 自定义标题
+> 正文支持 **粗体**、链接等 markdown。
+```
+
+**任务列表**：`- [x]` / `- [ ]` 前缀渲染为带禁用 checkbox 的列表项
+（`aria-label` 标注已完成 / 未完成，键盘不聚焦；列表去圆点对齐）：
+
+```md
+- [x] 已完成事项
+- [ ] 待办事项
+```
+
 ## 无障碍门禁
 
 `pnpm test:a11y`（= 先构建示例站，再跑 `scripts/a11y-check.mjs`）用
@@ -908,9 +973,10 @@ Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器�
   由站点客户端启动时检测；
 - 搜索摘要高亮按精确 `<mark>` 标记切分：若页面正文本身包含字面 `<mark>` 文本
   且恰好出现在搜索摘要里，会被当作高亮标记渲染（仅外观差异，无安全影响）；
-- 容器嵌套按「行首 `:::`（无名称）关闭最内层」配对，不识别代码围栏内的
-  `:::`（与单层容器时代一致，代码块内请避免行首冒号三连）；未闭合容器在文末
-  自动补闭合（优雅降级，不吞后续文档）；
+- 容器解析为标准 markdown-it block 容器插件（token 流）：**代码围栏内的 `:::`
+  原样保留**、不会当作容器标记；嵌套按栈配对（闭标记冒号数 ≥ 当前最内层开标记冒号数即闭合最内层；内外层同写 3 个冒号也能正常嵌套，外层写更多冒号如 `::::` 套 `:::` 同样支持）；
+  未闭合容器在所属块结束 / 文末优雅闭合（不吞后续文档）；未知容器名与孤立的
+  `:::` 按普通文本保留；
 - 多语言：前缀 locale 的 sidebar 若缺省回退顶层配置（链接加前缀后指向该语言，
   未翻译的页面会是失效链接），建议每个 locale 显式配置自己的 sidebar；
   **构建期死链检查默认会在 `build` 时拦截这类失效链接**（确需保留回退可用

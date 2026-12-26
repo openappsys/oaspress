@@ -666,6 +666,18 @@ async function createSiteViteServer(
 }
 
 /**
+ * 配置是否含函数型扩展字段（当前为 `markdown.config`；`plugins` 数组预留给
+ * 后续插件钩子批次）。JSON.stringify 会静默丢弃函数字段——只改函数体保存时
+ * 序列化结果不变，若照走 JSON 相等去重会误判「配置未变」跳过重载，函数型
+ * 配置因此永不参与该去重分支。
+ */
+function hasFunctionConfig(cfg: DocsConfig): boolean {
+  if (Boolean(cfg.markdown?.config)) return true
+  const plugins = (cfg as { plugins?: unknown }).plugins
+  return Array.isArray(plugins) && plugins.length > 0
+}
+
+/**
  * 启动 dev server（长驻进程，启动即返回；进程内 close + recreate 配置热重载）：
  * - 重读配置失败只输出告警并保留当前 server 继续服务；
  * - 成功后经 restartPromise 合并并发触发，关闭旧 server 后按新 config 全新创建并监听（contentDir / host 变更同样生效）；
@@ -756,8 +768,10 @@ export async function startDevServer(options: {
           }
           if (stopped || !server.httpServer?.listening) return
           const nextConfigDeps = loaded.dependencies?.length ? loaded.dependencies : [configPath]
-          // 同刻多文件连续保存去重：重读结果与当前生效配置一致时仅补齐监听依赖，不重复重建 server 与刷新页面
-          if (JSON.stringify(loaded.config) === JSON.stringify(config)) {
+          // 同刻多文件连续保存去重：重读结果与当前生效配置一致时仅补齐监听依赖，
+          // 不重复重建 server 与刷新页面。含函数型扩展字段（markdown.config 等）时
+          // JSON 序列化丢失函数引用、无法证明「函数体未变」，永不走该跳过分支
+          if (!hasFunctionConfig(loaded.config) && !hasFunctionConfig(config) && JSON.stringify(loaded.config) === JSON.stringify(config)) {
             configDeps = nextConfigDeps
             for (const p of configDeps) server.watcher.add(p)
             continue

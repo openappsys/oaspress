@@ -14,6 +14,8 @@ export type {
   HeroConfig,
   LlmsOptions,
   LocaleOption,
+  MarkdownPipelineConfig,
+  MarkdownPipelineOptions,
   NavItem,
   PagerLink,
   PagerOverride,
