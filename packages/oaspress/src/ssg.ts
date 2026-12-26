@@ -13,6 +13,7 @@ import { buildPager, relPrefix, renderLayout, type PageAssets } from './layout.j
 import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar, effectiveUiStrings } from './i18n.js'
 import { buildSearchIndex } from './search-index.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, userClientEntryPath } from './client-plugin.js'
+import { resolvePageMetaExtras } from './page-meta.js'
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -284,9 +285,12 @@ export async function buildSite(options: {
 
   const pages: Array<{ route: string; rendered: RenderedPage }> = []
   const mdSourceByRoute = new Map<string, { source: string; file: string }>()
+  // 页面源文件路径（.md 与 .html 都记录）：「编辑此页 / 最后更新」按源文件解析
+  const sourceFileByRoute = new Map<string, string>()
   for (const file of files) {
     const route = routeFromPath(contentDir, file, localeDirKeys)
     const locale = localeForRoute(locales, route)
+    sourceFileByRoute.set(route, file)
     if (file.endsWith('.html')) {
       pages.push({
         route,
@@ -419,6 +423,8 @@ export async function buildSite(options: {
       markdownHref: mdFile ? `/${path.relative(contentDir, mdFile).replace(/\\/g, '/')}` : undefined,
       // 索引在本函数末尾随构建产出：入口地址交给客户端动态加载
       searchReady: config.search !== false,
+      // 编辑此页 / 最后更新（按源文件解析；404 页不传）
+      pageMeta: resolvePageMetaExtras(config, configDir, sourceFileByRoute.get(page.route)),
     })
     const outFile =
       page.route === '/' ? path.join(outDir, 'index.html') : path.join(outDir, page.route, 'index.html')

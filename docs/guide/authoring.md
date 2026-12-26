@@ -9,21 +9,28 @@ description: frontmatter、路由内链、内容容器、Shiki 代码块语法�
 
 ## Frontmatter
 
-文件开头的 frontmatter **只识别 `title` 和 `description` 两个键**，其它键会被忽略。解析方式是逐行匹配 `key: value` 并去掉值首尾的单双引号（不是完整的 YAML 解析器，因此请写单行字符串，不要写多行折叠或嵌套结构）：
+文件开头的 frontmatter 用**标准 YAML 解析**（支持字符串、数字、布尔、数组与嵌套对象；标题等多数字段写单行字符串即可，`head` / `hero` / `features` 等结构字段直接写 YAML 嵌套）。未知键忽略；字段类型不符时按白名单规则忽略或回退默认，不会导致构建失败：
 
 ```md
 ---
 title: 快速开始
 description: 安装与第一个站点
 ---
-
-# 快速开始
 ```
 
 字段缺省时的回退链：
 
 - 页面标题：`frontmatter.title` → 正文第一个 `# H1` 的纯文本 → 页面路由路径。
 - 页面描述：`frontmatter.description` → 当前语言 `locales.*.description` → 顶层 `config.description` → 空字符串。
+
+除 `title` / `description` 外还支持完整页面级元信息字段（详见[配置参考](/guide/configuration)「Frontmatter 页面元信息」）：
+
+- `titleTemplate`：标题模板（页级优先于配置级；`false` 只显示页面标题，含 `%s` 替换页面标题）；
+- `head`：本页额外 head 标签（script 仅首次直接打开该页时执行，SPA 换页不重复注入）；
+- `prev` / `next`：上下页覆写（`false` 隐藏、字符串改链接、对象逐字段覆盖）；
+- `outline`：右侧目录控制（`false` 隐藏、数字或 `[min, max]` 收录层级）；
+- `sidebar: false` / `footer: false`：本页隐藏侧栏 / 页脚（SPA 换页自动恢复）；
+- `layout: 'home'` + `hero` + `features`：首页布局（Hero 主标题为页面唯一 `<h1>`，正文无需再写一级标题）。
 
 ## Markdown 与站内链接
 

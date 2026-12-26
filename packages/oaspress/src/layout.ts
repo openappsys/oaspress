@@ -61,7 +61,157 @@ import {
   type LocaleInfo,
   type ResolvedLocale,
 } from './i18n.js'
-import type { DocsConfig, Heading, NavItem, PagerLink, RenderedPage, SidebarGroup, UiStrings } from './types.js'
+import type {
+  DocsConfig,
+  FeatureItem,
+  HeadTag,
+  Heading,
+  HeroConfig,
+  NavItem,
+  PagerLink,
+  PagerOverride,
+  RenderedPage,
+  SidebarGroup,
+  UiStrings,
+} from './types.js'
+
+/** 站点标题图片（社交链接内置图标）：原创简洁几何 SVG，viewBox 24×24。 */
+const SOCIAL_ICONS: Record<string, string> = {
+  // git 分叉图形（仓库 / 代码托管语义）
+  github:
+    '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="17" cy="8" r="2.2"/><path d="M6 8.2v7.6"/><path d="M17 10.2c0 3.4-3.2 3.6-5.4 4.2-1.6.4-2.8 1-3.2 2.3"/>',
+  // 另一种分叉走向（仓库 / 代码托管语义，双源汇流）
+  gitlab:
+    '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M6 8.2v7.6"/><path d="M16 7.5c-1 3.8-4.6 5-6.8 6.4"/>',
+  // 两条交叉斜线（简讯 / 短内容平台语义）
+  x: '<path d="M5 5l14 14"/><path d="M19 5L5 19"/>',
+  // 对话气泡 + 两点（社区 / 聊天语义）
+  discord:
+    '<path d="M7 18c-2.2 0-3.5-1.6-3.5-3.6 0-4 2-8.4 4.6-8.4 1 0 1.7.5 2.3.8h3.2c.6-.3 1.3-.8 2.3-.8 2.6 0 4.6 4.4 4.6 8.4 0 2-1.3 3.6-3.5 3.6-.9 0-1.7-.5-2.1-1.3H9.1c-.4.8-1.2 1.3-2.1 1.3Z"/><circle cx="9.3" cy="12.5" r="1" fill="currentColor" stroke="none"/><circle cx="14.7" cy="12.5" r="1" fill="currentColor" stroke="none"/>',
+}
+
+/** 站点标题图片安全 SVG 外框（统一 viewBox / 尺寸 / 描边，内容为原创几何）。 */
+function socialIconSvg(icon: string): string {
+  const shapes = SOCIAL_ICONS[icon]
+  if (shapes === undefined) return ''
+  return (
+    `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"` +
+    ` stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${shapes}</svg>`
+  )
+}
+
+/**
+ * 顶栏社交链接（导航之后、版本徽标之前；与 `.docs-nav-link` 一致落在
+ * `oas-app-bar` 的 trailing 插槽）。icon 命中内置键渲染几何 SVG，否则渲染文字；
+ * `aria-label` 取 label ?? text（必非空可读名称），一律新窗口打开。
+ */
+export function renderSocialLinks(links: NonNullable<DocsConfig['socialLinks']>): string {
+  return links
+    .map((link) => {
+      const label = escapeHtml(link.label ?? link.text)
+      const iconSvg = link.icon !== undefined ? socialIconSvg(link.icon) : ''
+      const inner = iconSvg !== '' ? iconSvg : `<span class="docs-social-text">${escapeHtml(link.text)}</span>`
+      return (
+        `<a class="docs-social-link${iconSvg === '' ? ' docs-social-link-text' : ''}" slot="trailing" href="${escapeHtml(link.link)}"` +
+        ` aria-label="${label}" title="${label}" target="_blank" rel="noopener noreferrer">${inner}</a>`
+      )
+    })
+    .join('\n    ')
+}
+
+/**
+ * 页面标题模板规则（页级含 false 优先 > 配置级含 false > 默认拼接）：
+ * - 生效值 `false` 或空字符串 → 只返回页面标题；
+ * - 非空字符串含 `%s` → `%s` 替换为页面标题；不含 `%s` → 返回模板本身（完整自定义）；
+ * - 均未配置 → 保持默认 `页面标题 · 站点标题`（历史行为一字不变）。
+ */
+export function applyTitleTemplate(
+  title: string,
+  template: string | false | undefined,
+  siteTitle: string,
+): string {
+  if (template === undefined) return `${title} · ${siteTitle}`
+  if (template === false || template === '') return title
+  return template.includes('%s') ? template.split('%s').join(title) : template
+}
+
+/**
+ * 渲染 head 标签（站点级 scope='config' / 页级 scope='page'）：
+ * 每个标签强制带 `data-oas-head` 与 `data-oas-head-config|page` 标记属性
+ * （用户 attrs 同名属性被覆盖，保证 SPA 同步可识别）；属性值转义输出；
+ * script 内容转义 `<` 防 `</script>` 逃逸，style 拒绝 `</style`，其它按文本转义。
+ */
+export function renderHeadTags(tags: HeadTag[] | undefined, scope: 'config' | 'page'): string {
+  if (tags === undefined || tags.length === 0) return ''
+  const scopeAttr = scope === 'config' ? 'data-oas-head-config' : 'data-oas-head-page'
+  return tags
+    .map(([tag, attrs, content]) => {
+      const merged: Record<string, string | number | boolean> = { ...attrs, 'data-oas-head': '', [scopeAttr]: '' }
+      const attrsHtml = Object.entries(merged)
+        .map(([name, value]) => ` ${name}="${escapeHtml(String(value))}"`)
+        .join('')
+      let inner = ''
+      if (content !== undefined) {
+        if (tag === 'script') inner = content.replace(/</g, '\\u003c')
+        else if (tag === 'style') inner = content.replace(/<\/style/gi, '<\\/style')
+        else inner = escapeHtml(content)
+      }
+      return `<${tag}${attrsHtml}${inner !== '' ? `>${inner}</${tag}>` : ' />'}`
+    })
+    .join('\n  ')
+}
+
+/**
+ * 页级上下页覆写计算（`PagerOverride` 三种形态）：
+ * - `false` → null（隐藏该方向）；
+ * - 非空字符串 = 链接地址：原方向有页面时保留默认文案只改链接，无页面时以该
+ *   字符串同时作为文案与链接（有明确链接仍可渲染）；
+ * - 对象：逐字段覆盖默认推导值，最终 link 为空 → null；
+ * - `undefined` → 默认推导 item。
+ */
+export function applyPagerOverride(
+  fallback: PagerLink | null,
+  override: PagerOverride | undefined,
+): PagerLink | null {
+  if (override === undefined) return fallback
+  if (override === false) return null
+  if (typeof override === 'string') {
+    if (fallback !== null) return { text: fallback.text, link: override }
+    return { text: override, link: override }
+  }
+  const link = override.link ?? fallback?.link
+  if (typeof link !== 'string' || link === '') return null
+  const text = override.text ?? fallback?.text ?? link
+  return { text, link }
+}
+
+/**
+ * outline 目录过滤：`false` → 空数组（隐藏目录）；整数 → 只保留该层级；
+ * `[min, max]` → 保留闭区间层级；`undefined` / `true` / 非法形态 → 原始标题
+ * （默认行为）。过滤结果为空时同样视为隐藏。
+ */
+export function applyOutlineFilter(
+  headings: Heading[],
+  outline: RenderedPage['outline'],
+): { headings: Heading[]; off: boolean } {
+  if (outline === undefined || outline === true) return { headings, off: false }
+  if (outline === false) return { headings: [], off: true }
+  if (typeof outline === 'number') {
+    const filtered = headings.filter((heading) => heading.level === outline)
+    return { headings: filtered, off: filtered.length === 0 }
+  }
+  if (Array.isArray(outline) && outline.length === 2) {
+    const [min, max] = outline
+    const filtered = headings.filter((heading) => heading.level >= min && heading.level <= max)
+    return { headings: filtered, off: filtered.length === 0 }
+  }
+  return { headings, off: false }
+}
+
+/** 外链守卫：http(s) 开头 → 新窗口打开（站内路由由客户端 SPA 接管，不加 target）。 */
+function externalLinkAttrs(link: string): string {
+  return /^https?:/i.test(link) ? ' target="_blank" rel="noopener noreferrer"' : ''
+}
 
 /** 侧栏数据视图模型（分组 + 子项），供消费方复用；站点侧栏渲染走 renderSidebarNav（`<oas-sidenav>`）。 */
 export interface SidebarVm {
@@ -131,6 +281,11 @@ export interface LayoutInput extends RenderedPage {
   searchIgnore?: boolean
   /** 整页不收录（404 页）：head 输出 `<meta name="robots" content="noindex">`。 */
   noindex?: boolean
+  /**
+   * 页面元信息扩展（「编辑此页 / 最后更新」）：由 ssg / dev 按源文件解析后传入。
+   * 404 页等无源文件的页面不传（不渲染对应内容）。
+   */
+  pageMeta?: { editLinkHref?: string; lastUpdatedMs?: number }
 }
 
 /** 主题初始化：早于首帧应用 dark 类，避免闪烁。
@@ -265,10 +420,16 @@ export function buildAnchorVm(headings: Heading[]): AnchorVm[] {
   for (const heading of headings) {
     if (heading.level === 2) {
       result.push({ href: `#${heading.slug}`, title: heading.text })
-    } else if (heading.level === 3 && result.length > 0) {
+    } else if (heading.level === 3) {
       const parent = result[result.length - 1]
-      parent.children = parent.children ?? []
-      parent.children.push({ href: `#${heading.slug}`, title: heading.text })
+      if (parent !== undefined) {
+        parent.children = parent.children ?? []
+        parent.children.push({ href: `#${heading.slug}`, title: heading.text })
+      } else {
+        // 前导 h3（其前没有任何 h2）：提升为顶层项，后续 h3 挂其下直到遇到 h2——
+        // `outline: 3` 只收录 h3 时前导 h3 不会凭空消失；默认 h2+h3 序列行为不变
+        result.push({ href: `#${heading.slug}`, title: heading.text })
+      }
     }
   }
   return result
@@ -558,6 +719,83 @@ function renderSearchCommand(
   )
 }
 
+/**
+ * 首页 Hero 区（`layout: home`）：主标题恒为页面唯一 `<h1>`（text → name →
+ * 页面标题回退；正文无需再写一级标题），name 作上方品牌小标题、tagline 作
+ * 副标题段落、image 可选配图、actions 为纯 `<a>` 按钮组（零 JS 依赖）。
+ */
+function renderHero(hero: HeroConfig | undefined, fallbackTitle: string): string {
+  const heroText = hero?.text ?? hero?.name ?? fallbackTitle
+  const parts: string[] = ['<div class="docs-hero">']
+  if (hero?.name !== undefined && hero.text !== undefined) {
+    parts.push(`  <span class="docs-hero-name">${escapeHtml(hero.name)}</span>`)
+  }
+  parts.push(`  <h1 class="docs-hero-text">${escapeHtml(heroText)}</h1>`)
+  if (hero?.tagline !== undefined) {
+    parts.push(`  <p class="docs-hero-tagline">${escapeHtml(hero.tagline)}</p>`)
+  }
+  if (hero?.image !== undefined) {
+    parts.push(`  <div class="docs-hero-media"><img src="${escapeHtml(hero.image)}" alt=""></div>`)
+  }
+  if (hero?.actions !== undefined && hero.actions.length > 0) {
+    const buttons = hero.actions
+      .map(
+        (action) =>
+          `<a class="docs-hero-action"${action.theme === 'alt' ? ' data-theme="alt"' : ''} href="${escapeHtml(action.link)}"${externalLinkAttrs(action.link)}>${escapeHtml(action.text)}</a>`,
+      )
+      .join('\n    ')
+    parts.push(`  <div class="docs-hero-actions">\n    ${buttons}\n  </div>`)
+  }
+  parts.push('</div>')
+  return parts.join('\n')
+}
+
+/** 首页特性卡片网格（`features`；单链接卡片用 stretched-link 覆盖整卡点击区）。 */
+function renderFeatures(items: FeatureItem[] | undefined): string {
+  if (items === undefined || items.length === 0) return ''
+  const cards = items
+    .map((item) => {
+      const parts: string[] = ['  <section class="docs-feature-card">']
+      if (item.icon !== undefined) {
+        parts.push(`    <div class="docs-feature-icon" aria-hidden="true">${escapeHtml(item.icon)}</div>`)
+      }
+      const title = escapeHtml(item.title)
+      if (item.link !== undefined) {
+        parts.push(
+          `    <h2 class="docs-feature-title"><a class="docs-feature-link" href="${escapeHtml(item.link)}"${externalLinkAttrs(item.link)}>${title}</a></h2>`,
+        )
+      } else {
+        parts.push(`    <h2 class="docs-feature-title">${title}</h2>`)
+      }
+      if (item.details !== undefined) {
+        parts.push(`    <p class="docs-feature-details">${escapeHtml(item.details)}</p>`)
+      }
+      parts.push('  </section>')
+      return parts.join('\n')
+    })
+    .join('\n')
+  return `<div class="docs-feature-grid">\n${cards}\n</div>`
+}
+
+/** 首页扩展区块（hero + features + 正文前的组合；无配置时返回空串）。 */
+function renderHomeExtras(
+  hero: HeroConfig | undefined,
+  features: FeatureItem[] | undefined,
+  fallbackTitle: string,
+  bodyHtml: string,
+): string {
+  const extras: string[] = []
+  if (hero !== undefined || features !== undefined) {
+    extras.push(renderHero(hero, fallbackTitle))
+  }
+  if (features !== undefined) {
+    extras.push(renderFeatures(features))
+  }
+  if (extras.length === 0) return bodyHtml
+  extras.push(bodyHtml)
+  return extras.join('\n')
+}
+
 /** 生成整页 HTML。 */
 export function renderLayout(input: LayoutInput): string {
   const { config, route } = input
@@ -566,7 +804,8 @@ export function renderLayout(input: LayoutInput): string {
   const locale = localeForRoute(locales.locales, route)
   const t = effectiveUiStrings(locale)
   const siteTitle = effectiveTitle(locale, config)
-  const pageTitle = `${input.title} · ${siteTitle}`
+  // 页面标题模板：页级（含 false）> 配置级（含 false）> 默认「页面标题 · 站点标题」
+  const pageTitle = applyTitleTemplate(input.title, input.titleTemplate ?? config.titleTemplate, siteTitle)
   const lang = escapeHtml(locale.lang)
 
   const nav = effectiveNav(locale, config)
@@ -621,16 +860,19 @@ export function renderLayout(input: LayoutInput): string {
 
   // SEO head 片段：canonical / Open Graph / Twitter card / generator /
   // hreflang alternates / JSON-LD / md 镜像 alternate（仅 markdown 源页面有）；
-  // 面包屑随页计算（根路由为空 → JSON-LD 不含 BreadcrumbList）
+  // 面包屑随页计算（根路由为空 → JSON-LD 不含 BreadcrumbList；home 布局无面包屑）
+  const isHome = input.layout === 'home'
   const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
-  const crumbs = buildBreadcrumb({
-    sidebar,
-    nav,
-    route,
-    pageTitle: input.title,
-    homeLabel: t.home,
-    homeHref: localeHomeRoute(locale),
-  })
+  const crumbs = isHome
+    ? []
+    : buildBreadcrumb({
+        sidebar,
+        nav,
+        route,
+        pageTitle: input.title,
+        homeLabel: t.home,
+        homeHref: localeHomeRoute(locale),
+      })
   const seoHtml = renderSeoHead({
     config,
     route,
@@ -643,11 +885,18 @@ export function renderLayout(input: LayoutInput): string {
       ? hreflangAlternates(locales, locale, route, input.localeRoutes, siteUrl)
       : [],
   })
+  // 自定义 head 标签：站点级在前、页级在后（都带 data-oas-head 标记，SPA 换页
+  // 同步非 script 标签；script 仅页面首次直接加载时执行，见 README 安全规则）
+  const customHeadHtml = [renderHeadTags(config.head, 'config'), renderHeadTags(input.head, 'page')]
+    .filter((html) => html !== '')
+    .join('\n  ')
 
   // 当前页所在分组初始展开（SPA 换页前首帧即可见当前页导航上下文）；
   // 404（sidebarActive 为空）或当前页不在 sidebar → 不展开任何分组
   const sidebarActive = input.sidebarActive ?? route
-  const anchorVm = buildAnchorVm(input.headings)
+  // outline 过滤（frontmatter outline：false / 数字 / [min, max]）；home 布局强制无目录
+  const outlineState = isHome ? { headings: [], off: true } : applyOutlineFilter(input.headings, input.outline)
+  const anchorVm = buildAnchorVm(outlineState.headings)
   const tocHtml =
     anchorVm.length > 0
       ? `
@@ -663,13 +912,48 @@ export function renderLayout(input: LayoutInput): string {
       ? `<oas-breadcrumb class="docs-breadcrumb" items='${jsonAttr(crumbs)}' aria-label="${escapeHtml(t.breadcrumbLabel)}"></oas-breadcrumb>\n`
       : ''
 
-  const bodyHtml = input.bodyOverride ?? input.bodyHtml
+  const rawBodyHtml = input.bodyOverride ?? input.bodyHtml
+  // home 布局：hero（页面唯一 h1）+ features 卡片网格 + 正文（frontmatter 后正文）
+  const bodyHtml = isHome ? renderHomeExtras(input.hero, input.features, input.title, rawBodyHtml) : rawBodyHtml
 
   const pagerItem = (item: PagerLink | null, direction: 'prev' | 'next'): string => {
     if (!item) return '<span class="docs-pager-spacer"></span>'
     const label = direction === 'prev' ? t.pagerPrev : t.pagerNext
     return `<a class="docs-pager-item docs-pager-${direction}" href="${escapeHtml(item.link)}"><span class="docs-pager-label">${label}</span><strong>${escapeHtml(item.text)}</strong></a>`
   }
+
+  // 页级上下页覆写（frontmatter prev / next；false 隐藏方向、string 改链接、对象逐字段覆盖）
+  const prevItem = applyPagerOverride(input.pager.prev, input.prev)
+  const nextItem = applyPagerOverride(input.pager.next, input.next)
+  // 双侧皆无（或 home 布局）→ nav 输出为完全空节点（严格 :empty 隐藏，不占高度；
+  // SPA 换页 replaceChildren 对空与非空互切天然正确）
+  const pagerItemsHtml =
+    isHome || (prevItem === null && nextItem === null)
+      ? ''
+      : `${pagerItem(prevItem, 'prev')}\n        ${pagerItem(nextItem, 'next')}`
+  const pagerNode =
+    pagerItemsHtml === ''
+      ? `<nav class="docs-pager" aria-label="${escapeHtml(t.pagerNavLabel)}"></nav>`
+      : `<nav class="docs-pager" aria-label="${escapeHtml(t.pagerNavLabel)}">\n        ${pagerItemsHtml}\n      </nav>`
+
+  // 「编辑此页 / 最后更新」（外壳恒输出，:empty 时不占空间；404 等无源文件页为空壳）
+  const pageMetaParts: string[] = []
+  if (input.pageMeta?.editLinkHref !== undefined) {
+    const editLinkText = config.editLink?.text !== undefined && config.editLink.text !== '' ? config.editLink.text : t.editLink
+    pageMetaParts.push(
+      `<a class="docs-edit-link" href="${escapeHtml(input.pageMeta.editLinkHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(editLinkText)}</a>`,
+    )
+  }
+  if (input.pageMeta?.lastUpdatedMs !== undefined) {
+    const formatted = new Intl.DateTimeFormat(locale.lang || 'zh-CN', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(input.pageMeta.lastUpdatedMs))
+    pageMetaParts.push(
+      `<span class="docs-last-updated">${escapeHtml(t.lastUpdated)} <time datetime="${new Date(input.pageMeta.lastUpdatedMs).toISOString()}">${escapeHtml(formatted)}</time></span>`,
+    )
+  }
+  const pageMetaHtml = `<div class="docs-page-meta">${pageMetaParts.join('')}</div>`
 
   // 顶栏切换控件外观（langSwitch / themeSwitch）：站点级配置，非法值静默回退 'dropdown'
   const langSwitchMode: 'dropdown' | 'icon' = config.langSwitch === 'icon' ? 'icon' : 'dropdown'
@@ -685,8 +969,12 @@ export function renderLayout(input: LayoutInput): string {
     switchTrigger,
   )
 
-  // 版本徽标（配置了 version 才渲染）：导航之后、搜索入口之前
+  // 版本徽标（配置了 version 才渲染）：导航之后、社交链接之前
   const versionBadgeHtml = renderVersionBadge(config.version, t.versionRelease)
+  // 社交链接（配置了 socialLinks 才渲染）：导航之后、版本徽标之前
+  const socialLinksHtml = config.socialLinks !== undefined && config.socialLinks.length > 0
+    ? renderSocialLinks(config.socialLinks)
+    : ''
 
   // 搜索：入口/弹层可见性（config.search === false 且未显式覆盖时不渲染）；
   // searchReady 仅 build 传 true（索引已落盘），dev 弹层给出降级提示
@@ -715,6 +1003,19 @@ export function renderLayout(input: LayoutInput): string {
   // skip link：body 首个可聚焦元素，Tab 直达正文（目标 main 带 tabindex="-1"）
   const skipLinkHtml = `<a class="docs-skip-link" href="#docs-main">${escapeHtml(t.skipToContent)}</a>`
 
+  // ── 页级布局状态（body data 属性，SPA 换页由 router 逐一同步）──
+  // data-toc="off"：outline:false / 过滤后无目录 / home 布局（右栏目录隐藏）
+  // data-sidebar="off"：frontmatter sidebar:false（桌面侧栏列隐藏；移动端本就隐藏）
+  // data-footer="off"：frontmatter footer:false（页脚节点保留、CSS 隐藏）
+  // data-layout="home"：home 布局（CSS 收紧主列宽度、隐藏 pager 占位）
+  // 与默认不同才写属性，router 侧 null → removeAttribute 即可无损还原
+  const tocOff = isHome || outlineState.off
+  const sidebarOff = input.sidebarVisible === false
+  const footerOff = input.footerVisible === false
+  const tocStateAttr = tocOff ? ' data-toc="off"' : ''
+  const sidebarOffAttr = sidebarOff ? ' data-sidebar="off"' : ''
+  const footerOffAttr = footerOff ? ' data-footer="off"' : ''
+
   // ── 页面骨架（shellLayout）：'topbar' 通栏顶栏 / 'sidebar-first' 通高侧栏 ──
   // 两种骨架复用同一份顶栏内部子节点、主列（正文 + 上下页 + 页脚）与右栏目录片段，
   // 类名 / id / aria-* 完全一致——router.ts 按这些类名与 data-docs-nav 同步时天然兼容。
@@ -722,16 +1023,18 @@ export function renderLayout(input: LayoutInput): string {
     config.shellLayout === 'sidebar-first' ? 'sidebar-first' : 'topbar'
   const sidebarTreeLines = config.sidebarTreeLines === true
   const desktopNavHtml = renderSidebarNav(sidebar, sidebarActive, t.sidebarNavLabel, 'ds', sidebarTreeLines)
-  const topbarInner = [navHtml, versionBadgeHtml, searchTriggerHtml, langSwitchHtml, renderThemeSelect(t, themeSwitchMode, switchTrigger)].join('\n    ')
+  const topbarInner = [navHtml, socialLinksHtml, versionBadgeHtml, searchTriggerHtml, langSwitchHtml, renderThemeSelect(t, themeSwitchMode, switchTrigger)].filter((html) => html !== '').join('\n    ')
+  // 页脚外壳常驻（无配置时输出空节点）：SPA replaceWith 两侧永远找得到节点；
+  // 页级隐藏（data-footer="off"）交给 CSS，不删节点
+  const footerRendered = renderFooter(footer, t.footerLinksLabel)
+  const footerNode = footerRendered !== '' ? footerRendered : '<footer class="docs-footer"></footer>'
   const mainColHtml = `    <div class="docs-main-col">
       <main class="docs-content" id="docs-main" tabindex="-1"${pagefindBodyAttr}>
 ${breadcrumbHtml}${bodyHtml}
       </main>
-      <nav class="docs-pager" aria-label="${escapeHtml(t.pagerNavLabel)}">
-        ${pagerItem(input.pager.prev, 'prev')}
-        ${pagerItem(input.pager.next, 'next')}
-      </nav>
-      ${renderFooter(footer, t.footerLinksLabel)}
+      ${pagerNode}
+      ${pageMetaHtml}
+      ${footerNode}
     </div>`
   const tocAsideHtml = `<aside class="docs-toc" aria-label="${escapeHtml(t.tocHeading)}">${tocHtml}
     </aside>`
@@ -776,6 +1079,7 @@ ${mainColHtml}
   <title>${escapeHtml(pageTitle)}</title>
   ${input.description ? `<meta name="description" content="${escapeHtml(input.description)}">` : ''}
 ${seoHtml}
+${customHeadHtml !== '' ? `\n  ${customHeadHtml}` : ''}
   ${stylesHtml}
   ${spacingHtml}
   ${renderSidenavStyleTag()}
@@ -783,7 +1087,7 @@ ${seoHtml}
   <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
   ${scriptsHtml}
 </head>
-<body data-shell-layout="${shellLayout}" data-lang-switch="${langSwitchMode}" data-theme-switch="${themeSwitchMode}"${pagefindIgnoreAttr}>
+<body data-shell-layout="${shellLayout}" data-lang-switch="${langSwitchMode}" data-theme-switch="${themeSwitchMode}"${isHome ? ' data-layout="home"' : ''}${tocStateAttr}${sidebarOffAttr}${footerOffAttr}${pagefindIgnoreAttr}>
   ${skipLinkHtml}
 ${shellHtml}
   <oas-drawer id="docs-nav-drawer" class="docs-nav-drawer" placement="${locale.dir === 'rtl' ? 'right' : 'left'}" title="${escapeHtml(t.sidebarNavLabel)}" no-footer>

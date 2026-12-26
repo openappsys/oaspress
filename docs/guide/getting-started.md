@@ -24,7 +24,7 @@ oaspress 是一个原生、框架无关的文档站框架：你编写 Markdown�
 | `@oas-ui/ui` | 壳层与正文的 Web Components | 侧栏使用 `oas-sidenav`，需要包含该组件的版本（自 **`2.7.3`** 起提供正式版） |
 | `@oas-ui/theme` | 设计 token 主题 CSS（含浅色 / 深色变量） | 与 `@oas-ui/ui` 同代版本（dev 下主题 CSS 与皮肤层从这里解析） |
 | `@oas-ui/icons` | 内置图标注册表（侧栏图标、顶栏图标按钮） | 与 `@oas-ui/ui` 同代版本 |
-| `@oas-ui/i18n` | 组件内置文案多语言切换（模板搜索脚本用到） | 使用模板 `assets/search.ts` 时需要（引用 `@oas-ui/i18n/registry`） |
+| `@oas-ui/i18n` | 组件内置文案多语言切换（客户端运行时用到） | 框架客户端运行时的搜索弹层与组件内置文案语言同步 |
 | `typescript` | 类型检查（`tsc --noEmit`） | peer 声明 `>= 5.6`（可选但推荐安装） |
 
 

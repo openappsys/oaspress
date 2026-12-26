@@ -51,27 +51,159 @@ export function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;')
 }
 
-/** frontmatter（仅 title/description 两个键的极简解析）。 */
-export interface Frontmatter {
-  title?: string
-  description?: string
+/** frontmatter（真 YAML 解析 + 白名单字段归一）。 */
+export type { Frontmatter } from './types.js'
+import { parse as parseYaml } from 'yaml'
+import type { FeatureItem, Frontmatter, HeadTag, HeroAction, HeroConfig, PagerOverride } from './types.js'
+import { normalizeHeadTags } from './page-meta.js'
+
+/** 非空字符串守卫（frontmatter 字段归一用）。 */
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined
 }
 
-/** 解析并剥离文件头部的 frontmatter。 */
+/** 归一页级上下页覆写（三种形态；非法类型忽略 → undefined）。 */
+function normalizePagerOverride(value: unknown): PagerOverride | undefined {
+  if (value === false) return false
+  if (typeof value === 'string' && value.trim() !== '') return value
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    const record = value as { text?: unknown; link?: unknown }
+    const override: { text?: string; link?: string } = {}
+    const text = nonEmptyString(record.text)
+    const link = nonEmptyString(record.link)
+    if (text !== undefined) override.text = text
+    if (link !== undefined) override.link = link
+    // 空对象没有覆写语义，视为未提供
+    if (override.text === undefined && override.link === undefined) return undefined
+    return override
+  }
+  return undefined
+}
+
+/** 归一 outline：false / 有限整数 / [min, max]（两整数且 min<=max）；其余忽略。 */
+function normalizeOutline(value: unknown): Frontmatter['outline'] {
+  if (value === false || value === true) return value
+  if (typeof value === 'number' && Number.isInteger(value) && Number.isFinite(value)) return value
+  if (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    value.every((item) => typeof item === 'number' && Number.isInteger(item) && Number.isFinite(item))
+  ) {
+    const [min, max] = value as [number, number]
+    if (min <= max) return [min, max]
+  }
+  return undefined
+}
+
+/** 归一 Hero 行动按钮组：只保留 text 与 link 均为非空字符串的项。 */
+function normalizeHeroActions(value: unknown): HeroAction[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const actions: HeroAction[] = []
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+    const record = entry as { text?: unknown; link?: unknown; theme?: unknown }
+    const text = nonEmptyString(record.text)
+    const link = nonEmptyString(record.link)
+    if (text === undefined || link === undefined) continue
+    const action: HeroAction = { text, link }
+    if (record.theme === 'alt') action.theme = 'alt'
+    actions.push(action)
+  }
+  return actions.length > 0 ? actions : undefined
+}
+
+/** 归一 hero 配置：浅校验字段类型（未知键忽略，actions 过滤非法项）。 */
+function normalizeHero(value: unknown): HeroConfig | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  const hero: HeroConfig = {}
+  const name = nonEmptyString(record.name)
+  const text = nonEmptyString(record.text)
+  const tagline = nonEmptyString(record.tagline)
+  const image = nonEmptyString(record.image)
+  if (name !== undefined) hero.name = name
+  if (text !== undefined) hero.text = text
+  if (tagline !== undefined) hero.tagline = tagline
+  if (image !== undefined) hero.image = image
+  const actions = normalizeHeroActions(record.actions)
+  if (actions !== undefined) hero.actions = actions
+  return Object.keys(hero).length > 0 ? hero : undefined
+}
+
+/** 归一特性卡片数组：只保留 title 为非空字符串的项，其余字符串键可选。 */
+function normalizeFeatures(value: unknown): FeatureItem[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items: FeatureItem[] = []
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+    const record = entry as Record<string, unknown>
+    const title = nonEmptyString(record.title)
+    if (title === undefined) continue
+    const item: FeatureItem = { title }
+    const details = nonEmptyString(record.details)
+    const icon = nonEmptyString(record.icon)
+    const link = nonEmptyString(record.link)
+    const linkText = nonEmptyString(record.linkText)
+    if (details !== undefined) item.details = details
+    if (icon !== undefined) item.icon = icon
+    if (link !== undefined) item.link = link
+    if (linkText !== undefined) item.linkText = linkText
+    items.push(item)
+  }
+  return items.length > 0 ? items : undefined
+}
+
+/** 把 YAML 原始对象按白名单归一成 `Frontmatter`（未知键忽略；错误类型字段忽略）。 */
+function normalizeFrontmatterData(raw: Record<string, unknown>): Frontmatter {
+  const data: Frontmatter = {}
+  const title = nonEmptyString(raw.title)
+  const description = nonEmptyString(raw.description)
+  if (title !== undefined) data.title = title
+  if (description !== undefined) data.description = description
+  // false 或空字符串 '' 都表示只输出页面标题（不拼站点后缀）；缺省 undefined 回退配置级
+  if (raw.titleTemplate === false || raw.titleTemplate === '') data.titleTemplate = raw.titleTemplate
+  else {
+    const template = nonEmptyString(raw.titleTemplate)
+    if (template !== undefined) data.titleTemplate = template
+  }
+  const head: HeadTag[] | undefined = normalizeHeadTags(raw.head)
+  if (head !== undefined) data.head = head
+  const prev = normalizePagerOverride(raw.prev)
+  const next = normalizePagerOverride(raw.next)
+  if (prev !== undefined) data.prev = prev
+  if (next !== undefined) data.next = next
+  const outline = normalizeOutline(raw.outline)
+  if (outline !== undefined) data.outline = outline
+  if (raw.sidebar === false) data.sidebar = false
+  if (raw.footer === false) data.footer = false
+  if (raw.layout === 'doc' || raw.layout === 'home') data.layout = raw.layout
+  const hero = normalizeHero(raw.hero)
+  if (hero !== undefined) data.hero = hero
+  const features = normalizeFeatures(raw.features)
+  if (features !== undefined) data.features = features
+  return data
+}
+
+/** 解析并剥离文件头部的 frontmatter（真 YAML；同步签名保持不变）。 */
 export function parseFrontmatter(source: string): { data: Frontmatter; body: string } {
   const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
   if (!match) return { data: {}, body: source }
-  const data: Frontmatter = {}
-  for (const line of match[1].split(/\r?\n/)) {
-    const kv = line.match(/^([A-Za-z][\w-]*)\s*:\s*(.*)$/)
-    if (kv) {
-      const key = kv[1] as keyof Frontmatter
-      if (key === 'title' || key === 'description') {
-        data[key] = kv[2].trim().replace(/^["']|["']$/g, '')
-      }
-    }
+  const raw = match[1].trim()
+  if (raw === '') return { data: {}, body: source.slice(match[0].length) }
+  let parsed: unknown
+  try {
+    parsed = parseYaml(raw)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new Error(`Frontmatter YAML 解析失败：${reason}`)
   }
-  return { data, body: source.slice(match[0].length) }
+  if (parsed === null || parsed === undefined) {
+    return { data: {}, body: source.slice(match[0].length) }
+  }
+  if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Frontmatter 必须是键值映射对象（如 title: xxx），不能是数组或标量')
+  }
+  return { data: normalizeFrontmatterData(parsed as Record<string, unknown>), body: source.slice(match[0].length) }
 }
 
 /** 容器类型 → 输出的自定义元素与属性。 */
@@ -470,7 +602,24 @@ export class MarkdownPipeline {
     const bodyHtml = restoreDemoBlocks(html, demos)
     const title = data.title ?? this.firstH1 ?? route
     const description = data.description ?? locale?.description ?? this.siteConfig.description ?? ''
-    return { route, title, description, bodyHtml, headings: this.headings }
+    return {
+      route,
+      title,
+      description,
+      bodyHtml,
+      headings: this.headings,
+      // frontmatter 页级元信息原样传递（缺省字段省略，不给 layout 的 config 判断覆盖默认值）
+      titleTemplate: data.titleTemplate,
+      head: data.head,
+      prev: data.prev,
+      next: data.next,
+      outline: data.outline,
+      sidebarVisible: data.sidebar === false ? false : undefined,
+      footerVisible: data.footer === false ? false : undefined,
+      layout: data.layout,
+      hero: data.hero,
+      features: data.features,
+    }
   }
 }
 
@@ -494,5 +643,16 @@ export function renderCustomHtmlPage(
     description: data.description ?? locale?.description ?? siteConfig.description ?? '',
     bodyHtml: body.trim(),
     headings: [],
+    // .html 页与 .md 页同权支持 frontmatter 页级元信息字段
+    titleTemplate: data.titleTemplate,
+    head: data.head,
+    prev: data.prev,
+    next: data.next,
+    outline: data.outline,
+    sidebarVisible: data.sidebar === false ? false : undefined,
+    footerVisible: data.footer === false ? false : undefined,
+    layout: data.layout,
+    hero: data.hero,
+    features: data.features,
   }
 }

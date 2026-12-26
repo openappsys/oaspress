@@ -1152,6 +1152,9 @@ body[data-shell-layout='sidebar-first'] .docs-topbar {
     column-gap: 0;
     align-items: start;
     min-height: 100vh;
+    /* 显式 width:100%：body 为 flex 列，margin-inline:auto 会禁用交叉轴 stretch，
+       缺省 width:auto 时短内容页会按 max-content 收缩居中而非铺满最大版心 */
+    width: 100%;
     max-width: var(--docs-layout-max-width, var(--docs-sidebar-layout-max-width, 1440px));
     margin-inline: auto;
   }
@@ -1252,4 +1255,366 @@ html[data-oaspress-js] oas-drawer:not(:defined) {
 
 html[data-oaspress-js] oas-tabs:not(:defined) {
   display: none;
+}
+
+/* ── 页级布局状态（body data 属性，frontmatter 驱动） ─────────────
+ *
+ * 外壳原则：.docs-sidebar-col / nav.docs-pager / .docs-toc / footer.docs-footer
+ * 节点在所有页面恒存在（router 换页同步永远两侧找得到节点），显隐全部由
+ * body[data-*="off"] 属性选择器驱动（SPA 换页逐一同步这四个属性）。
+ * data-toc="off"：outline:false / 过滤后无目录 / layout:home
+ * data-sidebar="off"：frontmatter sidebar:false（仅桌面；移动端本就隐藏侧栏列）
+ * data-footer="off"：frontmatter footer:false（页脚节点保留、此处隐藏）
+ * data-layout="home"：首页布局（正文列收紧、分页区空节点隐藏） */
+
+.docs-pager:empty {
+  display: none;
+}
+
+/* 未配置页脚时外壳仅作 SPA 同步占位：空节点不画顶边框、不占高度 */
+.docs-footer:empty {
+  display: none;
+}
+
+.docs-page-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--oas-color-text-secondary);
+}
+
+.docs-page-meta:empty {
+  display: none;
+}
+
+.docs-edit-link {
+  color: var(--oas-color-text-secondary);
+  text-decoration: none;
+  border-bottom: 1px solid var(--oas-color-border);
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.docs-edit-link:hover {
+  color: var(--oas-color-primary);
+  border-color: var(--oas-color-primary);
+}
+
+.docs-edit-link:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.docs-last-updated time {
+  color: var(--oas-color-text-secondary);
+}
+
+/* 页脚（含 data-footer="off" 隐藏）：逻辑属性与既有 token */
+body[data-footer='off'] .docs-footer {
+  display: none;
+}
+
+/* 目录隐藏（右侧目录列）：节点保留、显示层关闭 */
+body[data-toc='off'] .docs-toc {
+  display: none;
+}
+
+/* ── 'topbar' 骨架的轨道调整（桌面 ≥769px；沿用已验证的 5 列轨道法）── */
+@media (min-width: 769px) {
+  /* 目录关闭：第 4、5 列显式 0px（与平板 ≤1024px 的现成轨道一致），正文列不串位 */
+  body[data-toc='off'][data-shell-layout='topbar'] .docs-shell {
+    grid-template-columns: var(--docs-sidebar-width) var(--docs-sidebar-main-gap, 28px) minmax(0, 1fr) 0px 0px;
+  }
+
+  /* 侧栏关闭：侧栏列与左侧间距显式 0px，正文提到第 3 列原位（轨道数不变，
+     避免隐式列错位）；正文列仍用既有 grid-column: 3 */
+  body[data-sidebar='off'][data-shell-layout='topbar'] .docs-shell {
+    grid-template-columns: 0px 0px minmax(0, 1fr) var(--docs-main-toc-gap, 28px) var(--docs-toc-width);
+  }
+
+  body[data-sidebar='off'] .docs-sidebar-col {
+    display: none;
+  }
+
+  /* 目录 + 侧栏都关闭：只剩正文单列 + 两侧 0px 轨道 */
+  body[data-sidebar='off'][data-toc='off'][data-shell-layout='topbar'] .docs-shell {
+    grid-template-columns: 0px 0px minmax(0, 1fr) 0px 0px;
+  }
+
+  /* home 布局：正文列收紧为窄版心（居中，留白均分），目录恒隐藏；
+     子项 grid-column 显式复位为 auto（桌面定位规则给 main/toc 写了 3 / 5，
+     单列网格里不重置会把主列挤进隐式轨道） */
+  body[data-layout='home'][data-shell-layout='topbar'] .docs-shell {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 960px;
+  }
+
+  body[data-layout='home'][data-shell-layout='topbar'] .docs-sidebar-col,
+  body[data-layout='home'][data-shell-layout='topbar'] .docs-main-col,
+  body[data-layout='home'][data-shell-layout='topbar'] .docs-toc {
+    grid-column: auto;
+  }
+
+  body[data-layout='home'][data-shell-layout='topbar'] .docs-toc {
+    display: none;
+  }
+}
+
+/* ── 'sidebar-first' 骨架的轨道调整 ─────────────────────────────── */
+@media (min-width: 769px) {
+  /* 侧栏关闭：通高左栏收起 → app-layout 单列（顶栏横贯全宽），站点标题
+     （此前由品牌链接承担、顶栏 title 隐藏）恢复显示在顶栏。
+     width:100% 与 home 同理：margin-inline:auto 会禁用 flex stretch，
+     短内容页（隐藏侧栏后正文变宽裕）会被 fit-content 收缩居中 */
+  body[data-sidebar='off'][data-shell-layout='sidebar-first'] .docs-app-layout {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  body[data-sidebar='off'][data-shell-layout='sidebar-first'] .docs-topbar::part(title) {
+    display: block;
+  }
+
+  /* 目录关闭但侧栏保留：右列内部壳层收为单列正文（复用平板 ≤1024px 的
+     单列轨道与 grid-column 复位，吃掉原目录列宽不再右侧留空沟） */
+  body[data-toc='off'][data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+
+  body[data-toc='off'][data-shell-layout='sidebar-first'] .docs-right-col .docs-main-col,
+  body[data-toc='off'][data-shell-layout='sidebar-first'] .docs-right-col .docs-toc {
+    grid-column: auto;
+  }
+
+  /* 侧栏与目录同时关闭（纯阅读页）：正文列限宽 960px 水平居中，左右留白严格对称
+     （覆盖上方侧栏单列规则的 margin-inline:0 / max-width:none） */
+  body[data-sidebar='off'][data-toc='off'][data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 960px;
+    margin-inline: auto;
+  }
+
+  /* 仅侧栏关闭、目录保留：右列内部仍是「正文 + 目录」两列，拉满全宽版心 */
+  body[data-sidebar='off'][data-toc]:not([data-toc='off'])[data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
+    grid-template-columns: minmax(0, 1fr) var(--docs-toc-width);
+  }
+
+  /* home 布局：右列内部壳层收成单列窄版心（目录恒隐藏）。
+     app-layout 显式 width:100%——它是 body flex 列的子项且 margin-inline:auto
+     （禁用 stretch），短内容页（home 的 hero/卡片）会被 fit-content 收缩成
+     内容宽居中；普通长文档页被内容钳满从未暴露，这里显式拉满可用宽 */
+  body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-app-layout {
+    width: 100%;
+  }
+
+  body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 960px;
+    margin-inline: auto;
+  }
+
+  body[data-layout='home'] .docs-toc {
+    display: none;
+  }
+}
+
+/* ── 顶栏社交链接（trailing 区，32×32 图标钮 / 文字链接两种形态）──────── */
+.docs-social-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 8px;
+  color: var(--oas-color-text-secondary);
+  text-decoration: none;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.docs-social-link:hover {
+  color: var(--oas-color-text-primary);
+  background: var(--oas-color-bg-hover);
+}
+
+.docs-social-link:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 2px;
+}
+
+.docs-social-link-text {
+  inline-size: auto;
+  padding-inline: 10px;
+  font-size: 14px;
+}
+
+/* ── 首页 Hero（layout: home；主标题 = 页面唯一 h1）───────────────────── */
+.docs-hero {
+  padding-block: 32px 8px;
+  text-align: center;
+}
+
+.docs-hero-name {
+  display: inline-block;
+  color: var(--oas-color-primary);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-block-end: 12px;
+}
+
+.docs-hero-text {
+  font-size: clamp(2rem, 4.5vw, 3.5rem);
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--oas-color-text-primary);
+  margin: 0;
+}
+
+.docs-hero-tagline {
+  margin: 16px auto 0;
+  max-width: 640px;
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--oas-color-text-secondary);
+}
+
+.docs-hero-media {
+  margin: 24px auto 0;
+  max-width: 720px;
+}
+
+.docs-hero-media img {
+  display: block;
+  inline-size: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--oas-color-border);
+}
+
+.docs-hero-actions {
+  margin-block-start: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+}
+
+.docs-hero-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 22px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  /* 特异性高于 .docs-content a（正文链接主色样式），防止按钮文字被正文链接色覆盖 */
+  color: var(--oas-color-text-on-primary);
+  background: var(--oas-color-primary);
+  transition: filter 0.15s, background-color 0.15s;
+}
+
+.docs-content .docs-hero-action {
+  color: var(--oas-color-text-on-primary);
+  /* 与正文链接装饰同源（.docs-content a），同特异性层级下覆盖下划线 */
+  text-decoration: none;
+}
+
+.docs-hero-action:hover {
+  filter: brightness(1.08);
+}
+
+.docs-hero-action:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 2px;
+}
+
+.docs-content .docs-hero-action[data-theme='alt'],
+.docs-hero-action[data-theme='alt'] {
+  color: var(--oas-color-text-primary);
+  background: var(--oas-color-bg);
+  border: 1px solid var(--oas-color-border-strong);
+}
+
+.docs-hero-action[data-theme='alt']:hover {
+  border-color: var(--oas-color-primary);
+  color: var(--oas-color-primary);
+}
+
+/* ── 首页特性卡片网格（auto-fit 自适应 3 / 2 / 1 列）────────────────── */
+.docs-feature-grid {
+  margin-block: 40px 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.docs-feature-card {
+  position: relative;
+  box-sizing: border-box;
+  padding: 20px;
+  border: 1px solid var(--oas-color-border);
+  border-radius: 12px;
+  background: var(--oas-color-bg);
+  transition: border-color 0.15s;
+}
+
+.docs-feature-card:hover {
+  border-color: var(--oas-color-primary);
+}
+
+.docs-feature-card:focus-within {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 2px;
+}
+
+.docs-feature-icon {
+  font-size: 24px;
+  line-height: 1;
+  margin-block-end: 10px;
+}
+
+.docs-feature-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--oas-color-text-primary);
+}
+
+/* 卡片内标题不是章节标题：去掉正文 h2 的分隔线（横线贯穿整卡观感突兀） */
+.docs-content .docs-feature-title {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.docs-content .docs-feature-link {
+  /* 特异性高于 .docs-content a：卡片标题链接继承标题色、去下划线
+     （stretched-link 覆盖整卡，装饰交给 hover 边框） */
+  color: inherit;
+  text-decoration: none;
+}
+
+/* 标题为卡片内唯一链接：stretched-link 覆盖整卡点击区（无其它链接不冲突） */
+.docs-feature-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.docs-feature-link:focus-visible {
+  outline: none;
+}
+
+.docs-feature-details {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--oas-color-text-secondary);
 }

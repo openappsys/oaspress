@@ -112,6 +112,10 @@ export interface UiStrings {
   searchLoadFailed: string
   /** llms 产出里「不在 sidebar 的页面」分组名。 */
   otherGroup: string
+  /** 「编辑此页」链接可见文案（`editLink.text` 未配置时的默认文案）。 */
+  editLink: string
+  /** 「最后更新」标签可见文案（`lastUpdated: true` 时显示在时间前）。 */
+  lastUpdated: string
 }
 
 /** 页脚链接。 */
@@ -168,6 +172,134 @@ export interface DocsSpacing {
   sidebarWidth?: string
   /** 右目录列宽，映射 CSS 变量 `--docs-toc-width`，默认 `220px`。 */
   tocWidth?: string
+}
+
+/**
+ * 额外 head 标签（站点级 `head` 配置或页级 frontmatter `head`）：
+ * 元组 `[tag, attrs?, content?]`。
+ * - `tag` 仅允许 `meta` / `link` / `style` / `script`（其它标签忽略）；
+ * - `attrs` 属性名须匹配 `/^[a-zA-Z_:][a-zA-Z0-9_:.-]*$/`（防注入），值一律转字符串转义输出；
+ * - `content`：`script` 内容转义 `<` 防 `</script>` 逃逸；`style` 拒绝 `</style`；
+ *   其它标签按文本转义输出。
+ *
+ * SPA 安全规则：`script` 标签仅在页面**首次直接加载**时执行——站点级 script
+ * （如统计脚本）SPA 换页绝不重复注入/执行；页级 script 同样只在直接打开该页时
+ * 执行一次。非 script 标签（meta / link / style）随 SPA 换页同步为新页内容。
+ */
+export type HeadTag = [tag: string, attrs?: Record<string, string | number | boolean>, content?: string]
+
+/**
+ * 页级上下页覆写（frontmatter `prev` / `next`），三种形态：
+ * - `false`：隐藏该方向（渲染为空）；
+ * - 非空字符串：作为该方向的**链接地址**（默认侧栏顺序推导的文案保留；原方向
+ *   没有页面时以该字符串同时作为文案与链接）；
+ * - 对象 `{ text?, link? }`：逐字段覆盖（未给的字段沿用默认推导值）。
+ */
+export type PagerOverride = false | string | { text?: string; link?: string }
+
+/** Hero 主标题上方/下方的品牌小标题。 */
+export interface HeroAction {
+  /** 按钮文案。 */
+  text: string
+  /** 链接（站内路由走 SPA，外链 http(s) 自动新窗口）。 */
+  link: string
+  /** 外观：`'brand'`（默认，主色填充）/ `'alt'`（次级描边）。 */
+  theme?: 'brand' | 'alt'
+}
+
+/** 首页 Hero 区配置（frontmatter `layout: home` 时渲染在正文之前）。 */
+export interface HeroConfig {
+  /** 品牌小标题（主标题上方的小字，主色）。 */
+  name?: string
+  /**
+   * Hero 主标题（渲染为页面唯一的 `<h1>`）。缺省回退 `hero.name`，
+   * 再回退页面标题；`layout: home` 页正文无需再写一级标题。
+   */
+  text?: string
+  /** 副标题（柔和色段落）。 */
+  tagline?: string
+  /** 可选配图（`<img src>` 原样转义输出；站内路径或完整 URL 均可）。 */
+  image?: string
+  /** 行动按钮组。 */
+  actions?: HeroAction[]
+}
+
+/** 首页特性卡片（`features` 数组项）。 */
+export interface FeatureItem {
+  /** 卡片标题（必填；带 `link` 时整卡成为链接覆盖区）。 */
+  title: string
+  /** 卡片描述段落（可选）。 */
+  details?: string
+  /** 前导图标：emoji 或短字符（可选，纯文本转义输出）。 */
+  icon?: string
+  /** 卡片链接（可选，站内路由走 SPA；外链自动新窗口）。 */
+  link?: string
+  /** 链接指示文案（可选，缺省不渲染；标题链接已明确时无需再写）。 */
+  linkText?: string
+}
+
+/** 顶栏社交链接（`socialLinks` 数组项）。 */
+export interface SocialLink {
+  /**
+   * 内置图标名：`'github' | 'gitlab' | 'x' | 'discord'`（原创简洁几何 SVG）；
+   * 缺省或未命中内置键时渲染文字链接。
+   */
+  icon?: string
+  /** 链接文案（icon 缺省时显示；也作为 title）。 */
+  text: string
+  /** 链接地址（一律新窗口打开）。 */
+  link: string
+  /** 无障碍可读名称（缺省取 `text`）。 */
+  label?: string
+}
+
+/** 「编辑此页」链接配置。 */
+export interface EditLinkConfig {
+  /**
+   * 链接模板：完整 http(s) URL 或站内相对地址；`:path` 与 `{path}` 占位符都会被
+   * 替换为**相对配置文件目录**的 POSIX 源文件路径（URL 编码，如 `guide/x.md`）。
+   */
+  pattern: string
+  /** 链接可见文案（缺省用内置词表 editLink）。 */
+  text?: string
+}
+
+/**
+ * 页面 frontmatter（markdown / 自定义 HTML 页头部 `---` 块）。真 YAML 解析；
+ * 未知键忽略；类型不符的字段按白名单规则忽略或回退默认（详见各字段说明）。
+ */
+export interface Frontmatter {
+  /** 页面标题（`<title>` 与 og:title；缺省取正文首个 h1，再回退路由）。 */
+  title?: string
+  /** 页面描述（meta description / og:description；缺省回退站点描述）。 */
+  description?: string
+  /**
+   * 标题模板：`false` 或 `''` = 只显示页面标题；含 `%s` 的字符串 = `%s` 替换为
+   * 页面标题；不含 `%s` 的非空字符串 = 完整自定义标题；缺省 = 页面级 > 配置级 >
+   * 默认 `页面标题 · 站点标题`。页级优先于配置级。
+   */
+  titleTemplate?: string | false
+  /** 额外 head 标签（仅本页；script 仅首次直接加载时执行，见 `HeadTag`）。 */
+  head?: HeadTag[]
+  /** 上页覆写（见 `PagerOverride`）。 */
+  prev?: PagerOverride
+  /** 下页覆写（见 `PagerOverride`）。 */
+  next?: PagerOverride
+  /**
+   * 右侧目录控制：`false` = 隐藏目录；数字 = 只收录该层级标题；
+   * `[min, max]` = 收录层级范围（越界标题忽略，空结果同样隐藏目录）。
+   */
+  outline?: boolean | number | [number, number]
+  /** `false` = 隐藏本页左侧栏（仅本页生效，SPA 换页自动恢复）。 */
+  sidebar?: boolean
+  /** `false` = 隐藏本页页脚（仅本页生效，SPA 换页自动恢复）。 */
+  footer?: boolean
+  /** `'home'` = 首页布局：隐藏面包屑 / 上下页 / 目录，渲染 `hero` 与 `features`。 */
+  layout?: 'doc' | 'home'
+  /** Hero 区配置（`layout: home` 时生效）。 */
+  hero?: HeroConfig
+  /** 特性卡片网格（`layout: home` 时生效）。 */
+  features?: FeatureItem[]
 }
 
 /** oaspress.config.ts 的 default 导出类型。 */
@@ -306,6 +438,39 @@ export interface DocsConfig {
    * 局域网其他机器访问不通时，还需检查系统防火墙是否放行对应端口的入站连接。
    */
   host?: string
+  /**
+   * 全局标题模板：页面 `<title>` 与 og:title 的生成规则。页级 frontmatter
+   * `titleTemplate` 优先于本值。`false` 或 `''` = 只显示页面标题；含 `%s` 的
+   * 字符串 = `%s` 替换为页面标题（如 `'%s · 我的站'`）；不含 `%s` 的非空字符串 =
+   * 完整自定义标题；缺省 = `页面标题 · 站点标题`（默认行为与历史版本一致）。
+   */
+  titleTemplate?: string | false
+  /**
+   * 全局额外 head 标签（每页注入，页级 frontmatter `head` 追加在其后）。
+   * 见 `HeadTag`：tag 白名单 meta / link / style / script，属性与内容
+   * 构建期清洗转义。`script` 仅在页面首次直接加载时执行一次：SPA 换页不重复
+   * 注入、不重复执行（适合放统计等全局脚本），非 script 标签随换页同步。
+   */
+  head?: HeadTag[]
+  /**
+   * 顶栏社交链接（渲染在导航之后、版本徽标与搜索入口之前；一律新窗口打开）。
+   * `icon` 命中内置键（github / gitlab / x / discord）渲染原创几何 SVG 图标，
+   * 缺省或未命中渲染文字链接；`label` 为无障碍可读名称（缺省取 `text`）。
+   */
+  socialLinks?: SocialLink[]
+  /**
+   * 「编辑此页」链接：`pattern` 为完整 http(s) URL 或站内相对地址，`:path` 与
+   * `{path}` 占位符替换为**相对配置文件目录**的 POSIX 源文件路径（URL 编码，
+   * 如 `guide/usage.md`）。`text` 为可见文案（缺省用内置词表「编辑此页」）。
+   * markdown 与自定义 HTML 页均生效；404 页不渲染。
+   */
+  editLink?: EditLinkConfig
+  /**
+   * 显示「最后更新」时间（取源文件的 git 最后提交时间），默认 `false`。
+   * 需要 git 环境（源文件在 git 仓内且已提交）；非 git 仓 / 取不到时间时静默
+   * 不显示，绝不影响构建。
+   */
+  lastUpdated?: boolean
 }
 
 /** 页内标题（h2/h3），用于右侧目录。 */
@@ -333,4 +498,24 @@ export interface RenderedPage {
   bodyHtml: string
   /** 目录标题（h2/h3）。 */
   headings: Heading[]
+  /** 页级标题模板（frontmatter `titleTemplate`，优先于配置级；见 `Frontmatter`）。 */
+  titleTemplate?: string | false
+  /** 页级额外 head 标签（frontmatter `head`，标记 `data-oas-head-page`）。 */
+  head?: HeadTag[]
+  /** 页级上页覆写（frontmatter `prev`）。 */
+  prev?: PagerOverride
+  /** 页级下页覆写（frontmatter `next`）。 */
+  next?: PagerOverride
+  /** 页级目录控制（frontmatter `outline`）。 */
+  outline?: boolean | number | [number, number]
+  /** 本页左侧栏是否可见（frontmatter `sidebar: false` → false；缺省 true）。 */
+  sidebarVisible?: boolean
+  /** 本页页脚是否可见（frontmatter `footer: false` → false；缺省 true）。 */
+  footerVisible?: boolean
+  /** 页面布局形态（frontmatter `layout`；`'home'` 渲染 hero / features）。 */
+  layout?: 'doc' | 'home'
+  /** Hero 区配置（`layout: 'home'` 时渲染）。 */
+  hero?: HeroConfig
+  /** 特性卡片网格（`layout: 'home'` 时渲染）。 */
+  features?: FeatureItem[]
 }

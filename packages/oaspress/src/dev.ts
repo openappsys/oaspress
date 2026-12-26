@@ -32,6 +32,7 @@ import { buildPager, renderLayout, type PageAssets } from './layout.js'
 import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } from './i18n.js'
 import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, packageStylesPath } from './client-plugin.js'
+import { resolvePageMetaExtras } from './page-meta.js'
 import {
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -213,6 +214,7 @@ async function createSiteViteServer(
           // data-search-dev 让客户端在索引未就绪时不作永久失败
           searchReady: config.search !== false,
           searchDev: config.search !== false,
+          pageMeta: resolvePageMetaExtras(config, ctx.configDir, file),
         })
         return { body: html, contentType: 'text/html', notFound: false }
       }

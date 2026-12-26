@@ -277,6 +277,8 @@ const ZH_STRINGS: UiStrings = {
   searchUnavailable: '搜索仅在构建产物（oaspress build / preview）中可用',
   searchLoadFailed: '搜索加载失败，请稍后重试',
   otherGroup: '其他',
+  editLink: '编辑此页',
+  lastUpdated: '最后更新',
 }
 
 const EN_STRINGS: UiStrings = {
@@ -310,6 +312,8 @@ const EN_STRINGS: UiStrings = {
   searchUnavailable: 'Search is only available in the built site (oaspress build / preview)',
   searchLoadFailed: 'Failed to load search, please try again later',
   otherGroup: 'Other',
+  editLink: 'Edit this page',
+  lastUpdated: 'Last updated',
 }
 
 const STRING_SETS: Record<string, UiStrings> = {

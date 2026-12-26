@@ -47,9 +47,20 @@
 - **404 页**：build 产出 `dist/404.html`（同壳层）；preview 对未知页面路由返回
   404 状态并回退该页；dev 同样返回同构 404 页；
 - **自定义页面**：content 目录下的 `.html` 文件直接作为页面——可选 frontmatter
-  （title / description），正文原样放进 `.docs-content`（可写原生元素与 `<script>`，
-  SPA 换页后脚本重新执行），与 markdown 页一视同仁：参与侧栏 active、上下页推导、
-  面包屑与 SPA 路由（sidebar 按 link 配置）；支持引用**页面级模块脚本**（见下文专节）； 
+  （与 markdown 页同一套字段，见下方「Frontmatter 页面元信息」），正文原样放进
+  `.docs-content`（可写原生元素与 `<script>`，SPA 换页后脚本重新执行），与
+  markdown 页一视同仁：参与侧栏 active、上下页推导、面包屑与 SPA 路由（sidebar
+  按 link 配置）；支持引用**页面级模块脚本**（见下文专节）；
+- **Frontmatter 页面元信息**：头部 `---` 块按标准 YAML 解析。页面级字段：
+  `title` / `description` / `titleTemplate`（标题模板，页级优先于配置级）/ `head`
+  （本页额外 head 标签）/ `prev` / `next`（上下页覆写：`false` 隐藏、字符串改链接、
+  对象逐字段覆盖）/ `outline`（目录：`false` 隐藏、数字或 `[min, max]` 收录层级）/
+  `sidebar: false` / `footer: false`（本页隐藏侧栏或页脚，SPA 换页自动恢复）/
+  `layout: 'home'`（首页布局：隐藏面包屑 / 上下页 / 目录，渲染 `hero` 与
+  `features`）。未知键忽略、类型不符按规则回退，不会导致构建失败。
+  站点级配套：`titleTemplate` / `head` / `socialLinks`（顶栏社交链接）/
+  `editLink`（「编辑此页」）/ `lastUpdated`（最后更新时间），见「配置字段」表与
+  指南「Frontmatter 页面元信息」章节；
 - **`<oaspress-demo>`**：示例容器。构建期把示例块源码捕获并注入 `data-source`（base64，
   不依赖运行时序列化），示例块内的**内联脚本**同时抽取为脚本源码（`data-script-source`
   + 语言标记）；运行期提供标题栏 + 查看源码（`oas-code`，自带复制；有脚本时同时展示
@@ -197,6 +208,11 @@ export default {
 | `version` | `string \| { text, href? }` | 版本标识：顶栏导航链接之后、搜索入口之前渲染版本徽标（纯文本 pill；带 `href` 时为链接，外链 http(s) 自动 `target="_blank" rel="noopener noreferrer"`，站内路由走 SPA）。≤768px 自动隐藏防顶栏拥挤。 |
 | `ogImage` | `string` | 社交分享图：写入每页 head 的 `og:image` 与 `twitter:image`；站内相对路径（如 `'/og-image.png'`）在有 `siteUrl` 时转绝对 URL，外链原样输出。有值时 `twitter:card` 升级为 `summary_large_image`，缺省 `summary`。图片文件放 `public/` 下。 |
 | `allowBarrelImport` | `boolean` | 允许客户端入口与页面级模块脚本全量导入 `'@oas-ui/ui'`（跳过构建门禁），默认 `false`。仅适合需要整库注册全量组件的站点（如组件库自己的文档站）；代价是客户端包包含全部组件、体积显著增大。详见「页面级模块脚本」。 |
+| `titleTemplate` | `string \| false` | 全局页面标题模板：`false` / `''` 只显示页面标题；含 `%s` 的字符串把 `%s` 替换为页面标题（如 `'%s · 我的站'`）；不含 `%s` 的非空字符串为完整自定义标题；缺省 = `页面标题 · 站点标题`。页级 frontmatter `titleTemplate` 优先于本值（含 `false`）。 |
+| `head` | `HeadTag[]` | 全局额外 head 标签（每页注入，页级 frontmatter `head` 追加在后）：元组 `[tag, attrs?, content?]`，tag 限 `meta` / `link` / `style` / `script`（其它标签忽略），属性名与内容构建期清洗转义。`script` 仅在页面首次直接加载时执行一次——SPA 换页不重复注入、不重复执行（适合全局统计脚本）；非 script 标签随换页同步。 |
+| `socialLinks` | `SocialLink[]` | 顶栏社交链接（导航之后、版本徽标与搜索入口之前；一律新窗口打开）：`{ icon?, text, link, label? }`。`icon` 命中内置键 `github` / `gitlab` / `x` / `discord` 渲染原创几何 SVG 图标，缺省或未命中渲染文字链接；`label` 为无障碍可读名称（缺省取 `text`）。 |
+| `editLink` | `EditLinkConfig` | 「编辑此页」链接：`{ pattern, text? }`。`pattern` 为完整 http(s) URL 或站内相对地址，`:path` 与 `{path}` 占位符替换为**相对配置文件目录**的源文件 POSIX 路径（URL 编码，如 `guide/usage.md`）；`text` 缺省用内置词表「编辑此页」。markdown 与自定义 HTML 页均渲染在分页区下方，404 页不渲染。 |
+| `lastUpdated` | `boolean` | 显示「最后更新」时间（源文件的 git 最后一次提交时间），默认 `false`；与 `editLink` 同排两端对齐展示。需要 git 环境（非 git 仓 / 取不到时间静默不显示，绝不影响构建）。 |
 
 ## 左侧边栏
 

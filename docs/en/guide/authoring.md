@@ -9,21 +9,28 @@ Both `.md` and `.html` files under `contentDir` become site pages. Markdown file
 
 ## Frontmatter
 
-Frontmatter at the very top of the file recognizes **only `title` and `description`** — other keys are ignored. It parses line by line as `key: value` and strips surrounding single or double quotes (it is not a full YAML parser, so write single-line values rather than folded blocks or nested structures):
+Frontmatter at the very top of the file is parsed as **standard YAML** (strings, numbers, booleans, arrays and nested objects all work; most fields such as titles are written as single-line strings, while structured fields like `head` / `hero` / `features` use YAML nesting). Unknown keys are ignored; mistyped fields follow per-field fallback rules and never fail the build:
 
 ```md
 ---
 title: Getting started
 description: Installation and first site
 ---
-
-# Getting started
 ```
 
 Fallback chains when omitted:
 
 - Page title: `frontmatter.title` → plain text of the first `# H1` in the body → route path.
 - Page description: `frontmatter.description` → active `locales.*.description` → `config.description` → empty string.
+
+Besides `title` / `description`, the full set of page-level meta fields is supported (see [Configuration reference](/en/guide/configuration), "Page frontmatter"):
+
+- `titleTemplate`: title template (page level wins over config level; `false` shows the page title only, `%s` is replaced with the page title);
+- `head`: extra head tags for this page (scripts run only on the first direct visit and are never re-injected across SPA navigations);
+- `prev` / `next`: pager overrides (`false` hides a direction, a string changes the link, an object overrides per field);
+- `outline`: TOC control (`false` hides it, a number or `[min, max]` collects levels);
+- `sidebar: false` / `footer: false`: hide the sidebar / footer on this page (restored automatically on SPA navigation);
+- `layout: 'home'` + `hero` + `features`: landing layout (the hero title is the page's only `<h1>`; no need to write another top-level heading in the body).
 
 ## Markdown and internal links
 

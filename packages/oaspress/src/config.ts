@@ -3,7 +3,45 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { loadConfigFromFile } from 'vite'
-import type { DocsConfig, DocsSpacing } from './types.js'
+import type { DocsConfig, DocsSpacing, EditLinkConfig, SocialLink } from './types.js'
+import { normalizeHeadTags } from './page-meta.js'
+
+/** 非空字符串（trim 后）守卫。 */
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined
+}
+
+/** 社交链接数组归一：只保留 text 与 link 均为非空字符串的项（icon / label 可选）。 */
+function normalizeSocialLinks(input: unknown): SocialLink[] | undefined {
+  if (!Array.isArray(input)) return undefined
+  const out: SocialLink[] = []
+  for (const entry of input) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+    const record = entry as Record<string, unknown>
+    const text = nonEmptyString(record.text)
+    const link = nonEmptyString(record.link)
+    if (text === undefined || link === undefined) continue
+    const item: SocialLink = { text, link }
+    const icon = nonEmptyString(record.icon)
+    const label = nonEmptyString(record.label)
+    if (icon !== undefined) item.icon = icon
+    if (label !== undefined) item.label = label
+    out.push(item)
+  }
+  return out.length > 0 ? out : undefined
+}
+
+/** 编辑此页配置归一：pattern 非空字符串才算合法（text 可选），否则整体不设。 */
+function normalizeEditLink(input: unknown): EditLinkConfig | undefined {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return undefined
+  const record = input as { pattern?: unknown; text?: unknown }
+  const pattern = nonEmptyString(record.pattern)
+  if (pattern === undefined) return undefined
+  const config: EditLinkConfig = { pattern }
+  const text = nonEmptyString(record.text)
+  if (text !== undefined) config.text = text
+  return config
+}
 
 /** spacing 各键 → 公开 CSS 变量名（校验白名单与 layout 输出共用同一张映射表）。 */
 export const SPACING_VAR_NAMES = {
@@ -129,6 +167,19 @@ export function normalizeUserConfig(raw: unknown): DocsConfig {
     favicon: typeof user.favicon === 'string' && user.favicon !== '' ? user.favicon : undefined,
     version: normalizeVersion(user.version),
     ogImage: typeof user.ogImage === 'string' && user.ogImage !== '' ? user.ogImage : undefined,
+    // 全局标题模板：false / 字符串（含空字符串 '' 表示不拼站点后缀）收，其它类型视为未配置
+    titleTemplate:
+      user.titleTemplate === false || typeof user.titleTemplate === 'string'
+        ? user.titleTemplate
+        : undefined,
+    // 全局 head 标签：非数组不设；数组逐项清洗（tag 白名单 + 属性名白名单）
+    head: normalizeHeadTags(user.head),
+    // 社交链接：数组逐项清洗（text/link 必须非空字符串，icon/label 可选）
+    socialLinks: normalizeSocialLinks(user.socialLinks),
+    // 编辑此页：pattern 非空字符串才算合法配置，否则整体不设
+    editLink: normalizeEditLink(user.editLink),
+    // 最后更新：仅 true 显式开启（缺省 / 其他 truthy 一律视为 false）
+    lastUpdated: user.lastUpdated === true,
   }
   return config
 }

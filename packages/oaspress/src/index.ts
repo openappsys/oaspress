@@ -3,19 +3,35 @@
 export type {
   DocsConfig,
   DocsSpacing,
+  EditLinkConfig,
+  FeatureItem,
   FooterConfig,
   FooterLink,
+  Frontmatter,
+  HeadTag,
   Heading,
+  HeroAction,
+  HeroConfig,
   LlmsOptions,
   LocaleOption,
   NavItem,
   PagerLink,
+  PagerOverride,
   RenderedPage,
   SidebarGroup,
   SidebarLink,
+  SocialLink,
   UiStrings,
 } from './types.js'
 export { loadConfig, type LoadedConfig } from './config.js'
+export { normalizeHeadTags, resolvePageMetaExtras } from './page-meta.js'
+export {
+  applyOutlineFilter,
+  applyPagerOverride,
+  applyTitleTemplate,
+  renderHeadTags,
+  renderSocialLinks,
+} from './layout.js'
 export type { BuildSiteResult } from './ssg.js'
 export {
   buildSite,

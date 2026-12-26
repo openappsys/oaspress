@@ -11,7 +11,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 
 ## 全字段速查
 
-下表覆盖 `DocsConfig` 的全部 25 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
+下表覆盖 `DocsConfig` 的全部 30 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -40,6 +40,68 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `favicon` | `string` | — | 站点图标地址，写入 `<link rel="icon">` |
 | `version` | `string \| { text, href? }` | — | 顶栏版本徽标；空字符串或空 `text` 视为未配置 |
 | `ogImage` | `string` | — | 社交分享图，写入 `og:image` 与 `twitter:image` |
+| `titleTemplate` | `string \| false` | — | 全局标题模板；`false` / `''` 只显示页面标题，含 `%s` 替换页面标题，不含 `%s` 为完整标题（站点级）。页级 frontmatter `titleTemplate` 优先 |
+| `head` | `HeadTag[]` | — | 全局额外 head 标签（站点级），元组 `[tag, attrs?, content?]`；tag 限 meta / link / style / script。script 仅页面首次直接加载时执行一次，SPA 换页不重复注入 |
+| `socialLinks` | `SocialLink[]` | — | 顶栏社交链接（站点级）：`{ icon?, text, link, label? }`；icon 命中 github / gitlab / x / discord 渲染内置图标，缺省渲染文字；一律新窗口 |
+| `editLink` | `EditLinkConfig` | — | 「编辑此页」链接（站点级）：`{ pattern, text? }`；`:path` / `{path}` 占位替换为相对配置目录的源文件路径 |
+| `lastUpdated` | `boolean` | `false` | 显示「最后更新」时间（源文件 git 最后提交时间）；非 git 环境静默不显示 |
+
+## Frontmatter 页面元信息
+
+每个页面的头部 `---` 块用**标准 YAML** 解析（支持嵌套配置、类型标注、本地 import 的配置同样写法）；未知键忽略，字段类型不符时按下方规则忽略或回退默认（不会导致构建失败）。markdown 页与自定义 `.html` 页支持同一套字段。
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `title` | `string` | 首个 h1 → 路由 | 页面标题（`<title>` 与 og:title） |
+| `description` | `string` | 站点描述 | 页面描述（meta 与 og:description） |
+| `titleTemplate` | `string \| false` | 配置级 `titleTemplate` → 默认拼接 | `false` / `''` 只显示页面标题；含 `%s` 替换页面标题；不含 `%s` 为完整标题。页级优先于配置级 |
+| `head` | `HeadTag[]` | — | 本页额外 head 标签（排在站点级之后）。`script` 仅首次直接打开该页时执行一次；SPA 换页只同步 meta / link / style 等非 script 标签，**不重复注入任何 script**（防统计脚本重复执行） |
+| `prev` / `next` | `false \| string \| { text?, link? }` | 按侧栏顺序推导 | 上下页覆写：`false` 隐藏该方向；字符串 = 该方向的**链接地址**（默认文案保留，原方向无页面时同时作为文案）；对象逐字段覆盖 |
+| `outline` | `boolean \| number \| [number, number]` | `true` | 右侧目录：`false` 隐藏；数字只收录该层级；`[min, max]` 收录层级闭区间；过滤后为空同样隐藏 |
+| `sidebar` | `boolean` | `true` | `false` 隐藏本页左侧栏（仅本页生效，SPA 换页自动恢复） |
+| `footer` | `boolean` | `true` | `false` 隐藏本页页脚（仅本页生效，SPA 换页自动恢复） |
+| `layout` | `'doc' \| 'home'` | `'doc'` | `'home'` 首页布局：隐藏面包屑 / 上下页 / 目录，渲染 `hero` 与 `features` |
+| `hero` | `HeroConfig` | — | Hero 区：`name`（品牌小标题）、`text`（主标题，页面唯一 `<h1>`，缺省回退 name → 页面标题）、`tagline`（副标题）、`image`（配图）、`actions`（`{ text, link, theme? }` 按钮组，theme 缺省 brand / alt 次级） |
+| `features` | `FeatureItem[]` | — | 特性卡片：`{ title（必填）, details?, icon?, link?, linkText? }`；带 `link` 的卡片整卡可点击 |
+
+示例（首页 + 自定义页组合）：
+
+```md
+---
+layout: home
+hero:
+  name: 我的文档站
+  text: 一站式文档站框架
+  tagline: 写 markdown，得到带完整壳层的静态站点
+  actions:
+    - text: 快速开始
+      link: /guide/getting-started
+    - text: 了解更多
+      link: /guide/usage
+      theme: alt
+features:
+  - title: 极简书写
+    icon: ⚡
+    details: 只写 markdown，其余全部由框架负责
+    link: /guide/getting-started
+---
+```
+
+```md
+---
+title: 使用指南
+titleTemplate: false
+prev: '/'
+next:
+  text: 下一章
+  link: /guide/next
+outline: [2, 3]
+head:
+  - - meta
+    - name: keywords
+      content: 指南
+---
+```
 
 ## 导航与侧栏
 

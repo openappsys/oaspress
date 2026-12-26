@@ -257,6 +257,21 @@ function syncHeadMeta(doc: Document): void {
   } else {
     currentLd?.remove()
   }
+
+  // 自定义 head 标签（data-oas-head）：非 script（meta / link / style 等）随换页
+  // 整体替换——先移除当前全部非 script 标记元素，再按新页顺序克隆追加（对
+  // meta / link 完全安全；style 经构建期转义无脚本面）。
+  // script[data-oas-head] 不动：站点级 script（data-oas-head-config，如统计脚本）
+  // 保留首次页面加载的原节点——SPA 换页绝不重复注入 / 重复执行；页级 script
+  // （data-oas-head-page）同样仅首次直接打开该页时执行一次，换页后保留不重跑
+  //（README 与配置指南写明该安全规则）。
+  for (const current of Array.from(document.head.querySelectorAll('[data-oas-head]'))) {
+    if (!(current instanceof HTMLScriptElement)) current.remove()
+  }
+  for (const incoming of Array.from(doc.head.querySelectorAll('[data-oas-head]'))) {
+    if (incoming instanceof HTMLScriptElement) continue
+    document.head.append(incoming.cloneNode(true))
+  }
 }
 
 /** 按 rel 同步单个 link 标签（canonical：新页缺失则移除，有则补建/更新）。 */
@@ -307,21 +322,9 @@ function syncShell(doc: Document): void {
     currentBrand.textContent = newBrand.textContent
   }
 
-  // 页脚：有则替换子节点，无则移除，新出现则插到正文列（.docs-main-col）内
-  // pager 之后——页脚与正文/分页同宽对齐、随正文列贴底（短页贴视口底）；
-  // 上下页与页脚都在中间列，不作 .docs-shell 外的整宽插入
-  const newFooter = doc.querySelector('footer.docs-footer')
-  const currentFooter = document.querySelector('footer.docs-footer')
-  const pager = document.querySelector('.docs-main-col .docs-pager')
-  if (newFooter && currentFooter) {
-    // 旧位置兜底（历史运行时页脚在 shell 外）：先归位到正文列 pager 之后
-    if (pager && currentFooter.previousElementSibling !== pager) pager.after(currentFooter)
-    currentFooter.replaceChildren(...Array.from(newFooter.childNodes))
-  } else if (newFooter && !currentFooter) {
-    pager?.after(document.adoptNode(newFooter))
-  } else if (!newFooter && currentFooter) {
-    currentFooter.remove()
-  }
+  // 页脚与「编辑此页 / 最后更新」的换页同步已由 replaceDocument 统一处理
+  //（footer 外壳常驻 + replaceWith、page-meta 外壳常驻 + replaceChildren）：
+  // syncShell 只负责顶栏 / 品牌链接等壳层件，避免同一节点双写
 
   // 回到顶部 tooltip
   const newBackTop = doc.querySelector('oas-back-top')
@@ -428,6 +431,28 @@ function replaceDocument(doc: Document, url: URL): HTMLElement | null {
   const newPager = doc.querySelector('nav.docs-pager')
   if (currentPager && newPager) {
     currentPager.replaceChildren(...Array.from(newPager.childNodes))
+  }
+
+  // 页脚外壳常驻（两种页面都存在节点）：整体 replaceWith 换内容与节点，
+  // 空壳 ↔ 有内容互切同样安全
+  const currentFooter = document.querySelector('footer.docs-footer')
+  const newFooter = doc.querySelector('footer.docs-footer')
+  if (currentFooter && newFooter) currentFooter.replaceWith(newFooter)
+
+  // 「编辑此页 / 最后更新」：外壳常驻，仅换子节点（空壳 ↔ 有内容互切）
+  const currentPageMeta = document.querySelector('.docs-page-meta')
+  const newPageMeta = doc.querySelector('.docs-page-meta')
+  if (currentPageMeta && newPageMeta) {
+    currentPageMeta.replaceChildren(...Array.from(newPageMeta.childNodes))
+  }
+
+  // 页级布局状态（body data 属性）逐一同步：新页缺失 → 移除，存在 → 覆写。
+  // 只动这四个页级属性，不碰 data-shell-layout / data-lang-switch /
+  // data-theme-switch 等站点级属性与运行时状态
+  for (const name of ['data-toc', 'data-sidebar', 'data-footer', 'data-layout']) {
+    const value = doc.body.getAttribute(name)
+    if (value === null) document.body.removeAttribute(name)
+    else document.body.setAttribute(name, value)
   }
 
   const currentToc = document.querySelector('.docs-toc')

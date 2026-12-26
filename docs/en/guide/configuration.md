@@ -11,7 +11,7 @@ In `dev`, editing the config file (or a local file it imports) automatically rel
 
 ## Field reference
 
-This table covers all 25 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
+This table covers all 30 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -40,6 +40,68 @@ This table covers all 25 `DocsConfig` fields. Fields marked "site-level" are set
 | `favicon` | `string` | — | Favicon URL written to `<link rel="icon">` |
 | `version` | `string \| { text, href? }` | — | Top-bar version badge; empty string or empty `text` is treated as unset |
 | `ogImage` | `string` | — | Social share image for `og:image` and `twitter:image` |
+| `titleTemplate` | `string \| false` | — | Global title template; `false` / `''` shows the page title only, `%s` is replaced with the page title, a string without `%s` is used verbatim (site-level). Page-level frontmatter `titleTemplate` wins |
+| `head` | `HeadTag[]` | — | Global extra head tags (site-level), tuples `[tag, attrs?, content?]`; tags limited to meta / link / style / script. Scripts run only on the page's first direct load and are never re-injected across SPA navigations |
+| `socialLinks` | `SocialLink[]` | — | Top-bar social links (site-level): `{ icon?, text, link, label? }`; known icons (github / gitlab / x / discord) render built-in SVG, otherwise a text link; always opened in a new window |
+| `editLink` | `EditLinkConfig` | — | "Edit this page" link (site-level): `{ pattern, text? }`; the `:path` / `{path}` placeholders are replaced with the source file path relative to the config directory |
+| `lastUpdated` | `boolean` | `false` | Show a "last updated" time (last git commit of the source file); silently hidden outside a git repository |
+
+## Page frontmatter
+
+Each page's leading `---` block is parsed as **standard YAML** (nested config works the same way as in the site config); unknown keys are ignored and mistyped fields follow the rules below (they never fail the build). Markdown pages and custom `.html` pages support the same set of fields.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | first h1 → route | Page title (`<title>` and og:title) |
+| `description` | `string` | site description | Page description (meta and og:description) |
+| `titleTemplate` | `string \| false` | config `titleTemplate` → default suffix | `false` / `''` shows the page title only; `%s` is replaced with the page title; a string without `%s` is used verbatim. Page level wins over config level |
+| `head` | `HeadTag[]` | — | Extra head tags for this page (appended after the site-level ones). `script` runs only on the first direct visit; SPA navigations sync only non-script tags (meta / link / style) and **never re-inject scripts** |
+| `prev` / `next` | `false \| string \| { text?, link? }` | derived from sidebar order | Pager overrides: `false` hides the direction; a string is the **link address** (default label kept; used as both label and link when the direction had no page); an object overrides per field |
+| `outline` | `boolean \| number \| [number, number]` | `true` | Right-side TOC: `false` hides it; a number collects only that level; `[min, max]` collects the inclusive range; an empty result also hides it |
+| `sidebar` | `boolean` | `true` | `false` hides the left sidebar on this page only (restored automatically on SPA navigation) |
+| `footer` | `boolean` | `true` | `false` hides the footer on this page only (restored automatically on SPA navigation) |
+| `layout` | `'doc' \| 'home'` | `'doc'` | `'home'` renders a landing layout: no breadcrumbs / pager / TOC, plus `hero` and `features` |
+| `hero` | `HeroConfig` | — | Hero section: `name` (brand eyebrow), `text` (the page's only `<h1>`, falling back to name → page title), `tagline`, `image`, `actions` (`{ text, link, theme? }` buttons; theme defaults to `brand`, `alt` for the secondary style) |
+| `features` | `FeatureItem[]` | — | Feature cards: `{ title (required), details?, icon?, link?, linkText? }`; cards with a `link` are clickable as a whole |
+
+Example (home page + custom page combined):
+
+```md
+---
+layout: home
+hero:
+  name: My Docs
+  text: The framework-agnostic docs engine
+  tagline: Write markdown, get a fully shelled static site
+  actions:
+    - text: Get started
+      link: /guide/getting-started
+    - text: Learn more
+      link: /guide/usage
+      theme: alt
+features:
+  - title: Minimal writing
+    icon: ⚡
+    details: Just write markdown, the framework does the rest
+    link: /guide/getting-started
+---
+```
+
+```md
+---
+title: Usage guide
+titleTemplate: false
+prev: '/'
+next:
+  text: Next chapter
+  link: /guide/next
+outline: [2, 3]
+head:
+  - - meta
+    - name: keywords
+      content: guide
+---
+```
 
 ## Navigation and sidebar
 
