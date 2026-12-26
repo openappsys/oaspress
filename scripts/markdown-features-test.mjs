@@ -135,6 +135,10 @@ const PAGE_MD = [
   '',
   '1. 普通有序列表对照项',
   '',
+  '## 行内长代码窄屏断词',
+  '',
+  '行内地址 `https://openappsys.github.io/oaspress/guide/a` 与无连字符超长标识 `Xk9m2Pq7R4vL8nB1cZ6tY3wS5aD0fGhJ9Kp2Qm7Rx4Lv8Tn1Bz` 在移动端不得撑宽页面。',
+  '',
 ].join('\n')
 
 const UNIT_SOURCE = [
@@ -436,6 +440,26 @@ async function buildPreviewChecks(browser) {
     const darkScan = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
     check('axe dark：新语法页 0 violation', darkScan.violations.length === 0, JSON.stringify(darkScan.violations.map((v) => `${v.id}(${v.nodes.length})`)))
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
+
+    // 移动端（390×844）行内长代码断词回归：无连字符长 URL / 超长 token 不得撑宽全页；
+    // 块级 pre code 保持横向滚动而非折行。撤掉 base.css 的 overflow-wrap: anywhere 本组必红。
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.waitForTimeout(200)
+    const inlineWrap = await page.evaluate(() => {
+      const inline = [...document.querySelectorAll('main.docs-content :not(pre) > code')].find((c) => (c.textContent || '').startsWith('Xk9m2Pq7'))
+      const blockCode = document.querySelector('main.docs-content pre code')
+      const doc = document.documentElement
+      return {
+        foundInline: Boolean(inline),
+        inlineOverflowWrap: inline ? getComputedStyle(inline).overflowWrap : null,
+        blockWhiteSpace: blockCode ? getComputedStyle(blockCode).whiteSpace : null,
+        docScrollWidth: doc.scrollWidth,
+        docClientWidth: doc.clientWidth,
+      }
+    })
+    check('移动端行内 code overflow-wrap = anywhere（长 token 可断词）', inlineWrap.foundInline && inlineWrap.inlineOverflowWrap === 'anywhere', JSON.stringify(inlineWrap))
+    check('移动端 390px 下 documentElement 无横向溢出（scrollWidth <= clientWidth）', inlineWrap.docScrollWidth <= inlineWrap.docClientWidth, JSON.stringify(inlineWrap))
+    check('块级代码 pre code 仍为 pre 不折行（代码块横向滚动语义未破坏）', inlineWrap.blockWhiteSpace === 'pre', String(inlineWrap.blockWhiteSpace))
 
     check('全程 pageerror = 0', pageErrors.length === 0, JSON.stringify(pageErrors.slice(0, 3)))
     check('全程 console error/warning = 0', consoleIssues.length === 0, JSON.stringify(consoleIssues.slice(0, 5)))
