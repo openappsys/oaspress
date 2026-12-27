@@ -15,14 +15,16 @@ body[data-layout='home'] {
 }
 html.dark body[data-layout='home'] {
   --home-accent: #8ab8ff;
-  --home-card-bg: #141f3a;
-  --home-card-border: rgba(130, 160, 255, 0.18);
-  --home-card-hover-border: rgba(138, 184, 255, 0.42);
+  /* 暗色表面跟随 oas-ui 主题的抬升中性色（与页面底色同族、只高一阶），
+     蓝色统一退为强调色（标题/图标/主按钮/hover 微光），避免蓝调卡片与中性灰底两套色相并存 */
+  --home-card-bg: #1e1e23;
+  --home-card-border: rgba(255, 255, 255, 0.08);
+  --home-card-hover-border: rgba(138, 184, 255, 0.35);
   --home-icon-fg: #8ab8ff;
   --home-icon-bg: rgba(80, 140, 255, 0.14);
   --home-icon-border: rgba(110, 150, 255, 0.24);
-  --home-btn-sec-bg: #182544;
-  --home-btn-sec-border: rgba(130, 160, 255, 0.24);
+  --home-btn-sec-bg: #232329;
+  --home-btn-sec-border: rgba(255, 255, 255, 0.12);
   --home-btn-sec-fg: #e6eeff;
 }
 /* 门面壳层：全站统一版心（spacing.maxWidth）下，顶栏内行与正文壳层沿用框架原生
