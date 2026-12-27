@@ -4,3 +4,4 @@ dist/
 .DS_Store
 .openidea/
 tests/tmp-preview-shots/
+test-results/

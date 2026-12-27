@@ -1,7 +1,15 @@
-#!/usr/bin/env node
+import fs from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { expect, test, type Browser } from '@playwright/test'
+import { AxeBuilder } from '@axe-core/playwright'
+import { check, AXE_TAGS } from './helpers'
+
 /**
- * markdown 功能回归（容器插件 / 代码组 / 脚注 / GitHub 式提示块 / 任务列表 /
- * markdown 配置钩子与 dev 函数型配置热重载）。
+ * markdown 功能回归（tests/markdown-features.test.mjs 迁入标准 runner；容器插件 /
+ * 代码组 / 脚注 / GitHub 式提示块 / 任务列表 / markdown 配置钩子与 dev 函数型配置热重载）。
  *
  * 三层验证，独立临时站点（.tmp-md-feat-<pid>，node_modules junction 指向 docs/，
  * 收尾先 unlink junction 再删除目录并核验共享依赖完好）：
@@ -12,52 +20,34 @@
  *     JSON 序列化相等）→ 必须触发自动重建重载并生效（函数型配置不走 JSON 去重）。
  *
  * 纪律：所有 server 用随机空闲端口、只杀自己 spawn 的进程树；断言 0 恒真、
- * 无失败重放。
+ * 无失败重放。浏览器由 runner 的 browser fixture 提供（原 chromium.launch 平移）。
  */
-import fs from 'node:fs'
-import net from 'node:net'
-import path from 'node:path'
-import { spawn, spawnSync } from 'node:child_process'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createRequire } from 'node:module'
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const DOCS_DIR = path.join(ROOT, 'docs')
 const CLI_PATH = path.join(ROOT, 'packages', 'oaspress', 'dist', 'cli.js')
 const MARKDOWN_URL = pathToFileURL(path.join(ROOT, 'packages', 'oaspress', 'dist', 'markdown.js')).href
-const require = createRequire(path.join(ROOT, 'package.json'))
-const { chromium } = require('@playwright/test')
-const { AxeBuilder } = require('@axe-core/playwright')
-
-const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 
 const TMP = path.join(ROOT, `.tmp-md-feat-${process.pid}`)
 const CONTENT = path.join(TMP, 'site-content')
 const CONFIG_PATH = path.join(TMP, 'oaspress.config.ts')
 const PAGE_PATH = path.join(CONTENT, 'features.md')
 
-const results = []
-function check(name, ok, detail = '') {
-  results.push({ name, ok: !!ok })
-  console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : ` — ${String(detail).slice(0, 300)}`}`)
-}
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-function findFreePort() {
+function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = net.createServer()
     srv.once('error', reject)
     srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address()
+      const { port } = srv.address() as net.AddressInfo
       srv.close(() => resolve(port))
     })
   })
 }
 
-async function waitUntil(fn, { timeoutMs = 25000, intervalMs = 200, label = '' } = {}) {
+async function waitUntil<T>(fn: () => Promise<T> | T, { timeoutMs = 25000, intervalMs = 200, label = '' } = {}): Promise<T> {
   const deadline = Date.now() + timeoutMs
-  let last
+  let last: T | undefined
   while (Date.now() < deadline) {
     last = await fn()
     if (last) return last
@@ -66,7 +56,7 @@ async function waitUntil(fn, { timeoutMs = 25000, intervalMs = 200, label = '' }
   throw new Error(`超时未满足条件：${label}（最后返回：${JSON.stringify(last)?.slice(0, 200)}）`)
 }
 
-async function fetchText(url) {
+async function fetchText(url: string): Promise<{ status: number; text: string }> {
   try {
     const r = await fetch(url, { signal: AbortSignal.timeout(15000), cache: 'no-store' })
     return { status: r.status, text: await r.text() }
@@ -184,12 +174,12 @@ const UNIT_SOURCE = [
 ].join('\n')
 
 /** 从渲染产物里提取全部 <pre><code>…</code></pre> 片段（围栏内容审查用）。 */
-function codeSnippets(html) {
+function codeSnippets(html: string): string[] {
   return [...html.matchAll(/<pre[^>]*><code>([\s\S]*?)<\/code><\/pre>/g)].map((m) => m[1])
 }
 
 /* ── 1. 单元级：MarkdownPipeline 直跑 ─────────────────────────── */
-async function unitChecks() {
+async function unitChecks(): Promise<void> {
   console.log('\n[单元级] MarkdownPipeline 产物断言')
   const { collectLanguages, createHighlighterFor, MarkdownPipeline, transformContainers } =
     await import(MARKDOWN_URL)
@@ -312,8 +302,8 @@ async function unitChecks() {
   const hookPipeline = new MarkdownPipeline(highlighter, {
     ...site,
     markdown: {
-      config(md) {
-        md.renderer.rules.paragraph_open = (tokens, idx, options, _env, self) =>
+      config(md: any) {
+        md.renderer.rules.paragraph_open = (tokens: any, idx: number, options: any, _env: any, self: any) =>
           self.renderToken(tokens, idx, options).replace(/^<p>/, '<p data-md-hook="yes">')
       },
     },
@@ -326,7 +316,7 @@ async function unitChecks() {
 }
 
 /* ── 2. 完整站点：build + preview + 浏览器 ───────────────────── */
-function writeConfig(marker) {
+function writeConfig(marker: string): void {
   const src = [
     "import type { DocsConfig } from 'oaspress'",
     '',
@@ -349,9 +339,8 @@ function writeConfig(marker) {
   fs.writeFileSync(CONFIG_PATH, src, 'utf8')
 }
 
-async function buildPreviewChecks(browser) {
+async function buildPreviewChecks(browser: Browser): Promise<void> {
   console.log('\n[build+preview] 站点产物与浏览器交互')
-  const t0 = Date.now()
   const build = spawnSync(process.execPath, [CLI_PATH, 'build'], {
     cwd: TMP, shell: false, encoding: 'utf8', timeout: 240000, stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -365,15 +354,16 @@ async function buildPreviewChecks(browser) {
     cwd: TMP, stdio: ['ignore', 'pipe', 'pipe'],
   })
   let previewOutput = ''
-  preview.stdout.on('data', (c) => { previewOutput += c })
-  preview.stderr.on('data', (c) => { previewOutput += c })
+  preview.stdout?.on('data', (c) => { previewOutput += c })
+  preview.stderr?.on('data', (c) => { previewOutput += c })
   const base = `http://127.0.0.1:${port}`
+  let previewExitedOk = false
   try {
     await waitUntil(async () => (await fetchText(`${base}/features`)).status === 200, { label: 'preview ready', timeoutMs: 30000 })
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
     const page = await context.newPage()
-    const consoleIssues = []
-    const pageErrors = []
+    const consoleIssues: string[] = []
+    const pageErrors: string[] = []
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleIssues.push(`${m.type()}: ${m.text()}`) })
     page.on('pageerror', (e) => pageErrors.push(e.message))
 
@@ -431,7 +421,7 @@ async function buildPreviewChecks(browser) {
     const listStyle = await page.evaluate(() => getComputedStyle(document.querySelector('.docs-task-list')).listStyleType)
     check('任务列表无圆点（list-style-type: none）', listStyle === 'none', String(listStyle))
 
-    // axe：light + dark 全扫（与 scripts/a11y-check.mjs 同规则集，0 忽略）
+    // axe：light + dark 全扫（与旧 a11y 门禁同规则集，0 忽略）
     await page.waitForTimeout(400)
     const lightScan = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
     check('axe light：新语法页 0 violation', lightScan.violations.length === 0, JSON.stringify(lightScan.violations.map((v) => `${v.id}(${v.nodes.length})`)))
@@ -483,12 +473,13 @@ async function buildPreviewChecks(browser) {
         } catch {}
       }
     }
-    check('preview 进程已退出（清场）', previewExited())
+    previewExitedOk = previewExited()
   }
+  check('preview 进程已退出（清场）', previewExitedOk)
 }
 
 /* ── 3. dev：只改 markdown.config 函数体 → 热重载生效 ───────────── */
-function startDev(port) {
+function startDev(port: number) {
   const distDir = path.dirname(CLI_PATH).replace(/\\/g, '/')
   const wrapper = [
     `import { startDevServer } from 'file:///${distDir}/dev.js'`,
@@ -503,12 +494,12 @@ function startDev(port) {
     cwd: TMP, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], shell: false,
   })
   let output = ''
-  child.stdout.on('data', (c) => { output += c.toString() })
-  child.stderr.on('data', (c) => { output += c.toString() })
+  child.stdout?.on('data', (c) => { output += c.toString() })
+  child.stderr?.on('data', (c) => { output += c.toString() })
   return { child, getOutput: () => output }
 }
 
-async function stopTree(child) {
+async function stopTree(child: any): Promise<void> {
   if (!child || child.exitCode !== null) return
   const exited = new Promise((resolve) => child.once('exit', resolve))
   if (child.connected) child.send('close')
@@ -524,13 +515,14 @@ async function stopTree(child) {
   }
 }
 
-async function devReloadChecks() {
+async function devReloadChecks(): Promise<void> {
   console.log('\n[dev] 函数型配置热重载（MARKER_A → MARKER_B）')
   writeConfig('MARKER_A')
   const port = await findFreePort()
   const base = `http://localhost:${port}`
   const started = startDev(port)
   const child = started.child
+  let devExitedOk = false
   try {
     await waitUntil(async () => {
       const r = await fetchText(`${base}/features`)
@@ -553,38 +545,37 @@ async function devReloadChecks() {
     check('同一进程（PID 不变）完成函数配置热重载', child.exitCode === null && child.pid > 0)
   } finally {
     await stopTree(child)
-    check('dev 进程已优雅退出（IPC close）', child.exitCode !== null)
+    devExitedOk = child.exitCode !== null
   }
+  check('dev 进程已优雅退出（IPC close）', devExitedOk)
 }
 
-/* ── main ─────────────────────────────────────────────────────── */
-async function main() {
-  fs.mkdirSync(CONTENT, { recursive: true })
-  fs.writeFileSync(path.join(TMP, 'package.json'), JSON.stringify({ name: 'md-feat-tmp', private: true, type: 'module' }, null, 2), 'utf8')
-  fs.symlinkSync(path.join(DOCS_DIR, 'node_modules'), path.join(TMP, 'node_modules'), 'junction')
-  fs.writeFileSync(PAGE_PATH, PAGE_MD, 'utf8')
-  fs.writeFileSync(path.join(CONTENT, 'index.md'), '---\ntitle: 首页\n---\n\n# 首页\n\n临时站点首页（供脚注示例链接与死链检查锚定）。\n', 'utf8')
-  writeConfig('MARKER_A')
+/* ── test 主体（原 main 平移）──────────────────────────────────── */
+test.describe('markdown 功能回归', () => {
+  test('单元级 MarkdownPipeline + build/preview 浏览器交互 + dev 函数型配置热重载', async ({ browser }) => {
+    fs.mkdirSync(CONTENT, { recursive: true })
+    fs.writeFileSync(path.join(TMP, 'package.json'), JSON.stringify({ name: 'md-feat-tmp', private: true, type: 'module' }, null, 2), 'utf8')
+    fs.symlinkSync(path.join(DOCS_DIR, 'node_modules'), path.join(TMP, 'node_modules'), 'junction')
+    fs.writeFileSync(PAGE_PATH, PAGE_MD, 'utf8')
+    fs.writeFileSync(path.join(CONTENT, 'index.md'), '---\ntitle: 首页\n---\n\n# 首页\n\n临时站点首页（供脚注示例链接与死链检查锚定）。\n', 'utf8')
+    writeConfig('MARKER_A')
 
-  let browser = null
-  try {
-    await unitChecks()
-    browser = await chromium.launch()
-    await buildPreviewChecks(browser)
-    await devReloadChecks()
-  } catch (error) {
-    console.error('[markdown-features-test] 异常：', error)
-    process.exitCode = 1
-  } finally {
-    if (browser) await browser.close().catch(() => {})
-    try { fs.unlinkSync(path.join(TMP, 'node_modules')) } catch {}
-    try { fs.rmSync(TMP, { recursive: true, force: true }) } catch {}
-    const junctionIntact = fs.existsSync(path.join(DOCS_DIR, 'node_modules', '@oas-ui', 'theme'))
-      && fs.existsSync(path.join(DOCS_DIR, 'node_modules', 'oaspress'))
-    console.log(`\n[markdown-features-test] 结果：${results.filter((r) => r.ok).length}/${results.length} 通过`)
-    console.log(`[markdown-features-test] 临时站点清理=${!fs.existsSync(TMP)}，共享依赖完好=${junctionIntact}`)
-    if (results.some((r) => !r.ok) || fs.existsSync(TMP) || !junctionIntact) process.exitCode = 1
-  }
-}
-
-await main()
+    let tmpGone = false
+    let junctionIntact = false
+    try {
+      await unitChecks()
+      await buildPreviewChecks(browser)
+      await devReloadChecks()
+    } finally {
+      // 浏览器实例由 runner 的 browser fixture 管理（原 browser.close 平移删除）
+      try { fs.unlinkSync(path.join(TMP, 'node_modules')) } catch {}
+      try { fs.rmSync(TMP, { recursive: true, force: true }) } catch {}
+      tmpGone = !fs.existsSync(TMP)
+      junctionIntact = fs.existsSync(path.join(DOCS_DIR, 'node_modules', '@oas-ui', 'theme'))
+        && fs.existsSync(path.join(DOCS_DIR, 'node_modules', 'oaspress'))
+      console.log(`\n[markdown-features-test] 临时站点清理=${tmpGone}，共享依赖完好=${junctionIntact}`)
+    }
+    // 原脚本对「TMP 残留 / 共享依赖受损」置退出码非 0，此处由 expect 承接
+    expect(tmpGone && junctionIntact, '临时站点已清理且共享依赖完好').toBe(true)
+  })
+})

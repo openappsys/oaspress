@@ -1,64 +1,55 @@
-#!/usr/bin/env node
-/**
- * preview 实测（门面首页与三语介绍页域，自起 preview 服务器，只杀自己启动的进程）——
- * 由原 preview-interaction 单体按被测域拆分，段 18 整体迁移、断言语义不变：
- *  - 段 18：门面首页（layout: home）与三语介绍页回归：B 首屏（大标题 / 安装命令复制按钮 /
- *    界面预览窗）+ A 第二屏（区块标题 + 6 张特性卡）；门面态四 data 属性与侧栏 / 目录 /
- *    pager / 默认页脚隐藏、唯一 H1、顶栏品牌标题与 logo ::before、复制按钮真点击（剪贴板
- *    读回 + 可见反馈 + 自动还原）、版心与线宽（1440 / 1920 / 390）、跨页 header 一致性
- *    （LTR / RTL / 手机）、首屏两栏共用版心网格、axe（light / dark）、SPA 往返（介绍页恢复
- *    文档态再回门面态、复制按钮随页面脚本重执行仍可用）、英文 nowrap 单行与 /en/ 链接
- *    前缀、阿语 RTL 与箭头镜像、全程零告警零 4xx。
- * 环境变量：
- *  - OASPRESS_TEST_CONFIG：临时配置文件路径（preview 追加 `--config`，用于另一套骨架）；
- *  - OASPRESS_EXPECT_LAYOUT：期望的 body[data-shell-layout]（默认 sidebar-first），防止跑错配置假绿。
- * 截图输出到 tests/tmp-preview-shots/home-landing/。
- */
-import { mkdir, rm } from 'node:fs/promises'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findFreePort, startDocsServer, waitForServerReady, stopDocsServer } from './helpers/spawn-docs.mjs'
-import { check, results, finishSummary } from './helpers/assert.mjs'
+import { test } from '@playwright/test'
 import { AxeBuilder } from '@axe-core/playwright'
-import { launchBrowser, AXE_TAGS, newClipboardContext } from './helpers/browser.mjs'
+import { check, AXE_TAGS } from './helpers'
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const DOCS_DIR = path.join(ROOT, 'docs')
-const CLI_PATH = path.join(ROOT, 'packages', 'oaspress', 'dist', 'cli.js')
+/**
+ * 门面首页与三语介绍页域（原 preview 实测段 18 整体迁入标准 runner，断言语义逐字一致）：
+ * - 中文首页门面态：B 首屏（大标题 / 安装命令复制按钮 / 界面预览窗）+ A 第二屏（区块标题 +
+ *   6 张特性卡）；门面态四 data 属性与侧栏 / 目录 / pager / 默认页脚隐藏、唯一 H1、顶栏
+ *   品牌标题与 logo ::before、复制按钮真点击（剪贴板读回 + 可见反馈 + 自动还原）、版心与
+ *   线宽（1440 / 1920 / 390）、高视口页脚贴底、首屏两栏共用版心网格、axe（light / dark）；
+ * - SPA 往返：真点「阅读介绍」→ 介绍页（侧栏 / 目录 / 页脚恢复、正文原文特性与折叠块保留、
+ *   侧栏首项 aria-current、pager 下一页指向快速开始、顶栏标题隐藏）；再真点顶栏「首页」→
+ *   门面态恢复且复制按钮随页面脚本重执行仍可用；
+ * - 跨页 header 一致性（桌面 LTR / 桌面 RTL / 手机 390）；
+ * - 英文首页（nowrap 单行不拆词不溢出、卡片链接 /en/ 前缀、复制 Copied 反馈）与英文介绍页；
+ * - 阿语首页（RTL、CTA 箭头镜像 ←、移动 390 无溢出）与阿语介绍页（侧栏 href 全部带 /ar 前缀）；
+ * - 全程 pageerror / console 零告警、无 ≥400 响应。
+ * 迁移说明：自起 preview 样板（spawn/wait/stop 与相关 finally）删除，改用 webServer
+ * preview + 相对 goto；剪贴板授权 context 由 browser fixture 自建（permissions:
+ * clipboard-read/clipboard-write）；跨页 header 一致性块改用 page fixture（每用例独立
+ * context，保持「独立 context 不打扰主流程页状态」语义）；截图目录沿用
+ * tests/tmp-preview-shots/home-landing/。
+ */
+
+/** SPA 往返整页刷新检测标记（页面脚本注入、evaluate 内读写）。 */
+declare global {
+  interface Window {
+    __homeSpaMark?: number
+  }
+}
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SHOTS = path.join(ROOT, 'tests', 'tmp-preview-shots', 'home-landing')
-const TEST_CONFIG = process.env.OASPRESS_TEST_CONFIG ?? ''
-const EXPECT_LAYOUT = process.env.OASPRESS_EXPECT_LAYOUT ?? 'sidebar-first'
-const SIDEBAR_FIRST = EXPECT_LAYOUT === 'sidebar-first'
+const SIDEBAR_FIRST = (process.env.OASPRESS_EXPECT_LAYOUT ?? 'sidebar-first') === 'sidebar-first'
 
-async function main() {
-  await rm(SHOTS, { recursive: true, force: true })
-  await mkdir(SHOTS, { recursive: true })
-  const port = await findFreePort()
-  const { child, getOutput } = startDocsServer(port, { cliPath: CLI_PATH, cwd: DOCS_DIR, configPath: TEST_CONFIG })
-  let browser
-  try {
-    await waitForServerReady(port)
-    const base = `http://127.0.0.1:${port}`
-    browser = await launchBrowser()
-    /* ── 18. 门面首页（layout: home）与三语介绍页回归 ──────────────────────
-       首页为门面形态（data-layout="home" + sidebar/toc/footer 全 off）：
-       - 中文首页壳层状态、唯一 H1、顶栏品牌标题（可见 1 份 + ::before logo 26px）、
-         安装命令复制按钮（真点击 + 剪贴板读回 + 可见反馈 + 自动还原）、版心三栏
-         （顶栏 row / hero / footer）左右缘两两差 ≤2px、axe（light / dark）0 violation；
-       - SPA 往返：真点「阅读介绍」→ 介绍页（侧栏 / 目录 / 页脚恢复、正文原文 7 条特性
-         与折叠块保留、侧栏首项 aria-current、pager 下一页指向快速开始、顶栏标题隐藏）；
-         再真点顶栏「首页」→ 门面态恢复且复制按钮再点仍可用（页面脚本随换页重执行）；
-       - 英文首页（nowrap 单行不拆词不溢出、卡片链接 /en/ 前缀、复制 Copied 反馈）与
-         英文介绍页；阿语首页（RTL、CTA 箭头镜像 ←、移动 390 无溢出）与阿语介绍页
-         （侧栏两项 href 解析为 /ar 与 /ar/guide/introduction，绝无 /）；
-       - 全程 pageerror / console 零告警、无 ≥400 响应。 */
-    {
+test.use({ viewport: { width: 1440, height: 900 } })
+
+test.describe('门面首页与三语介绍页域', () => {
+  test('门面首页（layout: home）与三语介绍页回归', async ({ page, browser }) => {
+    try {
+      fs.rmSync(SHOTS, { recursive: true, force: true })
+      fs.mkdirSync(SHOTS, { recursive: true })
       const HOME_AXE_TAGS = AXE_TAGS
-      const homeCtx = await newClipboardContext(browser, {
+      const homeCtx = await browser.newContext({
         viewport: { width: 1440, height: 900 },
+        permissions: ['clipboard-read', 'clipboard-write'],
       })
-      const homeErrors = []
-      const badResponses = []
+      const homeErrors: string[] = []
+      const badResponses: string[] = []
       try {
         const hp = await homeCtx.newPage()
         hp.on('console', (message) => {
@@ -73,7 +64,7 @@ async function main() {
         const readBrandTitle = () =>
           hp.evaluate(() => {
             const bar = document.querySelector('oas-app-bar.docs-topbar')
-            const scan = (root) => {
+            const scan = (root: ParentNode) => {
               let n = 0
               for (const el of root.querySelectorAll('*')) {
                 const direct = [...el.childNodes]
@@ -86,7 +77,7 @@ async function main() {
               }
               return n
             }
-            return scan(bar) + (bar?.shadowRoot ? scan(bar.shadowRoot) : 0)
+            return bar ? scan(bar) + (bar.shadowRoot ? scan(bar.shadowRoot) : 0) : 0
           })
 
         /** 版心四块左右缘（顶栏 row 内容盒 / hero / feat-grid / footer）与顶栏底线盒（宿主）。 */
@@ -102,7 +93,7 @@ async function main() {
             const hero = document.querySelector('.home-b-hero')?.getBoundingClientRect()
             const grid = document.querySelector('.home-feat-grid')?.getBoundingClientRect()
             const ft = document.querySelector('.home-footer')?.getBoundingClientRect()
-            const round1 = (v) => Math.round(v * 10) / 10
+            const round1 = (v: number) => Math.round(v * 10) / 10
             return {
               vw: window.innerWidth,
               appLeft: app ? round1(app.left) : 0,
@@ -124,7 +115,8 @@ async function main() {
         /** 对齐断言：顶栏线宽严格等于框架 .docs-app-layout 版心（不被拉成全屏）；
          *  row 内容盒与 hero / feat-grid / footer 左右缘两两差 ≤2px（rowLeftGutter 单独给出：
          *  移动端 row 原生左内距 8px 与汉堡钮对齐，正文三行块统一 16px 页边距）、右缘全部对齐版心右。 */
-        const alignOk = (m, gutter, rowLeftGutter = gutter) => {
+        type HomeAlignMeasure = Awaited<ReturnType<typeof measureAlign>>
+        const alignOk = (m: HomeAlignMeasure, gutter: number, rowLeftGutter = gutter) => {
           if (!m.row || !m.hero || !m.grid || !m.footer) return { pairwise: false, edges: false, lineMatchesShell: false, ok: false }
           const bodyBlocks = [m.hero, m.grid, m.footer]
           const bodyLefts = bodyBlocks.map((b) => b[0])
@@ -140,7 +132,7 @@ async function main() {
         }
 
         /** 复制按钮真实交互：真点击 → 剪贴板读回一致 + 可见成功反馈 → 鼠标移开等自动还原。 */
-        const copyInteraction = async (expectedCmd, doneText, label) => {
+        const copyInteraction = async (expectedCmd: string, doneText: string, label: string) => {
           await hp.click('#home-install-copy')
           await hp.waitForTimeout(150)
           const after = await hp.evaluate(async () => ({
@@ -171,10 +163,10 @@ async function main() {
           })
 
         /* —— 18.1 中文首页门面态 —— */
-        await hp.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
+        await hp.goto('/', { waitUntil: 'load', timeout: 20_000 })
         await hp.waitForTimeout(900)
         const homeState = await hp.evaluate(() => {
-          const display = (sel) => {
+          const display = (sel: string) => {
             const el = document.querySelector(sel)
             return el === null ? null : getComputedStyle(el).display
           }
@@ -299,111 +291,105 @@ async function main() {
             tallFooter.footerTop - tallFooter.gridBottom >= 56,
           JSON.stringify(tallFooter),
         )
-        // 跨页 header 一致性（独立 context 不打扰主流程页状态）：桌面 LTR / 桌面 RTL / 手机 390 下
-        // 首页 header 品牌标（logo 尺寸与位置、文字字号字重与坐标）与对应内页 header 像素级一致，
-        // 桌面右侧导航首项与 trailing 组位置也一致（文档页多出的下方侧栏不属于顶栏本身）。
+        // 跨页 header 一致性（page fixture 独立 context，不打扰主流程页状态）：桌面 LTR / 桌面 RTL /
+        // 手机 390 下首页 header 品牌标（logo 尺寸与位置、文字字号字重与坐标）与对应内页 header
+        // 像素级一致，桌面右侧导航首项与 trailing 组位置也一致（文档页多出的下方侧栏不属于顶栏本身）。
         {
-          const hc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
-          try {
-            const hpage = await hc.newPage()
-            const readHeader = (kind) =>
-              hpage.evaluate((k) => {
-                const bar = document.querySelector('oas-app-bar.docs-topbar')
-                let logoRect = null
-                let textLeft = null
-                let fontSize = ''
-                let fontWeight = ''
-                let color = ''
-                let titleVisible = false
-                if (k === 'doc-desktop') {
-                  const img = document.querySelector('.docs-brand img').getBoundingClientRect()
-                  const txt = document.querySelector('.docs-brand-text')
-                  const tr2 = txt.getBoundingClientRect()
-                  logoRect = [img.left, img.top, img.width, img.height]
-                  textLeft = tr2.left
-                  fontSize = getComputedStyle(txt).fontSize
-                  fontWeight = getComputedStyle(txt).fontWeight
-                  color = getComputedStyle(txt).color
-                  titleVisible = tr2.width > 0
-                } else {
-                  const link = document.querySelector('.docs-topbar .docs-topbar-brand')
-                  const img = link?.querySelector('img.docs-brand-logo')
-                  const txt = link?.querySelector('.docs-brand-text')
-                  const lr = link?.getBoundingClientRect()
-                  const ir = img?.getBoundingClientRect()
-                  const tr = txt?.getBoundingClientRect()
-                  const lcs = link ? getComputedStyle(link) : null
-                  logoRect = ir ? [ir.left, ir.top, ir.width, ir.height] : null
-                  textLeft = tr ? tr.left : null
-                  fontSize = lcs?.fontSize ?? ''
-                  fontWeight = lcs?.fontWeight ?? ''
-                  color = lcs?.color ?? ''
-                  titleVisible = lr !== undefined && lr.width > 0 && lr.height > 0
-                }
-                const navA = [...bar.querySelectorAll('a.docs-nav-link')].find((a) => a.getBoundingClientRect().width > 0)
-                const navR = navA?.getBoundingClientRect()
-                const row = bar.shadowRoot.querySelector('[part="row"]')
-                const rcs = getComputedStyle(row)
-                return {
-                  logoRect: logoRect ? logoRect.map((v) => Math.round(v * 10) / 10) : null,
-                  textLeft: textLeft !== null ? Math.round(textLeft * 10) / 10 : null,
-                  fontSize,
-                  fontWeight,
-                  color,
-                  titleVisible,
-                  rowPad: [rcs.paddingLeft, rcs.paddingRight],
-                  navLeft: navR ? Math.round(navR.left * 10) / 10 : null,
-                  overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-                }
-              }, kind)
-            const closeArr = (a, b, tol = 1) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= tol)
+          const readHeader = (kind: string) =>
+            page.evaluate((k) => {
+              const bar = document.querySelector('oas-app-bar.docs-topbar')!
+              let logoRect: number[] | null = null
+              let textLeft: number | null = null
+              let fontSize = ''
+              let fontWeight = ''
+              let color = ''
+              let titleVisible = false
+              if (k === 'doc-desktop') {
+                const img = document.querySelector('.docs-brand img')!.getBoundingClientRect()
+                const txt = document.querySelector('.docs-brand-text')!
+                const tr2 = txt.getBoundingClientRect()
+                logoRect = [img.left, img.top, img.width, img.height]
+                textLeft = tr2.left
+                fontSize = getComputedStyle(txt).fontSize
+                fontWeight = getComputedStyle(txt).fontWeight
+                color = getComputedStyle(txt).color
+                titleVisible = tr2.width > 0
+              } else {
+                const link = document.querySelector('.docs-topbar .docs-topbar-brand')
+                const img = link?.querySelector('img.docs-brand-logo')
+                const txt = link?.querySelector('.docs-brand-text')
+                const lr = link?.getBoundingClientRect()
+                const ir = img?.getBoundingClientRect()
+                const tr = txt?.getBoundingClientRect()
+                const lcs = link ? getComputedStyle(link) : null
+                logoRect = ir ? [ir.left, ir.top, ir.width, ir.height] : null
+                textLeft = tr ? tr.left : null
+                fontSize = lcs?.fontSize ?? ''
+                fontWeight = lcs?.fontWeight ?? ''
+                color = lcs?.color ?? ''
+                titleVisible = lr !== undefined && lr.width > 0 && lr.height > 0
+              }
+              const navA = [...bar.querySelectorAll('a.docs-nav-link')].find((a) => a.getBoundingClientRect().width > 0)
+              const navR = navA?.getBoundingClientRect()
+              const row = bar.shadowRoot!.querySelector('[part="row"]')!
+              const rcs = getComputedStyle(row)
+              return {
+                logoRect: (logoRect ? logoRect.map((v) => Math.round(v * 10) / 10) : null) as number[],
+                textLeft: (textLeft !== null ? Math.round(textLeft * 10) / 10 : null) as number,
+                fontSize,
+                fontWeight,
+                color,
+                titleVisible,
+                rowPad: [rcs.paddingLeft, rcs.paddingRight],
+                navLeft: (navR ? Math.round(navR.left * 10) / 10 : null) as number,
+                overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+              }
+            }, kind)
+          const closeArr = (a: number[], b: number[], tol = 1) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= tol)
 
-            await hpage.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
-            await hpage.waitForTimeout(700)
-            const hLtr = await readHeader('home')
-            await hpage.goto(`${base}/guide/introduction`, { waitUntil: 'load', timeout: 20_000 })
-            await hpage.waitForTimeout(700)
-            const dLtr = await readHeader('doc-desktop')
-            check(
-              'header 一致性（桌面 1440 LTR）：首页顶栏品牌 logo 盒与文字左缘 == 内页侧栏品牌（≤1px），字号 17px / 字重 700 / 颜色一致，导航首项 left 与行内边距一致',
-              closeArr(hLtr.logoRect, dLtr.logoRect) && Math.abs(hLtr.textLeft - dLtr.textLeft) <= 1 &&
-                hLtr.fontSize === dLtr.fontSize && hLtr.fontWeight === dLtr.fontWeight && hLtr.color === dLtr.color &&
-                Math.abs(hLtr.navLeft - dLtr.navLeft) <= 1 && hLtr.rowPad[1] === dLtr.rowPad[1],
-              JSON.stringify({ home: hLtr, intro: dLtr }),
-            )
+          await page.goto('/', { waitUntil: 'load', timeout: 20_000 })
+          await page.waitForTimeout(700)
+          const hLtr = await readHeader('home')
+          await page.goto('/guide/introduction', { waitUntil: 'load', timeout: 20_000 })
+          await page.waitForTimeout(700)
+          const dLtr = await readHeader('doc-desktop')
+          check(
+            'header 一致性（桌面 1440 LTR）：首页顶栏品牌 logo 盒与文字左缘 == 内页侧栏品牌（≤1px），字号 17px / 字重 700 / 颜色一致，导航首项 left 与行内边距一致',
+            closeArr(hLtr.logoRect, dLtr.logoRect) && Math.abs(hLtr.textLeft - dLtr.textLeft) <= 1 &&
+              hLtr.fontSize === dLtr.fontSize && hLtr.fontWeight === dLtr.fontWeight && hLtr.color === dLtr.color &&
+              Math.abs(hLtr.navLeft - dLtr.navLeft) <= 1 && hLtr.rowPad[1] === dLtr.rowPad[1],
+            JSON.stringify({ home: hLtr, intro: dLtr }),
+          )
 
-            await hpage.setViewportSize({ width: 390, height: 844 })
-            await hpage.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
-            await hpage.waitForTimeout(700)
-            const hMob = await readHeader('home')
-            await hpage.goto(`${base}/guide/introduction`, { waitUntil: 'load', timeout: 20_000 })
-            await hpage.waitForTimeout(700)
-            const dMob = await readHeader('home')
-            check(
-              'header 一致性（手机 390 LTR）：首页与内页顶栏 title（含 logo 图标）rect、row 内边距、字号字重完全一致（≤1px）且均无横向溢出',
-              hMob.titleVisible && dMob.titleVisible && closeArr(hMob.logoRect, dMob.logoRect) &&
-                JSON.stringify(hMob.rowPad) === JSON.stringify(dMob.rowPad) &&
-                hMob.fontSize === dMob.fontSize && hMob.fontWeight === dMob.fontWeight &&
-                hMob.overflowX === 0 && dMob.overflowX === 0,
-              JSON.stringify({ home: hMob, intro: dMob }),
-            )
+          await page.setViewportSize({ width: 390, height: 844 })
+          await page.goto('/', { waitUntil: 'load', timeout: 20_000 })
+          await page.waitForTimeout(700)
+          const hMob = await readHeader('home')
+          await page.goto('/guide/introduction', { waitUntil: 'load', timeout: 20_000 })
+          await page.waitForTimeout(700)
+          const dMob = await readHeader('home')
+          check(
+            'header 一致性（手机 390 LTR）：首页与内页顶栏 title（含 logo 图标）rect、row 内边距、字号字重完全一致（≤1px）且均无横向溢出',
+            hMob.titleVisible && dMob.titleVisible && closeArr(hMob.logoRect, dMob.logoRect) &&
+              JSON.stringify(hMob.rowPad) === JSON.stringify(dMob.rowPad) &&
+              hMob.fontSize === dMob.fontSize && hMob.fontWeight === dMob.fontWeight &&
+              hMob.overflowX === 0 && dMob.overflowX === 0,
+            JSON.stringify({ home: hMob, intro: dMob }),
+          )
 
-            await hpage.setViewportSize({ width: 1440, height: 900 })
-            await hpage.goto(`${base}/ar/`, { waitUntil: 'load', timeout: 20_000 })
-            await hpage.waitForTimeout(700)
-            const hRtl = await readHeader('home')
-            await hpage.goto(`${base}/ar/guide/introduction`, { waitUntil: 'load', timeout: 20_000 })
-            await hpage.waitForTimeout(700)
-            const dRtl = await readHeader('doc-desktop')
-            check(
-              'header 一致性（桌面 1440 阿语 RTL）：首页与内页品牌 logo 盒（镜像右侧）与文字左缘一致（≤1px），字号字重颜色一致',
-              closeArr(hRtl.logoRect, dRtl.logoRect) && Math.abs(hRtl.textLeft - dRtl.textLeft) <= 1 &&
-                hRtl.fontSize === dRtl.fontSize && hRtl.fontWeight === dRtl.fontWeight && hRtl.color === dRtl.color,
-              JSON.stringify({ home: hRtl, intro: dRtl }),
-            )
-          } finally {
-            await hc.close().catch(() => {})
-          }
+          await page.setViewportSize({ width: 1440, height: 900 })
+          await page.goto('/ar/', { waitUntil: 'load', timeout: 20_000 })
+          await page.waitForTimeout(700)
+          const hRtl = await readHeader('home')
+          await page.goto('/ar/guide/introduction', { waitUntil: 'load', timeout: 20_000 })
+          await page.waitForTimeout(700)
+          const dRtl = await readHeader('doc-desktop')
+          check(
+            'header 一致性（桌面 1440 阿语 RTL）：首页与内页品牌 logo 盒（镜像右侧）与文字左缘一致（≤1px），字号字重颜色一致',
+            closeArr(hRtl.logoRect, dRtl.logoRect) && Math.abs(hRtl.textLeft - dRtl.textLeft) <= 1 &&
+              hRtl.fontSize === dRtl.fontSize && hRtl.fontWeight === dRtl.fontWeight && hRtl.color === dRtl.color,
+            JSON.stringify({ home: hRtl, intro: dRtl }),
+          )
         }
 
         // 首屏两栏共用全站版心网格断言：左文案左缘 == hero/网格左缘、预览窗右缘 == hero/网格右缘
@@ -439,7 +425,8 @@ async function main() {
         const cgMobile = await heroLayoutAlign()
         await hp.setViewportSize({ width: 1440, height: 900 })
         await hp.waitForTimeout(300)
-        const pairOk = (m) =>
+        type HeroAlignMeasure = Awaited<ReturnType<typeof heroLayoutAlign>>
+        const pairOk = (m: HeroAlignMeasure) =>
           m !== null &&
           Math.abs(m.copyLeftEqHero) <= 1 &&
           Math.abs(m.winRightEqHero) <= 1 &&
@@ -465,7 +452,7 @@ async function main() {
         await hp.waitForFunction(() => location.pathname === '/guide/introduction', null, { timeout: 10_000 })
         await hp.waitForTimeout(600)
         const introState = await hp.evaluate(() => {
-          const display = (sel) => {
+          const display = (sel: string) => {
             const el = document.querySelector(sel)
             return el === null ? null : getComputedStyle(el).display
           }
@@ -555,7 +542,7 @@ async function main() {
         await hp.evaluate(() => document.documentElement.classList.remove('dark'))
 
         /* —— 18.3 英文首页与英文介绍页 —— */
-        await hp.goto(`${base}/en/`, { waitUntil: 'load', timeout: 20_000 })
+        await hp.goto('/en/', { waitUntil: 'load', timeout: 20_000 })
         await hp.waitForTimeout(900)
         const enHome = await hp.evaluate(() => {
           const nowrap = document.querySelector('.home-b-nowrap')
@@ -605,7 +592,7 @@ async function main() {
         const axeEnHome = await new AxeBuilder({ page: hp }).withTags(HOME_AXE_TAGS).analyze()
         check('英文首页 axe 0 violation', axeEnHome.violations.length === 0, JSON.stringify(axeEnHome.violations.map((v) => ({ id: v.id, nodes: v.nodes.length }))))
 
-        await hp.goto(`${base}/en/guide/introduction`, { waitUntil: 'load', timeout: 20_000 })
+        await hp.goto('/en/guide/introduction', { waitUntil: 'load', timeout: 20_000 })
         await hp.waitForTimeout(700)
         const enIntro = await hp.evaluate(() => {
           const current = [...document.querySelectorAll('#docs-nav-desktop a.oas-sidenav-link[aria-current="page"]')]
@@ -627,7 +614,7 @@ async function main() {
         check('英文介绍页 axe 0 violation', axeEnIntro.violations.length === 0, JSON.stringify(axeEnIntro.violations.map((v) => ({ id: v.id, nodes: v.nodes.length }))))
 
         /* —— 18.4 阿语首页与阿语介绍页 —— */
-        await hp.goto(`${base}/ar/`, { waitUntil: 'load', timeout: 20_000 })
+        await hp.goto('/ar/', { waitUntil: 'load', timeout: 20_000 })
         await hp.waitForTimeout(900)
         const arHome = await hp.evaluate(() => {
           const h1 = document.querySelector('main h1')
@@ -659,7 +646,7 @@ async function main() {
         await hp.waitForTimeout(300)
         check('阿语首页移动 390：无横向溢出', arMobileOverflow === 0, String(arMobileOverflow))
 
-        await hp.goto(`${base}/ar/guide/introduction`, { waitUntil: 'load', timeout: 20_000 })
+        await hp.goto('/ar/guide/introduction', { waitUntil: 'load', timeout: 20_000 })
         await hp.waitForTimeout(700)
         const arIntro = await hp.evaluate(() => {
           const links = [...document.querySelectorAll('#docs-nav-desktop a.oas-sidenav-link')]
@@ -694,20 +681,8 @@ async function main() {
       } finally {
         await homeCtx.close().catch(() => {})
       }
+    } catch (error) {
+      check('流程完成', false, error instanceof Error ? error.message.split('\n')[0] : String(error))
     }
-
-  } catch (error) {
-    check('流程完成', false, error instanceof Error ? error.message.split('\n')[0] : String(error))
-  } finally {
-    if (browser) await browser.close().catch(() => {})
-    await stopDocsServer(child)
-    const output = getOutput()
-    if (results.some((entry) => !entry.ok) && output.trim() !== '') {
-      console.log('[home-landing-test] preview 输出：')
-      console.log(output.split('\n').slice(-8).join('\n'))
-    }
-  }
-  finishSummary('home-landing-test', SHOTS)
-}
-
-await main()
+  })
+})

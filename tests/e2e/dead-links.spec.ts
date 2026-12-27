@@ -1,6 +1,13 @@
-#!/usr/bin/env node
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { expect, test } from '@playwright/test'
+import { check } from './helpers'
+
 /**
- * 构建期死链检查回归（纯 Node 快测 + CLI 端到端，无浏览器依赖）：
+ * 构建期死链检查回归（tests/dead-links.test.mjs 迁入标准 runner；纯 Node 快测 + CLI 端到端，
+ * 无浏览器依赖）：
  *  1. 纯函数用例：对临时 fixture 目录直接调 collectDeadLinks——合法集零误报
  *     （协议链接 / 协议相对 / 相对路径 / query+hash 实体 / URL 编码锚点 / 静态文件 /
  *     路由别名 / 空 href）、死路由 / 死相对 / 死锚点（跨页与本页）、script / 注释 /
@@ -9,26 +16,13 @@
  *     数组豁免恢复 → true 跳过恢复 → 多语言侧栏回退死链被拦截（en 缺翻译页）；
  *  3. 清理：junction 先 unlink 再删目录，校验共享依赖完好、临时目录零残留。
  */
-import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const DIST = path.join(ROOT, 'packages', 'oaspress', 'dist')
 const CLI = path.join(DIST, 'cli.js')
 const TMP = path.join(ROOT, `.tmp-dead-links-${process.pid}`)
 
-const results = []
-let exitCode = 0
-function check(name, ok, detail = '') {
-  results.push({ name, ok: !!ok })
-  console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : ' — ' + String(detail).slice(0, 320)}`)
-  if (!ok) exitCode = 1
-}
-
 /** 纯函数 fixture：写入 outDir 文件集合并调用 collectDeadLinks。 */
-function scanFixture(root, files, ignoreDeadLinks) {
+function scanFixture(root: string, files: Record<string, string>, ignoreDeadLinks?: string[] | boolean) {
   for (const [rel, content] of Object.entries(files)) {
     const file = path.join(root, ...rel.split('/'))
     fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -37,7 +31,8 @@ function scanFixture(root, files, ignoreDeadLinks) {
   return collector({ outDir: root, ignoreDeadLinks })
 }
 
-let collector = null
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- collectDeadLinks 为编译产物动态导入，无静态类型
+let collector: any = null
 async function ensureCollector() {
   if (collector === null) {
     const mod = await import(pathToFileURL(path.join(DIST, 'dead-links.js')).href)
@@ -47,7 +42,7 @@ async function ensureCollector() {
 }
 
 /** 纯函数用例公共页面骨架（每页含 docs-main 与分区锚点）。 */
-const PAGE_SHELL = (title, body, ids = []) =>
+const PAGE_SHELL = (title: string, body: string, ids: string[] = []) =>
   [
     `<!doctype html>`,
     `<html lang="zh-CN"><head><title>${title}</title></head>`,
@@ -56,13 +51,13 @@ const PAGE_SHELL = (title, body, ids = []) =>
     `</body></html>`,
   ].join('\n')
 
-async function pureFunctionCases() {
+async function pureFunctionCases(): Promise<void> {
   const collect = await ensureCollector()
   const root = path.join(TMP, 'fixture-legal')
 
   // ── 1. 合法集：一次断言 issues.length === 0 ──
   // 目录结构与真实 buildSite 产物一致（<route>/index.html 目录式输出 + 根 404.html + 少量静态直链 .html）
-  const legalFiles = {
+  const legalFiles: Record<string, string> = {
     'index.html': PAGE_SHELL(
       '首页',
       [
@@ -114,7 +109,7 @@ async function pureFunctionCases() {
 
   // 与 preview 静态服务一致：clean-URL 页面只有 /guide/a/index.html 时，/guide/a.html 在磁盘不存在 → preview 返回 404 → 判死链
   const cleanUrlRoot = path.join(TMP, 'fixture-clean-url-html-ext')
-  const cleanUrlFiles = {
+  const cleanUrlFiles: Record<string, string> = {
     'guide/a/index.html': PAGE_SHELL('A 页', '<main id="docs-main"><a href="/guide/a.html">错误 html 后缀链接</a></main>'),
   }
   for (const [rel, content] of Object.entries(cleanUrlFiles)) {
@@ -127,7 +122,7 @@ async function pureFunctionCases() {
 
   // ── 2. 死路由 ──
   const deadRouteRoot = path.join(TMP, 'fixture-dead-route')
-  const deadRouteFiles = {
+  const deadRouteFiles: Record<string, string> = {
     'guide/a.html': PAGE_SHELL('A 页', '<main id="docs-main"><a href="/no-such-page">坏链接</a></main>', ['docs-main']),
   }
   for (const [rel, content] of Object.entries(deadRouteFiles)) {
@@ -162,8 +157,8 @@ async function pureFunctionCases() {
     fs.writeFileSync(file, content, 'utf8')
   }
   const deadAnchor = collect({ outDir: deadAnchorRoot })
-  check('纯函数：跨页与本页死锚点各报 1 条 kind=anchor', deadAnchor.issues.length === 2 && deadAnchor.issues.every((issue) => issue.kind === 'anchor'), JSON.stringify(deadAnchor.issues))
-  check('纯函数：死锚点 reason 写明缺失锚点名', deadAnchor.issues.every((issue) => issue.reason.includes('缺少锚点')), JSON.stringify(deadAnchor.issues.map((i) => i.reason)))
+  check('纯函数：跨页与本页死锚点各报 1 条 kind=anchor', deadAnchor.issues.length === 2 && deadAnchor.issues.every((issue: any) => issue.kind === 'anchor'), JSON.stringify(deadAnchor.issues))
+  check('纯函数：死锚点 reason 写明缺失锚点名', deadAnchor.issues.every((issue: any) => issue.reason.includes('缺少锚点')), JSON.stringify(deadAnchor.issues.map((i: any) => i.reason)))
 
   // ── 5. 防误报：script / 注释 / 转义代码 ──
   const falsePositiveRoot = path.join(TMP, 'fixture-false-positive')
@@ -310,7 +305,7 @@ async function pureFunctionCases() {
 }
 
 /** CLI 端到端用例（独立临时站点 + junction 依赖）。 */
-async function cliCases() {
+async function cliCases(): Promise<void> {
   const site = path.join(TMP, 'site')
   const content = path.join(site, 'content')
   fs.mkdirSync(path.join(content, 'guide'), { recursive: true })
@@ -425,29 +420,24 @@ async function cliCases() {
   check('CLI：多语言死链错误列出 /en/guide/getting-started', multiCombined.includes('/en/guide/getting-started'), multiCombined.slice(-600))
 }
 
-async function main() {
-  const collect = await ensureCollector()
-  void collect
-  await pureFunctionCases()
-  await cliCases()
-  const passed = results.filter((r) => r.ok).length
-  console.log(`\n[dead-links] 结果：${passed}/${results.length} 通过`)
-  if (passed !== results.length) exitCode = 1
-}
-
-try {
-  fs.mkdirSync(TMP, { recursive: true })
-  await main()
-} catch (error) {
-  console.error('[dead-links] 异常：', error instanceof Error ? error.stack ?? error.message : error)
-  exitCode = 1
-} finally {
-  // 清理：junction 先 unlink 再删目录，校验共享依赖完好
-  try { fs.unlinkSync(path.join(TMP, 'node_modules')) } catch { /* 可能未创建 */ }
-  try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }) } catch { /* 尽力清理 */ }
-  const cleaned = !fs.existsSync(TMP)
-  const sharedIntact = fs.existsSync(path.join(ROOT, 'docs', 'node_modules', '@oas-ui', 'theme'))
-  console.log(`[dead-links] 临时目录清理=${cleaned}，共享依赖完好=${sharedIntact}`)
-  if (!cleaned || !sharedIntact) exitCode = 1
-  process.exit(exitCode)
-}
+test.describe('构建期死链检查回归', () => {
+  test('纯函数用例 + CLI 端到端（临时 fixture 与站点，收尾清理）', async () => {
+    let cleaned = false
+    let sharedIntact = false
+    try {
+      fs.mkdirSync(TMP, { recursive: true })
+      await ensureCollector()
+      await pureFunctionCases()
+      await cliCases()
+    } finally {
+      // 清理：junction 先 unlink 再删目录，校验共享依赖完好
+      try { fs.unlinkSync(path.join(TMP, 'node_modules')) } catch { /* 可能未创建 */ }
+      try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }) } catch { /* 尽力清理 */ }
+      cleaned = !fs.existsSync(TMP)
+      sharedIntact = fs.existsSync(path.join(ROOT, 'docs', 'node_modules', '@oas-ui', 'theme'))
+      console.log(`[dead-links] 临时目录清理=${cleaned}，共享依赖完好=${sharedIntact}`)
+    }
+    // 原脚本对「TMP 残留 / 共享依赖受损」置退出码非 0，此处由 expect 承接
+    expect(cleaned && sharedIntact, '临时目录已清理且共享依赖完好').toBe(true)
+  })
+})

@@ -1,12 +1,22 @@
-#!/usr/bin/env node
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { test, type Page } from '@playwright/test'
+import { AxeBuilder } from '@axe-core/playwright'
+import { check, AXE_TAGS } from './helpers'
+
 /**
- * 多语言界面词表回归（词表层 + SSR 产物 + 浏览器视觉与顶栏窄屏门禁）。
+ * 多语言界面词表回归（tests/i18n-locales.test.mjs 迁入标准 runner；
+ * 词表层 + SSR 产物 + 浏览器视觉与顶栏窄屏门禁）。
  *
  * Part A（Node 词表层，直接 import `packages/oaspress/dist/i18n.js`）：
  *  - 17 个语种（zh-CN、zh-Hant、en、ja、ko、de、fr、es、pt、pt-BR、ru、ar、
  *    hi、th、uk、he、fa）的词表键集合与 en 完全一致、每个字段均为非空字符串、
  *    `searchNoResults` 保留 `{query}` 占位符；
- *  - zh / en 内置值保持原值不变；与组件库 `@oas-ui/i18n` 同名语义词条精确复用
+ *  - zh / en 内置值保持原值不变；与组件库语言包同名语义词条精确复用
  *    （合成值等于语言包消息值）；文档专属词条（目录 / 编辑此页等）为日语 / 法语等；
  *  - 回退链（`fr-CA` → `fr`、`de-AT` → `de`、`pt-AO` → `pt`、未知 → en）、
  *    `zh-TW` / `zh-HK` 别名到繁体、大小写写法不敏感、原型链键名安全；
@@ -17,24 +27,16 @@
  *  - `build` exit 0（默认死链检查通过）；
  *  - 产物 HTML：ja 页面目录标题 / 搜索入口 / 编辑此页均为日语且无中文残留，
  *    fr 页面含法语「编辑此页」，root 页面保持中文基线；
- *  - Playwright：桌面视口 3 个社交链接可见；390×844 移动视口社交链接全部隐藏、
+ *  - 浏览器：桌面视口 3 个社交链接可见；390×844 移动视口社交链接全部隐藏、
  *    顶栏搜索 / 主题 / 语言 / 汉堡控件可见、全页横向溢出为 0；
- *  - axe（规则集与 a11y-check.mjs 相同）：/ja 桌面与 /fr 移动端各 0 violation；
+ *  - axe（规则集与旧 a11y 门禁相同）：/ja 桌面与 /fr 移动端各 0 violation；
  *  - 全程 pageerror 0、console error/warning 0；截图 2 张存留档目录。
  *
  * 纪律：临时目录收尾先删 junction 再删目录并验证共享依赖完好；
- * preview 端口随机，只 kill 本脚本 spawn 的进程。
+ * preview 端口随机，只 kill 本套件 spawn 的进程。浏览器由 runner 的
+ * browser fixture 提供（原 chromium.launch 平移）。
  */
-import { spawn } from 'node:child_process'
-import fs from 'node:fs'
-import net from 'node:net'
-import os from 'node:os'
-import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { chromium } from '@playwright/test'
-import { AxeBuilder } from '@axe-core/playwright'
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const DOCS_DIR = path.join(ROOT, 'docs')
 const DOCS_NODE_MODULES = path.join(DOCS_DIR, 'node_modules')
 const PKG_DIST = path.join(ROOT, 'packages', 'oaspress', 'dist')
@@ -44,23 +46,15 @@ const I18N_DIST = path.join(ROOT, 'packages', 'oaspress', 'node_modules', '@oas-
 const SHOTS_DIR =
   process.env.I18N_TEST_SHOTS_DIR ?? path.join(os.tmpdir(), 'oaspress-i18n-test-shots')
 const TMP = path.join(os.tmpdir(), `oaspress-i18n-locales-test-${process.pid}`)
-/** axe 规则集（与 scripts/a11y-check.mjs 一致）。 */
-const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
-
-const results = []
-function check(name, ok, detail = '') {
-  results.push({ name, ok, detail })
-  console.log(`  ${ok ? '✓' : '✗'} ${name}${ok || detail === '' ? '' : ` → ${detail}`}`)
-}
 
 /* ── Part A：Node 词表层 ─────────────────────────────────────────── */
 
-async function partA() {
+async function partA(): Promise<void> {
   console.log('[i18n] Part A：词表层断言（dist/i18n.js）')
   const { uiStrings, effectiveUiStrings, dirForLang } = await import(
     pathToFileURL(path.join(PKG_DIST, 'i18n.js')).href
   )
-  const loadPack = async (name) =>
+  const loadPack = async (name: string) =>
     (await import(pathToFileURL(path.join(I18N_DIST, `${name}.js`)).href)).default
 
   const TAGS = [
@@ -91,7 +85,7 @@ async function partA() {
   check('en tocHeading 原值 On this page', en.tocHeading === 'On this page', en.tocHeading)
 
   // 与组件库语言包同名语义词条精确复用（合成值 === 语言包消息值）
-  const reuse = [
+  const reuse: Array<[string, string, string]> = [
     ['ja', 'pagerPrev', 'pagination.prev'],
     ['fr', 'backTop', 'backTop.backToTop'],
     ['fr', 'searchLabel', 'searchBar.search'],
@@ -106,7 +100,7 @@ async function partA() {
     const packValue = pack.messages[i18nKey]
     const merged = uiStrings(tag)[field]
     check(
-      `${tag}.${field} 精确复用 @oas-ui/i18n「${i18nKey}」`,
+      `${tag}.${field} 精确复用组件库语言包「${i18nKey}」`,
       typeof packValue === 'string' && packValue !== '' && merged === packValue,
       `merged=${JSON.stringify(merged)} pack=${JSON.stringify(packValue)}`,
     )
@@ -156,36 +150,36 @@ async function partA() {
 
 /* ── Part B：临时多语言站点（build + HTML + 浏览器）────────────── */
 
-function findFreePort() {
+function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = net.createServer()
     server.once('error', reject)
     server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address()
+      const { port } = server.address() as net.AddressInfo
       server.close(() => resolve(port))
     })
   })
 }
 
-function spawnCli(args, cwd) {
+function spawnCli(args: string[], cwd: string) {
   const child = spawn(process.execPath, [CLI_PATH, ...args], {
     cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let output = ''
-  child.stdout.on('data', (chunk) => { output += chunk })
-  child.stderr.on('data', (chunk) => { output += chunk })
+  child.stdout?.on('data', (chunk) => { output += chunk })
+  child.stderr?.on('data', (chunk) => { output += chunk })
   return { child, getOutput: () => output }
 }
 
-async function waitForExit(child, timeoutMs = 120_000) {
+async function waitForExit(child: any, timeoutMs = 120_000): Promise<unknown> {
   const exited = new Promise((resolve) => child.once('exit', resolve))
   const timer = new Promise((resolve) => setTimeout(() => resolve('timeout'), timeoutMs))
   const code = await Promise.race([exited, timer])
   return code
 }
 
-async function waitForServerReady(port, timeoutMs = 30_000) {
+async function waitForServerReady(port: number, timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   const url = `http://127.0.0.1:${port}/`
   while (Date.now() < deadline) {
@@ -198,7 +192,7 @@ async function waitForServerReady(port, timeoutMs = 30_000) {
   throw new Error(`preview 服务器 ${timeoutMs}ms 内未就绪：${url}`)
 }
 
-async function stopServer(child) {
+async function stopServer(child: any): Promise<void> {
   if (child.exitCode !== null || child.killed) return
   child.kill()
   const exited = new Promise((resolve) => child.once('exit', resolve))
@@ -208,8 +202,8 @@ async function stopServer(child) {
 }
 
 /** 临时站点配置：root zh-CN（无 ui）+ ja + fr（均故意不配 ui，走内置词表）。 */
-function writeSiteConfig() {
-  const sidebarOf = (group, intro, quick) => [
+function writeSiteConfig(): void {
+  const sidebarOf = (group: string, intro: string, quick: string) => [
     { text: group, items: [{ text: intro, link: '/' }, { text: quick, link: '/guide/getting-started' }] },
   ]
   const config = `import type { DocsConfig } from 'oaspress'
@@ -248,7 +242,7 @@ export default {
   fs.writeFileSync(path.join(TMP, 'oaspress.config.ts'), config, 'utf8')
 }
 
-function writeContent(dir, files) {
+function writeContent(dir: string, files: Array<[string, string]>): void {
   for (const [rel, body] of files) {
     const abs = path.join(dir, rel)
     fs.mkdirSync(path.dirname(abs), { recursive: true })
@@ -256,11 +250,29 @@ function writeContent(dir, files) {
   }
 }
 
-async function partB() {
+/** 收集 pageerror 与 console error/warning。 */
+function collectConsole(page: Page, bucket: string[]): void {
+  page.on('pageerror', (error) => bucket.push(`pageerror: ${error.message}`))
+  page.on('console', (message) => {
+    if (message.type() === 'error' || message.type() === 'warning') {
+      bucket.push(`console.${message.type()}: ${message.text()}`)
+    }
+  })
+}
+
+/** axe violations 摘要（用于失败明细）。 */
+function formatViolations(violations: Array<any>): string {
+  if (violations.length === 0) return ''
+  return violations
+    .map((v) => `${v.id}(${(v.nodes ?? []).length})`)
+    .slice(0, 8)
+    .join(', ')
+}
+
+async function partB(browserAny: any): Promise<void> {
   console.log('[i18n] Part B：临时多语言站点（build + HTML + 浏览器）')
   const junction = path.join(TMP, 'node_modules')
-  let server = null
-  let browser = null
+  let server: { child: any; getOutput: () => string } | null = null
   try {
     fs.mkdirSync(TMP, { recursive: true })
     // junction 共享示例站 node_modules（配置 import 'oaspress' 类型 + 依赖解析）
@@ -289,7 +301,7 @@ async function partB() {
     check('build exit 0（含默认死链检查）', buildCode === 0, `exit=${buildCode}\n${build.getOutput().slice(-800)}`)
 
     const dist = path.join(TMP, 'dist')
-    const readHtml = (rel) => fs.readFileSync(path.join(dist, rel), 'utf8')
+    const readHtml = (rel: string) => fs.readFileSync(path.join(dist, rel), 'utf8')
 
     // ja 产物：日语壳层 + 无中文残留
     const jaHtml = readHtml(path.join('ja', 'index.html'))
@@ -315,11 +327,10 @@ async function partB() {
     const base = `http://127.0.0.1:${port}`
 
     fs.mkdirSync(SHOTS_DIR, { recursive: true })
-    browser = await chromium.launch()
-    const consoleIssues = []
+    const consoleIssues: string[] = []
 
     // 桌面视口：/ja 社交链接可见 + 语言方向正确
-    const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+    const desktop = await browserAny.newContext({ viewport: { width: 1280, height: 800 } })
     const deskPage = await desktop.newPage()
     collectConsole(deskPage, consoleIssues)
     await deskPage.goto(`${base}/ja`, { waitUntil: 'load', timeout: 20_000 })
@@ -349,7 +360,7 @@ async function partB() {
     await desktop.close()
 
     // 移动视口 390×844：社交链接隐藏、控件可见、无横向溢出
-    const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } })
+    const mobile = await browserAny.newContext({ viewport: { width: 390, height: 844 } })
     const mobPage = await mobile.newPage()
     collectConsole(mobPage, consoleIssues)
     await mobPage.goto(`${base}/ja`, { waitUntil: 'load', timeout: 20_000 })
@@ -366,7 +377,7 @@ async function partB() {
     check('移动 /ja：3 个社交链接全部 display none', mobSocial.count === 3 && mobSocial.hidden === 3, JSON.stringify(mobSocial))
 
     const controls = await mobPage.evaluate(() => {
-      const visible = (sel) => {
+      const visible = (sel: string) => {
         const el = document.querySelector(sel)
         if (el === null) return false
         const rect = el.getBoundingClientRect()
@@ -402,7 +413,6 @@ async function partB() {
 
     check('全程 pageerror 0、console error/warning 0', consoleIssues.length === 0, consoleIssues.slice(0, 5).join(' | '))
   } finally {
-    if (browser !== null) await browser.close().catch(() => {})
     if (server !== null) await stopServer(server.child)
     // 清场：先删 junction（只删链接本身），再删临时目录，最后验证共享依赖完好
     try {
@@ -411,48 +421,25 @@ async function partB() {
     } catch (error) {
       console.error(`[i18n] 临时目录清理失败：${error instanceof Error ? error.message : String(error)}`)
     }
-    const sharedOk =
+    check(
+      '共享依赖完好（junction 未带走示例站 node_modules）',
       fs.existsSync(path.join(DOCS_DIR, 'node_modules', '@oas-ui', 'i18n', 'package.json')) &&
-      fs.existsSync(path.join(DOCS_DIR, 'node_modules', 'typescript'))
-    check('共享依赖完好（junction 未带走示例站 node_modules）', sharedOk && !fs.existsSync(TMP), `shared=${sharedOk} tmpLeft=${fs.existsSync(TMP)}`)
+        fs.existsSync(path.join(DOCS_DIR, 'node_modules', 'typescript')) &&
+        !fs.existsSync(TMP),
+      `shared=${fs.existsSync(path.join(DOCS_DIR, 'node_modules', '@oas-ui', 'i18n', 'package.json'))} tmpLeft=${fs.existsSync(TMP)}`,
+    )
   }
 }
 
-/** 收集 pageerror 与 console error/warning。 */
-function collectConsole(page, bucket) {
-  page.on('pageerror', (error) => bucket.push(`pageerror: ${error.message}`))
-  page.on('console', (message) => {
-    if (message.type() === 'error' || message.type() === 'warning') {
-      bucket.push(`console.${message.type()}: ${message.text()}`)
+/* ── test 主体（原 main 平移）──────────────────────────────────── */
+test.describe('多语言界面词表回归', () => {
+  test('词表层 17 语种全量断言 + 临时多语言站点 build/SSR/浏览器', async ({ browser }) => {
+    test.setTimeout(600_000)
+    if (!fs.existsSync(CLI_PATH)) {
+      throw new Error(`[i18n] 找不到 CLI：${CLI_PATH}（先 pnpm --filter oaspress build）`)
     }
+    await partA()
+    await partB(browser)
+    console.log('[i18n] 全部断言执行完毕')
   })
-}
-
-/** axe violations 摘要（用于失败明细）。 */
-function formatViolations(violations) {
-  if (violations.length === 0) return ''
-  return violations
-    .map((v) => `${v.id}(${(v.nodes ?? []).length})`)
-    .slice(0, 8)
-    .join(', ')
-}
-
-async function main() {
-  if (!fs.existsSync(CLI_PATH)) {
-    console.error(`[i18n] 找不到 CLI：${CLI_PATH}（先 pnpm --filter oaspress build）`)
-    process.exitCode = 1
-    return
-  }
-  await partA()
-  await partB()
-  const failed = results.filter((r) => !r.ok)
-  console.log(`\n[i18n] 断言 ${results.length} 条，通过 ${results.length - failed.length} 条，失败 ${failed.length} 条`)
-  if (failed.length > 0) {
-    for (const f of failed) console.error(`  ✗ ${f.name}${f.detail === '' ? '' : ` → ${f.detail}`}`)
-    process.exitCode = 1
-  } else {
-    console.log('[i18n] 全部通过')
-  }
-}
-
-await main()
+})

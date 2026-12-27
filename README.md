@@ -155,19 +155,19 @@ pnpm test:a11y  # axe 全页无障碍门禁（light / dark 等）
   覆盖配置归一 / frontmatter 与 markdown 管线 / SEO 产出 / slug 与多语言词表 /
   多版本路由 / 插件钩子 / 死链扫描 / 脚手架 / 聚合 runner 语义 / 跨平台卫生门禁
   （源码无机器相关硬编码路径、强杀调用带平台守卫）；
-- **`pnpm test:e2e`**：Chromium e2e 聚合 runner（`tests/run-test-suites.mjs`）按固定清单
-  **串行**执行全部 e2e / 回归测试脚本，**单个套件失败（退出码非 0 / 超时 /
-  异常）不中断其余套件**，全部跑完后打印统一汇总表（`汇总：X/Y 通过`），
-  任一失败退出码为 1。支持 `--skip <子串>`（可多次，按套件名或文件名包含
-  匹配跳过）与 `--list`（仅打印清单）；`pack-smoke`（npm pack 全链路安装）
-  单独放宽到 300s 超时，其余套件默认 240s；
-- **`pnpm test:firefox`**：Firefox 跨浏览器抽样冒烟（`tests/firefox-smoke.test.mjs`，
-  `@playwright/test` 的 firefox 引擎，约 18 条跨引擎稳定的行为断言：壳层增强 /
+- **`pnpm test:e2e`**：Playwright Test（主流 e2e runner，配置在仓库根
+  `playwright.config.ts`）：`webServer` 自动「构建示例站 + 起 preview」，25 个
+  `tests/e2e/*.spec.ts` 套件按**套件级并行**（workers=2）执行，CI 下失败自动
+  重试 1 次并 `forbidOnly` 守卫；任一用例失败即以非零码退出；报告为 list +
+  HTML（`tests/tmp-preview-shots/playwright-report/`）；单跑某个套件用
+  `pnpm test:e2e -- tests/e2e/<name>` 或 `npx playwright test tests/e2e/<name>.spec.ts`；
+- **`pnpm test:firefox`**：Firefox 跨浏览器抽样冒烟（`tests/e2e/firefox-smoke.spec.ts`，
+  `@playwright/test` 的 firefox 引擎，约 19 条跨引擎稳定的行为断言：壳层增强 /
   SPA 换页与后退 / 富内容页组件 / 搜索高亮 / 主题切换 / 移动抽屉 / 截图留档 /
   console 零告警）。需本机先 `playwright install firefox`；**不并入默认 `test`**
   （默认套件保持 Chromium 单浏览器，零 Firefox 依赖），由本命令与独立 CI job 跑。
 
-主要 `test:*` 子命令（全部子套件均收录在聚合 runner 清单里，可单独跑）：
+主要 `test:*` 子命令（与 `tests/e2e/` 下 spec 一一对应，可单独跑）：
 `test:hot`（dev 热更新）、`test:config-reload`（配置热重载）、`test:markdown`
 （markdown 扩展语法）、`test:page-meta`
 （页面元信息）、`test:dead-links`（死链）、`test:review`（审核回归）、
@@ -175,7 +175,7 @@ pnpm test:a11y  # axe 全页无障碍门禁（light / dark 等）
 （多版本文档）、`test:pack`（npm pack 安装冒烟）、`test:node-compat`
 （Node 版本兼容）、`test:perf`（性能预算）、`test:image`（图片预览）、
 `test:host`（host 绑定）、`test:lang`（语言高亮）、`test:firefox`（Firefox
-抽样冒烟）、`test:a11y`（无障碍门禁，因自带构建前置不在 runner 清单内）。
+抽样冒烟）、`test:a11y`（无障碍门禁；webServer 已含构建前置，与其他套件同一 runner）。
 
 ### 持续集成矩阵
 
@@ -183,9 +183,9 @@ CI（`.github/workflows/ci.yml`）共 4 个 job：
 
 | Job | 运行环境 | 内容 |
 | --- | --- | --- |
-| `verify` | Ubuntu · Node 26.x | 全量（build + typecheck + unit + 16 个 e2e 套件）+ axe 无障碍门禁 |
-| `windows-verify` | Windows Server · Node 24.x | 同 verify 全量 + axe（Windows 平台全链路验证） |
-| `firefox-smoke` | Ubuntu · Node 24.x | Firefox 跨浏览器抽样冒烟（`tests/firefox-smoke.test.mjs`） |
+| `verify` | Ubuntu · Node 26.x | 全量（build + typecheck + unit + Playwright 全量 e2e，含 axe 无障碍门禁） |
+| `windows-verify` | Windows Server · Node 24.x | 同 verify 全量（Windows 平台全链路验证） |
+| `firefox-smoke` | Ubuntu · Node 24.x | Firefox 跨浏览器抽样冒烟（`pnpm test:firefox`） |
 | `node-compat` | Ubuntu · Node 22.18 / 24.21 | Node LTS 线兼容冒烟（无浏览器依赖） |
 
 
@@ -1186,8 +1186,8 @@ npm install
 
 ## 无障碍门禁
 
-`pnpm test:a11y`（= 先构建示例站，再跑 `tests/a11y-check.test.mjs`）用
-Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器扫描，
+`pnpm test:a11y`（= 跑 `tests/e2e/a11y-check.spec.ts`，webServer 自动先构建示例站）
+用 Playwright chromium + `@axe-core/playwright` 对构建产物做真实浏览器扫描，
 作为提交前的无障碍门禁：
 
 - **规则集**：`wcag2a` / `wcag2aa` / `wcag21a` / `wcag21aa` / `wcag22aa`；
