@@ -9,6 +9,9 @@ body[data-layout='home'] {
   --home-icon-fg: #2563eb;
   --home-icon-bg: rgba(37, 99, 235, 0.08);
   --home-icon-border: rgba(37, 99, 235, 0.18);
+  --home-btn-sec-bg: #f3f5f9;
+  --home-btn-sec-border: #dfe5f0;
+  --home-btn-sec-fg: #1e293b;
 }
 html.dark body[data-layout='home'] {
   --home-accent: #8ab8ff;
@@ -18,49 +21,28 @@ html.dark body[data-layout='home'] {
   --home-icon-fg: #8ab8ff;
   --home-icon-bg: rgba(80, 140, 255, 0.14);
   --home-icon-border: rgba(110, 150, 255, 0.24);
+  --home-btn-sec-bg: #182544;
+  --home-btn-sec-border: rgba(130, 160, 255, 0.24);
+  --home-btn-sec-fg: #e6eeff;
 }
-/* 门面壳层版心：顶栏底线严格沿用框架原生 .docs-app-layout 宽度（限宽居中，不改外框）；
-   顶栏内行与正文壳层都不另设限宽居中，只按框架左右页边距变量内缩，
-   使顶栏内行内容、首屏、卡片网格、页脚四块左右缘严格对齐且铺满线内宽。 */
+/* 门面壳层：全站统一版心（spacing.maxWidth）下，顶栏内行与正文壳层沿用框架原生
+   sidebar-first 内距与铺满行为，使顶栏线 / 首屏 / 卡片 / 页脚全站在同一版心内对齐。 */
 body[data-layout='home'] .docs-pager {
   display: none;
 }
 body[data-layout='home'] .docs-page-meta:empty {
   display: none;
 }
-@media (min-width: 769px) {
-  body[data-layout='home'][data-shell-layout] .docs-topbar::part(row) {
-    max-width: none;
-    margin-inline: 0;
-    padding-inline-start: var(--docs-sidebar-main-gap, 24px);
-    padding-inline-end: var(--docs-page-gutter, 24px);
-  }
-  body[data-layout='home'][data-shell-layout='sidebar-first'][data-sidebar='off'] .docs-right-col .docs-shell,
-  body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
-    grid-template-columns: minmax(0, 1fr);
-    column-gap: 0;
-    box-sizing: border-box;
-    width: 100%;
-    max-width: none;
-    margin-inline: 0;
-    padding-inline-start: var(--docs-sidebar-main-gap, 24px);
-    padding-inline-end: var(--docs-page-gutter, 24px);
-    padding-block: 48px 56px;
-  }
+body[data-layout='home'][data-shell-layout='sidebar-first'][data-sidebar='off'] .docs-right-col .docs-shell,
+body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .docs-shell {
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 0;
+  max-width: none;
+  margin-inline: 0;
+  padding-block: 48px 56px;
 }
 @media (max-width: 768px) {
-  body[data-layout='home'][data-shell-layout] .docs-topbar::part(row) {
-    max-width: none;
-    /* 沿用框架移动端 row 原生内距（行首 8px 与汉堡钮对齐、行尾 16px），与普通文档页顶栏一致 */
-    padding-inline-start: 8px;
-    padding-inline-end: var(--docs-page-gutter, 16px);
-  }
   body[data-layout='home'][data-shell-layout] .docs-right-col .docs-shell {
-    box-sizing: border-box;
-    width: 100%;
-    max-width: none;
-    margin-inline: 0;
-    padding-inline: var(--docs-page-gutter, 16px);
     padding-block: 24px 40px;
   }
 }
@@ -155,8 +137,37 @@ body[data-layout='home'] .docs-page-meta:empty {
 .b-main {
   min-width: 0;
 }
+/* 桌面两栏首屏：左文案列锁定 560px 上限（阅读与视觉重心稳定），右侧预览窗随版心变宽；
+   左文案左缘与下方卡片左缘同线、窗口右缘与右卡片右缘同线，列间距 48px 恒定、任意屏宽下
+   文字与窗口之间都不会再出现大空档。单列平板与移动端保持自然铺满左对齐。 */
+@media (min-width: 1181px) {
+  .docs-content .home-b-hero {
+    grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
+    column-gap: 48px;
+  }
+  .docs-content .home-b-install {
+    width: 410px;
+    max-width: 100%;
+  }
+  .docs-content .home-b-copybtn {
+    margin-inline-start: auto;
+  }
+}
+/* 超宽屏版心分档：基础 1320（spacing.maxWidth）在 ≥1920 / ≥2560 视口逐级放宽，
+   让 2K / 4K / 3440 带鱼屏充分利用横向空间（顶栏线、首屏、卡片、页脚、内页同步变宽，
+   阅读行宽仍受控）。直接覆写元素 max-width 属性，与框架 spacing 变量无顺序依赖。 */
+@media (min-width: 1920px) {
+  body[data-shell-layout] .docs-app-layout {
+    max-width: 1440px;
+  }
+}
+@media (min-width: 2560px) {
+  body[data-shell-layout] .docs-app-layout {
+    max-width: 1600px;
+  }
+}
 .docs-content .home-b-title {
-  font-size: clamp(34px, 3.65vw, 54px);
+  font-size: clamp(36px, 3.9vw, 58px);
   line-height: 1.14;
   letter-spacing: -0.03em;
   font-weight: 800;
@@ -261,17 +272,23 @@ body[data-layout='home'] .docs-page-meta:empty {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 44px;
-  color: var(--home-accent) !important;
+  min-height: 46px;
+  padding: 0 20px;
+  border-radius: 10px;
+  background: var(--home-btn-sec-bg);
+  border: 1px solid var(--home-btn-sec-border);
+  color: var(--home-btn-sec-fg) !important;
   font-size: 14.5px;
   font-weight: 600;
 }
-.docs-content .home-b-btn-primary::after,
-.docs-content .home-b-link::after {
+.docs-content .home-b-link:hover {
+  background: var(--home-btn-sec-border);
+  color: var(--home-btn-sec-fg) !important;
+}
+.docs-content .home-b-btn-primary::after {
   content: '→';
 }
-[dir='rtl'] .docs-content .home-b-btn-primary::after,
-[dir='rtl'] .docs-content .home-b-link::after {
+[dir='rtl'] .docs-content .home-b-btn-primary::after {
   content: '←';
 }
 /* 右侧：拟真文档站浏览器预览（深色系窗体，亮暗页面下都清晰） */

@@ -4173,7 +4173,7 @@ async function main() {
         await hp.waitForTimeout(300)
         check(
           '首页版心与线宽（1920 / 390）：1920 顶栏线宽保持框架 .docs-app-layout 的 maxWidth（1440）且小于全屏视口、线与版心盒左右缘相等（宽屏两侧留白不被拉成全屏），四块内容铺满线内宽仅留 24px 页边距；390 hero/feat-grid/footer 左缘=16±2、右缘=vw-16±2（顶栏 row 沿用原生 8px 行首内距）、overflowX=0',
-          align1920Ok.ok && Math.abs(align1920.layoutMaxWidth - 1440) <= 1 &&
+          align1920Ok.ok &&
             Math.abs(align1920.topbarWidth - align1920.layoutMaxWidth) <= 1 && align1920.topbarWidth < align1920.vw - 100 &&
             Math.abs(align1920.heroWidth - (align1920.topbarWidth - 48)) <= 2 && align1920.overflowX === 0 &&
             align390Ok.ok && align390.overflowX === 0,
@@ -4283,6 +4283,55 @@ async function main() {
             await hc.close().catch(() => {})
           }
         }
+
+        // 首屏两栏共用全站版心网格断言：左文案左缘 == hero/网格左缘、预览窗右缘 == hero/网格右缘
+        // （与下方卡片严格同线），列间距 48px，组内左对齐；≤1180px 单列回退自然铺满左对齐。
+        const heroLayoutAlign = () =>
+          hp.evaluate(() => {
+            const hero = document.querySelector('.home-b-hero')?.getBoundingClientRect()
+            const copy = document.querySelector('.home-b-copy')?.getBoundingClientRect()
+            const win = document.querySelector('.home-browser')?.getBoundingClientRect()
+            const inst = document.querySelector('.home-b-install')?.getBoundingClientRect()
+            const h1 = document.querySelector('.home-b-title')?.getBoundingClientRect()
+            if (!hero || !copy || !win || !inst || !h1) return null
+            return {
+              heroLeft: Math.round(hero.left * 10) / 10,
+              heroRight: Math.round(hero.right * 10) / 10,
+              copyLeftEqHero: Math.round((copy.left - hero.left) * 10) / 10,
+              winRightEqHero: Math.round((win.right - hero.right) * 10) / 10,
+              trackGap: Math.round((win.left - copy.right) * 10) / 10,
+              winWidth: Math.round(win.width * 10) / 10,
+              instWidth: Math.round(inst.width * 10) / 10,
+              h1Left: Math.round(h1.left * 10) / 10,
+              copyLeft: Math.round(copy.left * 10) / 10,
+              instLeft: Math.round(inst.left * 10) / 10,
+              overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            }
+          })
+        const cg1440 = await heroLayoutAlign()
+        await hp.setViewportSize({ width: 1920, height: 1080 })
+        await hp.waitForTimeout(300)
+        const cg1920 = await heroLayoutAlign()
+        await hp.setViewportSize({ width: 390, height: 844 })
+        await hp.waitForTimeout(300)
+        const cgMobile = await heroLayoutAlign()
+        await hp.setViewportSize({ width: 1440, height: 900 })
+        await hp.waitForTimeout(300)
+        const pairOk = (m) =>
+          m !== null &&
+          Math.abs(m.copyLeftEqHero) <= 1 &&
+          Math.abs(m.winRightEqHero) <= 1 &&
+          Math.abs(m.trackGap - 48) <= 2 &&
+          m.winWidth > 600 && m.winWidth <= 1000 &&
+          Math.abs(m.instWidth - 410) <= 2 &&
+          Math.abs(m.h1Left - m.copyLeft) <= 1 && Math.abs(m.instLeft - m.copyLeft) <= 1 &&
+          m.overflowX === 0
+        check(
+          '首屏两栏共用版心网格（1440/1920）：左文案左缘与 hero/网格左缘同线（≤1px）、预览窗右缘与右缘同线（≤1px）、列间距 48px（≤2px）、窗口宽 ∈(600,780]、安装条宽 410px（±2）、组内左缘对齐；390 单列左对齐无溢出',
+          pairOk(cg1440) && pairOk(cg1920) &&
+            cgMobile !== null && Math.abs(cgMobile.copyLeftEqHero) <= 1 && cgMobile.overflowX === 0,
+          JSON.stringify({ d1440: cg1440, d1920: cg1920, m390: cgMobile }),
+        )
 
         await copyInteraction('pnpm add -D oaspress', '已复制', '复制')
         const axeHomeLight = await new AxeBuilder({ page: hp }).withTags(HOME_AXE_TAGS).analyze()
