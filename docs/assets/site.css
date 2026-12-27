@@ -51,7 +51,9 @@ body[data-layout='home'] .docs-page-meta:empty {
 @media (max-width: 768px) {
   body[data-layout='home'][data-shell-layout] .docs-topbar::part(row) {
     max-width: none;
-    padding-inline: var(--docs-page-gutter, 16px);
+    /* 沿用框架移动端 row 原生内距（行首 8px 与汉堡钮对齐、行尾 16px），与普通文档页顶栏一致 */
+    padding-inline-start: 8px;
+    padding-inline-end: var(--docs-page-gutter, 16px);
   }
   body[data-layout='home'][data-shell-layout] .docs-right-col .docs-shell {
     box-sizing: border-box;
@@ -62,15 +64,55 @@ body[data-layout='home'] .docs-page-meta:empty {
     padding-block: 24px 40px;
   }
 }
-body[data-layout='home'][data-sidebar='off'] .docs-topbar::part(title)::before {
-  content: '';
-  display: inline-block;
-  width: 26px;
-  height: 26px;
-  margin-inline-end: 10px;
-  vertical-align: -7px;
-  border-radius: 7px;
-  background: url('/logo.svg') center / contain no-repeat;
+/* 顶栏左上角品牌标全站一致：桌面与侧栏品牌块（20px 内距、28px 图标、10px 间距、17px/700）对齐；
+   移动端各页顶栏统一显示同一规格的品牌图标与标题，首页与内页 header 无视觉跳变。 */
+@media (min-width: 769px) {
+  body[data-layout='home'][data-sidebar='off'][data-shell-layout] .docs-topbar::part(title) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 28px;
+    margin-inline-start: calc(20px - var(--docs-sidebar-main-gap, 24px));
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 28.9px;
+    letter-spacing: normal;
+    color: var(--oas-color-text-primary);
+  }
+  body[data-layout='home'][data-sidebar='off'][data-shell-layout] .docs-topbar::part(title)::before {
+    content: '';
+    display: block;
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    border-radius: 6px;
+    background: url('/logo.svg') center / contain no-repeat;
+  }
+}
+@media (max-width: 768px) {
+  body[data-shell-layout] .docs-topbar::part(title) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 28px;
+    margin-inline-start: 0;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 28.9px;
+    letter-spacing: normal;
+    color: var(--oas-color-text-primary);
+  }
+  body[data-shell-layout] .docs-topbar::part(title)::before {
+    content: '';
+    display: block;
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    border-radius: 6px;
+    background: url('/logo.svg') center / contain no-repeat;
+  }
 }
 /* 排版基线清理（仅首页自定义容器） */
 .docs-content .home-landing {

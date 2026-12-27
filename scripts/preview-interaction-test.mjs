@@ -4039,16 +4039,18 @@ async function main() {
             }
           })
         /** 对齐断言：顶栏线宽严格等于框架 .docs-app-layout 版心（不被拉成全屏）；
-         *  row 内容盒 / hero / feat-grid / footer 四块两两差 ≤2px 且左缘=版心左+页边距、
-         *  右缘=版心右-页边距（±2，铺满线内宽不内缩）。 */
-        const alignOk = (m, gutter) => {
+         *  row 内容盒与 hero / feat-grid / footer 左右缘两两差 ≤2px（rowLeftGutter 单独给出：
+         *  移动端 row 原生左内距 8px 与汉堡钮对齐，正文三行块统一 16px 页边距）、右缘全部对齐版心右。 */
+        const alignOk = (m, gutter, rowLeftGutter = gutter) => {
           if (!m.row || !m.hero || !m.grid || !m.footer) return { pairwise: false, edges: false, lineMatchesShell: false, ok: false }
-          const blocks = [m.row, m.hero, m.grid, m.footer]
-          const lefts = blocks.map((b) => b[0])
-          const rights = blocks.map((b) => b[1])
-          const pairwise = Math.max(...lefts) - Math.min(...lefts) <= 2 && Math.max(...rights) - Math.min(...rights) <= 2
+          const bodyBlocks = [m.hero, m.grid, m.footer]
+          const bodyLefts = bodyBlocks.map((b) => b[0])
+          const rights = [m.row, ...bodyBlocks].map((b) => b[1])
+          const pairwise = Math.max(...bodyLefts) - Math.min(...bodyLefts) <= 2 && Math.max(...rights) - Math.min(...rights) <= 2
+          const expectedLefts = [m.appLeft + rowLeftGutter, m.appLeft + gutter, m.appLeft + gutter, m.appLeft + gutter]
+          const lefts = [m.row[0], ...bodyLefts]
           const edges =
-            lefts.every((left) => Math.abs(left - (m.appLeft + gutter)) <= 2) &&
+            lefts.every((left, i) => Math.abs(left - expectedLefts[i]) <= 2) &&
             rights.every((right) => Math.abs(right - (m.appRight - gutter)) <= 2)
           const lineMatchesShell = Math.abs(m.topbarLeft - m.appLeft) <= 1 && Math.abs(m.topbarRight - m.appRight) <= 1
           return { pairwise, edges, lineMatchesShell, ok: pairwise && edges && lineMatchesShell }
@@ -4139,8 +4141,8 @@ async function main() {
           JSON.stringify({ h1Count: homeState.h1Count, h1Text: homeState.h1Text, docTitle: homeState.docTitle, leaked: homeState.leakedCustomTags }),
         )
         check(
-          '顶栏品牌：可见 OASPress 标题文字恰 1 份（app-bar 域内合并统计，无双标题）、::before logo 图标宽 26px、「首页」导航链接存在',
-          brandTitleCount === 1 && homeState.titleBeforeWidth === '26px' && homeState.navHomeLinkCount === 1,
+          '顶栏品牌：可见 OASPress 标题文字恰 1 份（app-bar 域内合并统计，无双标题）、::before logo 图标宽 28px（与侧栏品牌一致）、「首页」导航链接存在',
+          brandTitleCount === 1 && homeState.titleBeforeWidth === '28px' && homeState.navHomeLinkCount === 1,
           JSON.stringify({ brandTitleCount, titleBeforeWidth: homeState.titleBeforeWidth, navHomeLinkCount: homeState.navHomeLinkCount }),
         )
         check(
@@ -4166,11 +4168,11 @@ async function main() {
         await hp.setViewportSize({ width: 390, height: 844 })
         await hp.waitForTimeout(400)
         const align390 = await measureAlign()
-        const align390Ok = alignOk(align390, 16)
+        const align390Ok = alignOk(align390, 16, 8)
         await hp.setViewportSize({ width: 1440, height: 900 })
         await hp.waitForTimeout(300)
         check(
-          '首页版心与线宽（1920 / 390）：1920 顶栏线宽保持框架 .docs-app-layout 的 maxWidth（1440）且小于全屏视口、线与版心盒左右缘相等（宽屏两侧留白不被拉成全屏），四块内容铺满线内宽仅留 24px 页边距；390 四块左缘=16±2、右缘=vw-16±2、overflowX=0',
+          '首页版心与线宽（1920 / 390）：1920 顶栏线宽保持框架 .docs-app-layout 的 maxWidth（1440）且小于全屏视口、线与版心盒左右缘相等（宽屏两侧留白不被拉成全屏），四块内容铺满线内宽仅留 24px 页边距；390 hero/feat-grid/footer 左缘=16±2、右缘=vw-16±2（顶栏 row 沿用原生 8px 行首内距）、overflowX=0',
           align1920Ok.ok && Math.abs(align1920.layoutMaxWidth - 1440) <= 1 &&
             Math.abs(align1920.topbarWidth - align1920.layoutMaxWidth) <= 1 && align1920.topbarWidth < align1920.vw - 100 &&
             Math.abs(align1920.heroWidth - (align1920.topbarWidth - 48)) <= 2 && align1920.overflowX === 0 &&
@@ -4180,6 +4182,108 @@ async function main() {
             w390: { ...align390, pairwise: align390Ok.pairwise, edges: align390Ok.edges },
           }),
         )
+        // 跨页 header 一致性（独立 context 不打扰主流程页状态）：桌面 LTR / 桌面 RTL / 手机 390 下
+        // 首页 header 品牌标（logo 尺寸与位置、文字字号字重与坐标）与对应内页 header 像素级一致，
+        // 桌面右侧导航首项与 trailing 组位置也一致（文档页多出的下方侧栏不属于顶栏本身）。
+        {
+          const hc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+          try {
+            const hpage = await hc.newPage()
+            const readHeader = (kind) =>
+              hpage.evaluate((k) => {
+                const bar = document.querySelector('oas-app-bar.docs-topbar')
+                const t = bar.shadowRoot.querySelector('[part="title"]')
+                const tcs = getComputedStyle(t)
+                const bcs = getComputedStyle(t, '::before')
+                const tr = t.getBoundingClientRect()
+                const beforeW = parseFloat(bcs.width)
+                const beforeH = parseFloat(bcs.height)
+                const gap = parseFloat(tcs.columnGap || tcs.gap) || 0
+                const rtl = document.documentElement.getAttribute('dir') === 'rtl'
+                let logoRect = null
+                let textLeft = null
+                let fontSize = tcs.fontSize
+                let fontWeight = tcs.fontWeight
+                let color = tcs.color
+                if (k === 'doc-desktop') {
+                  const img = document.querySelector('.docs-brand img').getBoundingClientRect()
+                  const txt = document.querySelector('.docs-brand-text')
+                  const tr2 = txt.getBoundingClientRect()
+                  logoRect = [img.left, img.top, img.width, img.height]
+                  textLeft = tr2.left
+                  fontSize = getComputedStyle(txt).fontSize
+                  fontWeight = getComputedStyle(txt).fontWeight
+                  color = getComputedStyle(txt).color
+                } else {
+                  logoRect = rtl ? [tr.right - beforeW, tr.top, beforeW, beforeH] : [tr.left, tr.top, beforeW, beforeH]
+                  textLeft = rtl ? tr.left : tr.left + beforeW + gap
+                }
+                const navA = [...bar.querySelectorAll('a.docs-nav-link')].find((a) => a.getBoundingClientRect().width > 0)
+                const navR = navA?.getBoundingClientRect()
+                const row = bar.shadowRoot.querySelector('[part="row"]')
+                const rcs = getComputedStyle(row)
+                return {
+                  logoRect: logoRect.map((v) => Math.round(v * 10) / 10),
+                  textLeft: Math.round(textLeft * 10) / 10,
+                  fontSize,
+                  fontWeight,
+                  color,
+                  titleVisible: tcs.display !== 'none' && tr.width > 0,
+                  rowPad: [rcs.paddingLeft, rcs.paddingRight],
+                  navLeft: navR ? Math.round(navR.left * 10) / 10 : null,
+                  overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                }
+              }, kind)
+            const closeArr = (a, b, tol = 1) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= tol)
+
+            await hpage.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
+            await hpage.waitForTimeout(700)
+            const hLtr = await readHeader('home')
+            await hpage.goto(`${base}/guide/introduction`, { waitUntil: 'load', timeout: 20_000 })
+            await hpage.waitForTimeout(700)
+            const dLtr = await readHeader('doc-desktop')
+            check(
+              'header 一致性（桌面 1440 LTR）：首页顶栏品牌 logo 盒与文字左缘 == 内页侧栏品牌（≤1px），字号 17px / 字重 700 / 颜色一致，导航首项 left 与行内边距一致',
+              closeArr(hLtr.logoRect, dLtr.logoRect) && Math.abs(hLtr.textLeft - dLtr.textLeft) <= 1 &&
+                hLtr.fontSize === dLtr.fontSize && hLtr.fontWeight === dLtr.fontWeight && hLtr.color === dLtr.color &&
+                Math.abs(hLtr.navLeft - dLtr.navLeft) <= 1 && hLtr.rowPad[1] === dLtr.rowPad[1],
+              JSON.stringify({ home: hLtr, intro: dLtr }),
+            )
+
+            await hpage.setViewportSize({ width: 390, height: 844 })
+            await hpage.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
+            await hpage.waitForTimeout(700)
+            const hMob = await readHeader('home')
+            await hpage.goto(`${base}/guide/introduction`, { waitUntil: 'load', timeout: 20_000 })
+            await hpage.waitForTimeout(700)
+            const dMob = await readHeader('home')
+            check(
+              'header 一致性（手机 390 LTR）：首页与内页顶栏 title（含 logo 图标）rect、row 内边距、字号字重完全一致（≤1px）且均无横向溢出',
+              hMob.titleVisible && dMob.titleVisible && closeArr(hMob.logoRect, dMob.logoRect) &&
+                JSON.stringify(hMob.rowPad) === JSON.stringify(dMob.rowPad) &&
+                hMob.fontSize === dMob.fontSize && hMob.fontWeight === dMob.fontWeight &&
+                hMob.overflowX === 0 && dMob.overflowX === 0,
+              JSON.stringify({ home: hMob, intro: dMob }),
+            )
+
+            await hpage.setViewportSize({ width: 1440, height: 900 })
+            await hpage.goto(`${base}/ar/`, { waitUntil: 'load', timeout: 20_000 })
+            await hpage.waitForTimeout(700)
+            const hRtl = await readHeader('home')
+            await hpage.goto(`${base}/ar/guide/introduction`, { waitUntil: 'load', timeout: 20_000 })
+            await hpage.waitForTimeout(700)
+            const dRtl = await readHeader('doc-desktop')
+            check(
+              'header 一致性（桌面 1440 阿语 RTL）：首页与内页品牌 logo 盒（镜像右侧）与文字左缘一致（≤1px），字号字重颜色一致',
+              closeArr(hRtl.logoRect, dRtl.logoRect) && Math.abs(hRtl.textLeft - dRtl.textLeft) <= 1 &&
+                hRtl.fontSize === dRtl.fontSize && hRtl.fontWeight === dRtl.fontWeight && hRtl.color === dRtl.color,
+              JSON.stringify({ home: hRtl, intro: dRtl }),
+            )
+          } finally {
+            await hc.close().catch(() => {})
+          }
+        }
+
         await copyInteraction('pnpm add -D oaspress', '已复制', '复制')
         const axeHomeLight = await new AxeBuilder({ page: hp }).withTags(HOME_AXE_TAGS).analyze()
         check('首页 axe（亮色）0 violation', axeHomeLight.violations.length === 0, JSON.stringify(axeHomeLight.violations.map((v) => ({ id: v.id, nodes: v.nodes.length }))))
@@ -4262,8 +4366,8 @@ async function main() {
           }
         })
         check(
-          'SPA 介绍页→首页：门面态恢复（sidebar/toc off、侧栏列隐藏）、顶栏 logo 图标恢复（::before 26px）',
-          backHome.sidebar === 'off' && backHome.toc === 'off' && backHome.sidebarColDisplay === 'none' && backHome.titleBeforeWidth === '26px',
+          'SPA 介绍页→首页：门面态恢复（sidebar/toc off、侧栏列隐藏）、顶栏 logo 图标恢复（::before 28px）',
+          backHome.sidebar === 'off' && backHome.toc === 'off' && backHome.sidebarColDisplay === 'none' && backHome.titleBeforeWidth === '28px',
           JSON.stringify(backHome),
         )
         await copyInteraction('pnpm add -D oaspress', '已复制', '复制')
