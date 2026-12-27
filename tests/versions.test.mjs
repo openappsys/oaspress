@@ -31,7 +31,7 @@ const { chromium } = require('@playwright/test')
 const { AxeBuilder } = require('@axe-core/playwright')
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 
-const SHOTS_DIR = path.join(ROOT, 'scripts', 'tmp-preview-shots', 'versions')
+const SHOTS_DIR = path.join(ROOT, 'tests', 'tmp-preview-shots', 'versions')
 
 const TMP = path.join(ROOT, `.tmp-versions-${process.pid}-${Date.now()}`)
 const CONFIG_PATH = path.join(TMP, 'oaspress.config.ts')

@@ -1,7 +1,7 @@
 /**
  * 跨平台卫生门禁（防回潮）：
  *  1. 源码不得携带机器相关硬编码路径（Windows 个人家目录 / 个人绝对路径 /
- *     会话归档目录痕迹）——扫描 scripts 下的 mjs 脚本、packages/oaspress/src
+ *     会话归档目录痕迹）——扫描 scripts/tests 下的 mjs 脚本、packages/oaspress/src
  *     下的 ts 与 css、以及 README.md；
  *  2. scripts 下所有非注释代码行里的进程树强杀调用，必须带平台守卫
  *     （向前 6 行窗口内出现 win32 判定），保证非 Windows 平台走信号终止分支。
@@ -57,6 +57,7 @@ function collectFiles(dir: string, exts: string[]): string[] {
 function scanTargets(): string[] {
   return [
     ...collectFiles(path.join(ROOT, 'scripts'), ['.mjs']),
+    ...collectFiles(path.join(ROOT, 'tests'), ['.mjs']),
     ...collectFiles(path.join(ROOT, 'packages', 'oaspress', 'src'), ['.ts', '.css']),
     path.join(ROOT, 'README.md'),
   ]
@@ -82,7 +83,7 @@ describe('源码无机器相关硬编码路径', () => {
 describe('进程树强杀调用带平台守卫', () => {
   it('scripts 里每个非注释 taskkill 调用，向前 6 行窗口内（含本行）出现 win32 判定', () => {
     const violations: string[] = []
-    for (const file of collectFiles(path.join(ROOT, 'scripts'), ['.mjs'])) {
+    for (const file of [...collectFiles(path.join(ROOT, 'scripts'), ['.mjs']), ...collectFiles(path.join(ROOT, 'tests'), ['.mjs'])]) {
       const lines = readFileSync(file, 'utf8').split(/\r?\n/)
       const isComment = (line: string): boolean => {
         const t = line.trim()

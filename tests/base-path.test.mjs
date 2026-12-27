@@ -38,7 +38,7 @@ const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 /** 截图目录：环境变量可覆盖（归档用），缺省落在仓库内临时截图目录。 */
 const SHOTS_DIR = process.env.OAS_BASE_TEST_SHOTS
   ? path.resolve(process.env.OAS_BASE_TEST_SHOTS)
-  : path.join(ROOT, 'scripts', 'tmp-preview-shots', 'base-path')
+  : path.join(ROOT, 'tests', 'tmp-preview-shots', 'base-path')
 
 const TMP = path.join(ROOT, `.tmp-base-${process.pid}-${Date.now()}`)
 const CONFIG_PATH = path.join(TMP, 'oaspress.config.ts')

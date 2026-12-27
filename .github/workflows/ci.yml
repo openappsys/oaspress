@@ -96,7 +96,7 @@ jobs:
 
       - name: E2E suites (aggregated runner)
         working-directory: oaspress
-        run: node scripts/run-test-suites.mjs
+        run: node tests/run-test-suites.mjs
 
       - name: Accessibility gate (axe)
         working-directory: oaspress
@@ -139,7 +139,7 @@ jobs:
 
       - name: Firefox smoke test
         working-directory: oaspress
-        run: node scripts/firefox-smoke-test.mjs
+        run: node tests/firefox-smoke.test.mjs
 
   # Node LTS 线兼容冒烟（无浏览器依赖，纯 Node API + 框架产物实测）：
   # 不装 Playwright
@@ -176,4 +176,4 @@ jobs:
 
       - name: Node compatibility smoke
         working-directory: oaspress
-        run: node scripts/node-compat-smoke.mjs
+        run: node tests/node-compat-smoke.test.mjs

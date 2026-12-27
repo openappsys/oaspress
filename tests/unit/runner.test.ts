@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'no
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { runSuites, filterSuites, parseArgs, SUITES } from '../../scripts/run-test-suites.mjs'
+import { runSuites, filterSuites, parseArgs, SUITES } from '../run-test-suites.mjs'
 
 /** 标记文件存在断言工具。 */
 function flagPath(dir: string, name: string): string {
@@ -92,9 +92,9 @@ describe('runSuites 失败不中断', () => {
 
 describe('filterSuites / parseArgs', () => {
   const suites = [
-    { name: 'dev-hot', file: 'scripts/dev-hot-test.mjs' },
-    { name: 'preview-interaction', file: 'scripts/preview-interaction-test.mjs' },
-    { name: 'versions', file: 'scripts/versions-test.mjs' },
+    { name: 'dev-hot', file: 'tests/dev-hot.test.mjs' },
+    { name: 'preview-interaction', file: 'tests/preview-interaction.test.mjs' },
+    { name: 'versions', file: 'tests/versions.test.mjs' },
   ]
 
   it('按 name 子串排除对应套件，其余保留顺序不变', () => {
@@ -103,7 +103,7 @@ describe('filterSuites / parseArgs', () => {
   })
 
   it('按 file 子串同样可排除；多个 --skip 子串并集生效', () => {
-    expect(filterSuites(suites, ['dev-hot-test.mjs']).map((suite) => suite.name)).toEqual(['preview-interaction', 'versions'])
+    expect(filterSuites(suites, ['dev-hot.test.mjs']).map((suite) => suite.name)).toEqual(['preview-interaction', 'versions'])
     expect(filterSuites(suites, ['dev-hot', 'versions']).map((suite) => suite.name)).toEqual(['preview-interaction'])
   })
 
@@ -119,25 +119,25 @@ describe('filterSuites / parseArgs', () => {
   it('正式 SUITES 清单：19 个套件、顺序固定、文件真实存在、无重名', () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
     const expectedFiles = [
-      'scripts/dev-hot-test.mjs',
-      'scripts/dev-config-reload-test.mjs',
-      'scripts/host-binding-test.mjs',
-      'scripts/preview-interaction-test.mjs',
-      'scripts/image-preview-test.mjs',
-      'scripts/perf-budget-check.mjs',
-      'scripts/node-compat-smoke.mjs',
-      'scripts/pack-smoke-test.mjs',
-      'scripts/page-meta-test.mjs',
-      'scripts/dead-links-test.mjs',
-      'scripts/review-regression-test.mjs',
-      'scripts/markdown-features-test.mjs',
-      'scripts/i18n-locales-test.mjs',
-      'scripts/dev-lang-highlight-test.mjs',
-      'scripts/plugins-hooks-test.mjs',
-      'scripts/versions-test.mjs',
-      'scripts/base-path-test.mjs',
-      'scripts/demo-search-test.mjs',
-      'scripts/brand-logo-test.mjs',
+      'tests/dev-hot.test.mjs',
+      'tests/dev-config-reload.test.mjs',
+      'tests/host-binding.test.mjs',
+      'tests/preview-interaction.test.mjs',
+      'tests/image-preview.test.mjs',
+      'tests/perf-budget.test.mjs',
+      'tests/node-compat-smoke.test.mjs',
+      'tests/pack-smoke.test.mjs',
+      'tests/page-meta.test.mjs',
+      'tests/dead-links.test.mjs',
+      'tests/review-regression.test.mjs',
+      'tests/markdown-features.test.mjs',
+      'tests/i18n-locales.test.mjs',
+      'tests/dev-lang-highlight.test.mjs',
+      'tests/plugins-hooks.test.mjs',
+      'tests/versions.test.mjs',
+      'tests/base-path.test.mjs',
+      'tests/demo-search.test.mjs',
+      'tests/brand-logo.test.mjs',
     ]
     expect(SUITES).toHaveLength(19)
     expect(SUITES.map((suite) => suite.file)).toEqual(expectedFiles)
@@ -149,7 +149,7 @@ describe('filterSuites / parseArgs', () => {
     const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
     expect(pkg.scripts.test).toContain('pnpm test:unit')
     expect(pkg.scripts.test).toContain('pnpm test:e2e')
-    expect(pkg.scripts['test:e2e']).toBe('node scripts/run-test-suites.mjs')
+    expect(pkg.scripts['test:e2e']).toBe('node tests/run-test-suites.mjs')
     expect(pkg.scripts['test:unit']).toBe('vitest run')
     // pack-smoke 单独放宽到 300000ms
     expect(SUITES.find((suite) => suite.name === 'pack-smoke')?.timeoutMs).toBe(300000)

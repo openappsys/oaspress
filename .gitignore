@@ -3,4 +3,4 @@ dist/
 *.log
 .DS_Store
 .openidea/
-scripts/tmp-preview-shots/
+tests/tmp-preview-shots/

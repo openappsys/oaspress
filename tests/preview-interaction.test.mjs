@@ -60,7 +60,7 @@
  *  - OASPRESS_TEST_CONFIG：临时配置文件路径（preview 追加 `--config`，用于另一套骨架）；
  *  - OASPRESS_EXPECT_LAYOUT：期望的 body[data-shell-layout]（默认 'sidebar-first'），
  *    防止跑错配置假绿。
- * 截图输出到 scripts/tmp-preview-shots/。
+ * 截图输出到 tests/tmp-preview-shots/。
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, rm } from 'node:fs/promises'
@@ -75,7 +75,7 @@ import { AxeBuilder } from '@axe-core/playwright'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DOCS_DIR = path.join(ROOT, 'docs')
 const CLI_PATH = path.join(ROOT, 'packages', 'oaspress', 'dist', 'cli.js')
-const SHOTS = path.join(ROOT, 'scripts', 'tmp-preview-shots')
+const SHOTS = path.join(ROOT, 'tests', 'tmp-preview-shots')
 const TEST_CONFIG = process.env.OASPRESS_TEST_CONFIG ?? ''
 const EXPECT_LAYOUT = process.env.OASPRESS_EXPECT_LAYOUT ?? 'sidebar-first'
 const SIDEBAR_FIRST = EXPECT_LAYOUT === 'sidebar-first'
