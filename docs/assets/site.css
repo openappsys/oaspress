@@ -15,10 +15,10 @@ body[data-layout='home'] {
 }
 html.dark body[data-layout='home'] {
   --home-accent: #8ab8ff;
-  /* 暗色表面跟随 oas-ui 主题的抬升中性色（与页面底色同族、只高一阶），
-     蓝色统一退为强调色（标题/图标/主按钮/hover 微光），避免蓝调卡片与中性灰底两套色相并存 */
-  --home-card-bg: #1e1e23;
-  --home-card-border: rgba(255, 255, 255, 0.08);
+  /* 暗色表面跟随 oas-ui 主题的抬升中性色（与页面底色同族、高一阶），描边略提亮，
+     避免卡片在偏暗屏幕上只靠细描边辨认；蓝色统一退为强调色 */
+  --home-card-bg: #202025;
+  --home-card-border: rgba(255, 255, 255, 0.1);
   --home-card-hover-border: rgba(138, 184, 255, 0.35);
   --home-icon-fg: #8ab8ff;
   --home-icon-bg: rgba(80, 140, 255, 0.14);
@@ -421,6 +421,83 @@ body[data-layout='home'] .docs-content {
   padding-inline-start: 8px;
   color: #9cc4ff;
   margin-bottom: 8px;
+}
+/* 暗色：首屏安装条与预览窗改用中性抬升表面（与卡片同族），蓝色退为语法/高亮强调；
+   去掉与页面近同亮度的藏青块和蓝色外发光，避免中性灰底上出现第二套蓝黑色相 */
+html.dark .docs-content .home-b-install {
+  background: #202025;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 24px -14px rgba(0, 0, 0, 0.55);
+}
+html.dark .home-b-prompt {
+  color: #8ab8ff;
+}
+html.dark .docs-content .home-b-cmd {
+  color: #fafafa;
+}
+html.dark .docs-content .home-b-copybtn {
+  background: #2a2a30;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #fafafa;
+}
+html.dark .docs-content .home-b-copybtn:hover {
+  background: #34343b;
+}
+html.dark .home-browser {
+  background: #202025;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 24px 56px -28px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+html.dark .b-bar {
+  background: #26262c;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+html.dark .b-url {
+  background: #323239;
+  color: #c6c6ce;
+}
+html.dark .b-side {
+  background: #1b1b20;
+  border-inline-end-color: rgba(255, 255, 255, 0.08);
+}
+html.dark .b-side .t {
+  color: #fafafa;
+}
+html.dark .b-side .i {
+  color: #c6c6ce;
+}
+html.dark .b-side .i.act {
+  background: rgba(138, 184, 255, 0.16);
+  color: #9ecdff;
+}
+html.dark .b-main {
+  background: #202025;
+}
+html.dark .b-main h4 {
+  color: #fafafa;
+}
+html.dark .b-main p.sub {
+  color: #c6c6ce;
+}
+html.dark .b-code {
+  background: #141418;
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #e4e4e7;
+}
+html.dark .b-k {
+  color: #9ecdff;
+}
+html.dark .b-toc {
+  background: #1b1b20;
+  border-inline-start-color: rgba(255, 255, 255, 0.08);
+  color: #c6c6ce;
+}
+html.dark .b-toc .hd {
+  color: #e4e4e7;
+}
+html.dark .b-toc .bar {
+  border-inline-start-color: #8ab8ff;
+  color: #9ecdff;
 }
 /* ── 下接：第二屏区块标题与 6 张等大特性卡（3×2） ── */
 .docs-content .home-sec-head {
