@@ -172,14 +172,6 @@ oas-anchor {
   display: block;
 }
 
-/* 目录条目列表容器行首偏移：8px 逻辑外边距与链接原有 8px 行首内距相加，
-   一级条目文字距 2px 轨道竖线净距 14px，并与「本页目录」标题文字（16px 行首留白）
-   同轴对齐。二级容器自带 12px 偏移：LTR 下二级文字比一级深 12px（层级保留）；
-   RTL 下该物理偏移只移动左缘、右缘不动，二级文字右缘与一级对齐、不逼近右侧轨道 */
-oas-anchor::part(list) {
-  margin-inline-start: var(--oas-space-2);
-}
-
 /* RTL：目录栏镜像到视口左侧后，轨道与墨水条仍在栏的物理左缘（靠页边一侧），
    与右对齐的条目文本脱节、像飘在栏外。逻辑镜像：移到栏内侧（行首侧），
    与 LTR 下「贴正文一侧」的观感一致。组件 JS 内联写 style.left='0'，
@@ -594,10 +586,14 @@ oas-sidenav[data-docs-nav='drawer'] {
 }
 
 /* 组件原厂轨道对齐：标题经 slot="heading" 进入导航容器内部后，轨道上下内缩收为
-   0，竖线从标题行顶贯通到最后一条目录的盒底（组件缺省内缩 --oas-space-1） */
+   0，竖线从标题行顶贯通到最后一条目录的盒底（组件缺省内缩 --oas-space-1）；
+   链接行首内距经公开变量直接设 16px（替代旧「list 8px 外边距 + link 8px 内距」
+   组合）：一级文字距 2px 轨道竖线净距 14px，与标题 16px 行首外边距同列对齐；
+   LTR 二级由子列表 12px 外边距继续加深，RTL 下二级右缘与一级对齐、不逼近轨道 */
 oas-anchor.docs-anchor {
   --oas-anchor-rail-inset-top: 0px;
   --oas-anchor-rail-inset-bottom: 0px;
+  --oas-anchor-link-padding-inline-start: var(--oas-space-4);
 }
 
 .docs-toc-heading {
@@ -605,7 +601,7 @@ oas-anchor.docs-anchor {
   color: var(--oas-color-text-secondary);
   /* 组件 nav 弹性布局行间隙为 4px（--oas-space-1），标题自身补 4px 外距后
      标题盒底到列表顶的总间距为 8px（与旧版观感一致）；行首侧退开竖线 16px：
-     标题文字与一级条目文字（列表 8px 外距 + 链接 8px 内距）同列对齐在轨道右侧 */
+     标题文字与一级条目文字（链接行首内距 16px）同列对齐在轨道右侧 */
   margin-bottom: 4px;
   margin-inline-start: var(--oas-space-4);
 }
