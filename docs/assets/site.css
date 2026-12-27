@@ -99,8 +99,20 @@ body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .doc
   }
 }
 /* 排版基线清理（仅首页自定义容器） */
+/* 首页页脚贴底：框架默认 .docs-footer 外壳在首页被 footer:false 隐藏，页脚由正文流内的
+   .home-footer 承担。让主列内的正文与 .home-landing 纵向撑满剩余高度，页脚
+   margin-top:auto 顶到主列底（高视口短页不再悬在内容末尾、下方留大片空白）；
+   长页的保底间距由 .home-feat-grid 的 margin-bottom 提供。 */
+body[data-layout='home'] .docs-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
 .docs-content .home-landing {
   color: var(--home-text);
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
 }
 .docs-content .home-landing,
 .docs-content .home-landing * {
@@ -430,6 +442,7 @@ body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .doc
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
+  margin-bottom: 56px;
 }
 .home-feat-card {
   position: relative;
@@ -502,7 +515,7 @@ body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .doc
 }
 /* ── 页脚（与页头/首屏同版心左右缘对齐） ── */
 .docs-content .home-footer {
-  margin-top: 56px;
+  margin-top: auto;
   padding: 32px 0 8px;
   border-top: 1px solid var(--home-card-border);
   display: grid;
@@ -564,6 +577,15 @@ body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .doc
   }
 }
 @media (max-width: 768px) {
+  /* 移动端 .docs-app-layout 为块级（min-height:0），首页改为弹性列让右列撑满视口，
+     页脚贴底链路才能贯通到 .home-footer */
+  body[data-layout='home'] .docs-app-layout {
+    display: flex;
+    flex-direction: column;
+  }
+  body[data-layout='home'] .docs-right-col {
+    flex: 1 1 auto;
+  }
   .docs-content .home-b-title {
     font-size: 34px !important;
   }
@@ -595,11 +617,11 @@ body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .doc
   .docs-content .home-feat-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
+    margin-bottom: 36px;
   }
   .docs-content .home-footer {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px 20px;
-    margin-top: 36px;
   }
   .home-f-brand-col {
     grid-column: 1 / -1;

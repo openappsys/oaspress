@@ -265,6 +265,35 @@ async function main() {
             w390: { ...align390, pairwise: align390Ok.pairwise, edges: align390Ok.edges },
           }),
         )
+        // 高视口短内容：首页自定义页脚位于正文流内（.home-footer），应贴主列底而非悬在内容末尾
+        await hp.setViewportSize({ width: 1440, height: 1500 })
+        await hp.waitForTimeout(400)
+        const tallFooter = await hp.evaluate(() => {
+          const main = document.querySelector('.docs-main-col')?.getBoundingClientRect()
+          const footer = document.querySelector('.home-footer')?.getBoundingClientRect()
+          const grid = document.querySelector('.home-feat-grid')?.getBoundingClientRect()
+          const shell = document.querySelector('.docs-shell')
+          const padBottom = shell ? parseFloat(getComputedStyle(shell).paddingBottom) : 0
+          return {
+            vh: innerHeight,
+            scrollH: document.documentElement.scrollHeight,
+            mainBottom: main ? Math.round(main.bottom) : 0,
+            footerTop: footer ? Math.round(footer.top) : 0,
+            footerBottom: footer ? Math.round(footer.bottom) : 0,
+            gridBottom: grid ? Math.round(grid.bottom) : 0,
+            padBottom,
+          }
+        })
+        await hp.setViewportSize({ width: 1440, height: 900 })
+        await hp.waitForTimeout(300)
+        check(
+          '首页页脚贴底（1440×1500 高视口）：内容不足一屏时页脚底边贴主列底且距视口底 = shell 内距 56px，卡片与页脚保底间距 ≥56px，页面无多余滚动',
+          tallFooter.scrollH === tallFooter.vh &&
+            Math.abs(tallFooter.footerBottom - tallFooter.mainBottom) <= 1 &&
+            Math.abs(tallFooter.footerBottom - (tallFooter.vh - tallFooter.padBottom)) <= 1 &&
+            tallFooter.footerTop - tallFooter.gridBottom >= 56,
+          JSON.stringify(tallFooter),
+        )
         // 跨页 header 一致性（独立 context 不打扰主流程页状态）：桌面 LTR / 桌面 RTL / 手机 390 下
         // 首页 header 品牌标（logo 尺寸与位置、文字字号字重与坐标）与对应内页 header 像素级一致，
         // 桌面右侧导航首项与 trailing 组位置也一致（文档页多出的下方侧栏不属于顶栏本身）。
