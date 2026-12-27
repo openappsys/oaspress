@@ -28,8 +28,3 @@ tests/
 - **进程纪律**：Windows 进程树强杀调用必须带 `win32` 平台守卫（`cross-platform-hygiene` 单测
   扫描 scripts/ 与 tests/ 下全部 mjs 强制校验）。
 - **门禁**：`pnpm test`（build + typecheck + unit + 全量 e2e）；`pnpm test:a11y` 单独跑无障碍全站扫描。
-
-## 技术债
-
-- 评估引入 Playwright projects / Vitest workspace 做更细的多浏览器矩阵（当前 firefox 覆盖由
-  firefox-smoke 套件自起 firefox 浏览器承担）。
