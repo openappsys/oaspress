@@ -1193,9 +1193,12 @@ export function renderLayout(input: LayoutInput): string {
     logoSrc !== undefined
       ? `<a class="docs-brand docs-brand-has-logo" href="${escapeHtml(u(homeHref))}">${brandLogoHtml}<span class="docs-brand-text">${escapeHtml(siteTitle)}</span></a>`
       : `<a class="docs-brand" href="${escapeHtml(u(homeHref))}">${escapeHtml(siteTitle)}</a>`
-  // topbar 骨架专属富标题插槽（sidebar-first 顶栏不加：左上角品牌区已有图标+文字，避免重复）
+  // 顶栏富标题插槽：配置 logo 时统一渲染真实品牌链接（图标 + 站点标题），
+  // 指向当前语言首页。topbar 骨架桌面常驻；sidebar-first 骨架桌面内页由 CSS 隐藏
+  // （让位侧栏品牌区），首页（sidebar:false）与移动端顶栏复用同一可点击品牌标，
+  // 不再只靠 ::part(title)::before 伪元素绘制不可点击的装饰图标。
   const topbarTitleSlotHtml =
-    shellLayout !== 'sidebar-first' && logoSrc !== undefined
+    logoSrc !== undefined
       ? `<span slot="title" class="docs-topbar-title-slot"><a class="docs-topbar-brand" href="${escapeHtml(u(homeHref))}">${brandLogoHtml}<span class="docs-brand-text">${escapeHtml(siteTitle)}</span></a></span>\n    `
       : ''
   // 页脚外壳常驻（无配置时输出空节点）：SPA replaceWith 两侧永远找得到节点；
@@ -1215,7 +1218,7 @@ ${breadcrumbHtml}${bodyHtml}
   const topbarHtml =
     shellLayout === 'sidebar-first'
       ? `<oas-app-bar class="docs-topbar" position="static" heading="${escapeHtml(siteTitle)}" menu-button>
-        ${topbarInner}
+        ${topbarTitleSlotHtml}${topbarInner}
       </oas-app-bar>`
       : `<oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed" menu-button>
     ${topbarTitleSlotHtml}${topbarInner}

@@ -51,7 +51,8 @@ body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .doc
 /* 顶栏左上角品牌标全站一致：桌面与侧栏品牌块（20px 内距、28px 图标、10px 间距、17px/700）对齐；
    移动端各页顶栏统一显示同一规格的品牌图标与标题，首页与内页 header 无视觉跳变。 */
 @media (min-width: 769px) {
-  body[data-layout='home'][data-sidebar='off'][data-shell-layout] .docs-topbar::part(title) {
+  /* 无 logo 配置（无 slot="title" 富标题）时的 heading 回退：伪元素画 logo */
+  body[data-layout='home'][data-sidebar='off'][data-shell-layout] .docs-topbar:not(:has(.docs-topbar-title-slot))::part(title) {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -63,7 +64,7 @@ body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .doc
     letter-spacing: normal;
     color: var(--oas-color-text-primary);
   }
-  body[data-layout='home'][data-sidebar='off'][data-shell-layout] .docs-topbar::part(title)::before {
+  body[data-layout='home'][data-sidebar='off'][data-shell-layout] .docs-topbar:not(:has(.docs-topbar-title-slot))::part(title)::before {
     content: '';
     display: block;
     flex: 0 0 28px;
@@ -73,9 +74,31 @@ body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .doc
     border-radius: 6px;
     background: url('/logo.svg') center / contain no-repeat;
   }
+  /* 首页真实品牌链接（slot="title"）：与旧 ::part(title) 伪元素版几何完全对齐 */
+  body[data-layout='home'][data-sidebar='off'][data-shell-layout='sidebar-first'] .docs-topbar .docs-topbar-title-slot {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    margin-inline-start: calc(20px - var(--docs-sidebar-main-gap, 24px));
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 28.9px;
+    letter-spacing: normal;
+    color: var(--oas-color-text-primary);
+  }
+  body[data-layout='home'][data-sidebar='off'][data-shell-layout='sidebar-first'] .docs-topbar .docs-topbar-brand {
+    height: 28px;
+    color: inherit;
+    font: inherit;
+  }
+  body[data-layout='home'][data-sidebar='off'][data-shell-layout='sidebar-first'] .docs-topbar .docs-brand-logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+  }
 }
 @media (max-width: 768px) {
-  body[data-shell-layout] .docs-topbar::part(title) {
+  body[data-shell-layout] .docs-topbar:not(:has(.docs-topbar-title-slot))::part(title) {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -87,7 +110,7 @@ body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .doc
     letter-spacing: normal;
     color: var(--oas-color-text-primary);
   }
-  body[data-shell-layout] .docs-topbar::part(title)::before {
+  body[data-shell-layout] .docs-topbar:not(:has(.docs-topbar-title-slot))::part(title)::before {
     content: '';
     display: block;
     flex: 0 0 28px;
@@ -96,6 +119,28 @@ body[data-layout='home'][data-shell-layout='sidebar-first'] .docs-right-col .doc
     margin: 0;
     border-radius: 6px;
     background: url('/logo.svg') center / contain no-repeat;
+  }
+  /* 移动端 sidebar-first 顶栏品牌链接（侧栏隐藏后承担回首页入口） */
+  body[data-shell-layout='sidebar-first'] .docs-topbar .docs-topbar-title-slot {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    margin-inline-start: 0;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 28.9px;
+    letter-spacing: normal;
+    color: var(--oas-color-text-primary);
+  }
+  body[data-shell-layout='sidebar-first'] .docs-topbar .docs-topbar-brand {
+    height: 28px;
+    color: inherit;
+    font: inherit;
+  }
+  body[data-shell-layout='sidebar-first'] .docs-topbar .docs-brand-logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
   }
 }
 /* 排版基线清理（仅首页自定义容器） */

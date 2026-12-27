@@ -1426,6 +1426,16 @@ body[data-shell-layout='sidebar-first'] .docs-brand-has-logo {
   white-space: nowrap;
 }
 
+.docs-topbar-brand:hover {
+  color: var(--oas-color-primary-text);
+}
+
+.docs-topbar-brand:focus-visible {
+  outline: 2px solid var(--oas-color-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* 导航宿主：内距 12px + 组按钮自身行首内距 8px = 文字左缘 20px（对齐品牌文字）。
    分隔竖线画在导航宿主上：它在 flex 列里位于 56px 品牌链接之下且 flex: 1 撑满到视口底，
    右边线只从 y=56 向下延伸到视口底（品牌行 y=0..56 无竖线），与品牌底线/顶栏底线在
@@ -1486,8 +1496,14 @@ body[data-shell-layout='sidebar-first'] .docs-topbar {
     padding-inline-end: var(--docs-page-gutter, 24px);
   }
 
-  /* 只隐藏文字标题；title-wrap 保留 flex:1 弹簧把 trailing 推到最右 */
+  /* 只隐藏文字标题；title-wrap 保留 flex:1 弹簧把 trailing 推到最右。
+     sidebar-first 桌面内页品牌由侧栏 .docs-brand 承担，顶栏富标题品牌链接同步隐藏
+     （首页 sidebar:off / 移动端恢复显示，见下方规则与响应式段） */
   body[data-shell-layout='sidebar-first'] .docs-topbar::part(title) {
+    display: none;
+  }
+
+  body[data-shell-layout='sidebar-first'] .docs-topbar .docs-topbar-title-slot {
     display: none;
   }
 
@@ -1728,8 +1744,12 @@ body[data-toc='off'] .docs-toc {
     width: 100%;
   }
 
-  body[data-sidebar='off'][data-shell-layout='sidebar-first'] .docs-topbar::part(title) {
+  body[data-sidebar='off'][data-shell-layout='sidebar-first'] .docs-topbar:not(:has(.docs-topbar-title-slot))::part(title) {
     display: block;
+  }
+
+  body[data-sidebar='off'][data-shell-layout='sidebar-first'] .docs-topbar .docs-topbar-title-slot {
+    display: inline-flex;
   }
 
   /* 目录关闭但侧栏保留：右列内部壳层收为单列正文（复用平板 ≤1024px 的

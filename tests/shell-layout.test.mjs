@@ -605,7 +605,8 @@ async function main() {
     const mobileGeo = await geoMobile.evaluate(() => {
       const bar = document.querySelector('.docs-topbar')
       const menuBtn = bar?.shadowRoot?.querySelector('[part="menu-button"]')
-      const title = bar?.shadowRoot?.querySelector('[part="title"]')
+      // 配 logo 后顶栏品牌走 slot="title" 真实链接；无 logo 回退 heading [part="title"]
+      const title = bar?.querySelector('.docs-topbar-title-slot') ?? bar?.shadowRoot?.querySelector('[part="title"]')
       const trailing = bar?.shadowRoot?.querySelector('[part="trailing"]')
       const sideCol = document.querySelector('.docs-sidebar-col')
       const rect = (el) => (el ? el.getBoundingClientRect() : { left: -1, right: -1, width: -1 })
@@ -1409,11 +1410,12 @@ async function main() {
             )
             const widthDiff = Math.max(0, ...items.map((it, i) => Math.abs(it.width - preItems[i].width)))
             const titleVisible = await pg.evaluate(() => {
-              const t = document.querySelector('oas-app-bar.docs-topbar')?.shadowRoot?.querySelector('[part="title"]')
-              return t !== null && getComputedStyle(t).display !== 'none' && t.getBoundingClientRect().width > 0
+              const host = document.querySelector('oas-app-bar.docs-topbar')
+              const t = host?.querySelector('.docs-topbar-title-slot') ?? host?.shadowRoot?.querySelector('[part="title"]')
+              return t != null && getComputedStyle(t).display !== 'none' && t.getBoundingClientRect().width > 0
             })
             check(
-              `${sc.name} 门面首页升级：trailing 组整体等距平移（组内相邻间距差 ≤0.5px、宽度差 ≤1px，无内部回流）、[part="title"] 升级后可见`,
+              `${sc.name} 门面首页升级：trailing 组整体等距平移（组内相邻间距差 ≤0.5px、宽度差 ≤1px，无内部回流）、顶栏品牌升级后可见`,
               items.length >= 2 && shiftSpread <= 0.5 && gapDiff <= 0.5 && widthDiff <= 1 && titleVisible,
               JSON.stringify({ shiftSpread: Math.round(shiftSpread * 100) / 100, gapDiff: Math.round(gapDiff * 100) / 100, widthDiff: Math.round(widthDiff * 100) / 100, titleVisible }),
             )

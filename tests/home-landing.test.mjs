@@ -180,6 +180,8 @@ async function main() {
           }
           const bar = document.querySelector('oas-app-bar.docs-topbar')
           const titlePart = bar?.shadowRoot?.querySelector('[part="title"]')
+          const brandLink = document.querySelector('.docs-topbar a.docs-topbar-brand')
+          const brandImg = brandLink?.querySelector('img.docs-brand-logo')
           return {
             layout: document.body.getAttribute('data-layout'),
             sidebar: document.body.getAttribute('data-sidebar'),
@@ -195,7 +197,9 @@ async function main() {
             h1Text: document.querySelector('main h1')?.textContent ?? '',
             docTitle: document.title,
             navHomeLinkCount: document.querySelectorAll('.docs-topbar a.docs-nav-link[href="/"]').length,
-            titleBeforeWidth: titlePart ? getComputedStyle(titlePart, '::before').width : '',
+            brandHref: brandLink?.getAttribute('href') ?? '',
+            brandVisible: brandLink ? brandLink.getBoundingClientRect().width > 0 && brandLink.getBoundingClientRect().height > 0 : false,
+            brandLogoWidth: brandImg ? Math.round(brandImg.getBoundingClientRect().width) : 0,
             titlePartDisplay: titlePart ? getComputedStyle(titlePart).display : '',
             installCmd: document.getElementById('home-install-cmd')?.textContent ?? '',
             metricsCount: document.querySelectorAll('.home-metrics').length,
@@ -224,9 +228,10 @@ async function main() {
           JSON.stringify({ h1Count: homeState.h1Count, h1Text: homeState.h1Text, docTitle: homeState.docTitle, leaked: homeState.leakedCustomTags }),
         )
         check(
-          '顶栏品牌：可见 OASPress 标题文字恰 1 份（app-bar 域内合并统计，无双标题）、::before logo 图标宽 28px（与侧栏品牌一致）、「首页」导航链接存在',
-          brandTitleCount === 1 && homeState.titleBeforeWidth === '28px' && homeState.navHomeLinkCount === 1,
-          JSON.stringify({ brandTitleCount, titleBeforeWidth: homeState.titleBeforeWidth, navHomeLinkCount: homeState.navHomeLinkCount }),
+          '顶栏品牌：可见 OASPress 标题文字恰 1 份（app-bar 域内合并统计，无双标题）、真实 <a href="/"> 品牌链接可见且 logo 宽 28px、「首页」导航链接存在',
+          brandTitleCount === 1 && homeState.brandVisible && homeState.brandHref === '/' &&
+            homeState.brandLogoWidth === 28 && homeState.titlePartDisplay === 'none' && homeState.navHomeLinkCount === 1,
+          JSON.stringify({ brandTitleCount, brandHref: homeState.brandHref, brandVisible: homeState.brandVisible, brandLogoWidth: homeState.brandLogoWidth, titlePartDisplay: homeState.titlePartDisplay, navHomeLinkCount: homeState.navHomeLinkCount }),
         )
         check(
           '首页结构：安装命令文本、无指标条与 Bento 残留（.home-metrics/.home-bcard = 0）、6 张特性卡且无底部 mono 小标签、区块标题「功能特性」、卡片链接逐一对应该表、LTR 箭头 →（CSS 伪元素）',
@@ -304,19 +309,12 @@ async function main() {
             const readHeader = (kind) =>
               hpage.evaluate((k) => {
                 const bar = document.querySelector('oas-app-bar.docs-topbar')
-                const t = bar.shadowRoot.querySelector('[part="title"]')
-                const tcs = getComputedStyle(t)
-                const bcs = getComputedStyle(t, '::before')
-                const tr = t.getBoundingClientRect()
-                const beforeW = parseFloat(bcs.width)
-                const beforeH = parseFloat(bcs.height)
-                const gap = parseFloat(tcs.columnGap || tcs.gap) || 0
-                const rtl = document.documentElement.getAttribute('dir') === 'rtl'
                 let logoRect = null
                 let textLeft = null
-                let fontSize = tcs.fontSize
-                let fontWeight = tcs.fontWeight
-                let color = tcs.color
+                let fontSize = ''
+                let fontWeight = ''
+                let color = ''
+                let titleVisible = false
                 if (k === 'doc-desktop') {
                   const img = document.querySelector('.docs-brand img').getBoundingClientRect()
                   const txt = document.querySelector('.docs-brand-text')
@@ -326,21 +324,33 @@ async function main() {
                   fontSize = getComputedStyle(txt).fontSize
                   fontWeight = getComputedStyle(txt).fontWeight
                   color = getComputedStyle(txt).color
+                  titleVisible = tr2.width > 0
                 } else {
-                  logoRect = rtl ? [tr.right - beforeW, tr.top, beforeW, beforeH] : [tr.left, tr.top, beforeW, beforeH]
-                  textLeft = rtl ? tr.left : tr.left + beforeW + gap
+                  const link = document.querySelector('.docs-topbar .docs-topbar-brand')
+                  const img = link?.querySelector('img.docs-brand-logo')
+                  const txt = link?.querySelector('.docs-brand-text')
+                  const lr = link?.getBoundingClientRect()
+                  const ir = img?.getBoundingClientRect()
+                  const tr = txt?.getBoundingClientRect()
+                  const lcs = link ? getComputedStyle(link) : null
+                  logoRect = ir ? [ir.left, ir.top, ir.width, ir.height] : null
+                  textLeft = tr ? tr.left : null
+                  fontSize = lcs?.fontSize ?? ''
+                  fontWeight = lcs?.fontWeight ?? ''
+                  color = lcs?.color ?? ''
+                  titleVisible = lr !== undefined && lr.width > 0 && lr.height > 0
                 }
                 const navA = [...bar.querySelectorAll('a.docs-nav-link')].find((a) => a.getBoundingClientRect().width > 0)
                 const navR = navA?.getBoundingClientRect()
                 const row = bar.shadowRoot.querySelector('[part="row"]')
                 const rcs = getComputedStyle(row)
                 return {
-                  logoRect: logoRect.map((v) => Math.round(v * 10) / 10),
-                  textLeft: Math.round(textLeft * 10) / 10,
+                  logoRect: logoRect ? logoRect.map((v) => Math.round(v * 10) / 10) : null,
+                  textLeft: textLeft !== null ? Math.round(textLeft * 10) / 10 : null,
                   fontSize,
                   fontWeight,
                   color,
-                  titleVisible: tcs.display !== 'none' && tr.width > 0,
+                  titleVisible,
                   rowPad: [rcs.paddingLeft, rcs.paddingRight],
                   navLeft: navR ? Math.round(navR.left * 10) / 10 : null,
                   overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -519,16 +529,22 @@ async function main() {
           const col = document.querySelector('.docs-sidebar-col')
           const bar = document.querySelector('oas-app-bar.docs-topbar')
           const titlePart = bar?.shadowRoot?.querySelector('[part="title"]')
+          const brandLink = document.querySelector('.docs-topbar a.docs-topbar-brand')
+          const brandImg = brandLink?.querySelector('img.docs-brand-logo')
           return {
             sidebar: document.body.getAttribute('data-sidebar'),
             toc: document.body.getAttribute('data-toc'),
             sidebarColDisplay: col ? getComputedStyle(col).display : '',
-            titleBeforeWidth: titlePart ? getComputedStyle(titlePart, '::before').width : '',
+            brandHref: brandLink?.getAttribute('href') ?? '',
+            brandVisible: brandLink ? brandLink.getBoundingClientRect().width > 0 : false,
+            brandLogoWidth: brandImg ? Math.round(brandImg.getBoundingClientRect().width) : 0,
+            titlePartDisplay: titlePart ? getComputedStyle(titlePart).display : '',
           }
         })
         check(
-          'SPA 介绍页→首页：门面态恢复（sidebar/toc off、侧栏列隐藏）、顶栏 logo 图标恢复（::before 28px）',
-          backHome.sidebar === 'off' && backHome.toc === 'off' && backHome.sidebarColDisplay === 'none' && backHome.titleBeforeWidth === '28px',
+          'SPA 介绍页→首页：门面态恢复（sidebar/toc off、侧栏列隐藏）、顶栏真实品牌链接恢复（href="/" 可见、logo 28px）',
+          backHome.sidebar === 'off' && backHome.toc === 'off' && backHome.sidebarColDisplay === 'none' &&
+            backHome.brandHref === '/' && backHome.brandVisible && backHome.brandLogoWidth === 28 && backHome.titlePartDisplay === 'none',
           JSON.stringify(backHome),
         )
         await copyInteraction('pnpm add -D oaspress', '已复制', '复制')
@@ -548,6 +564,7 @@ async function main() {
             dir: document.documentElement.getAttribute('dir'),
             layout: document.body.getAttribute('data-layout'),
             sidebar: document.body.getAttribute('data-sidebar'),
+            brandHref: document.querySelector('.docs-topbar a.docs-topbar-brand')?.getAttribute('href') ?? '',
             h1Text: document.querySelector('main h1')?.textContent ?? '',
             nowrapHeight: nowrap ? Math.round(nowrap.getBoundingClientRect().height * 10) / 10 : -1,
             nowrapLineHeight: Math.round(lh * 10) / 10,
@@ -576,9 +593,9 @@ async function main() {
         await hp.setViewportSize({ width: 1440, height: 900 })
         await hp.waitForTimeout(300)
         check(
-          '英文首页：dir=ltr、门面态、H1 含 Framework-agnostic、nowrap 行在 1200/1440/1920 均单行（高 ≤1.3 倍行高）且无横向溢出、无指标条/Bento、6 张卡片链接全以 /en/ 开头',
+          '英文首页：dir=ltr、门面态、顶栏品牌链接指向 /en、H1 含 Framework-agnostic、nowrap 行在 1200/1440/1920 均单行（高 ≤1.3 倍行高）且无横向溢出、无指标条/Bento、6 张卡片链接全以 /en/ 开头',
           enHome.dir === 'ltr' && enHome.layout === 'home' && enHome.sidebar === 'off' &&
-            enHome.h1Text.includes('Framework-agnostic') &&
+            enHome.brandHref === '/en' && enHome.h1Text.includes('Framework-agnostic') &&
             nowrapSamples.every((s) => s.nowrapHeight > 0 && s.nowrapHeight <= s.nowrapLineHeight * 1.3 && s.overflowX === 0) &&
             enHome.metricsCount === 0 && enHome.bcardCount === 0 &&
             enHome.featCardCount === 6 && enHome.featHrefs.every((href) => href.startsWith('/en/')),
@@ -618,6 +635,7 @@ async function main() {
             dir: document.documentElement.getAttribute('dir'),
             layout: document.body.getAttribute('data-layout'),
             sidebar: document.body.getAttribute('data-sidebar'),
+            brandHref: document.querySelector('.docs-topbar a.docs-topbar-brand')?.getAttribute('href') ?? '',
             h1Visible: h1 !== null && h1.getBoundingClientRect().height > 0,
             h1Text: h1?.textContent ?? '',
             featCardCount: document.querySelectorAll('.home-feat-card').length,
@@ -626,8 +644,8 @@ async function main() {
         })
         const arArrow = await readPrimaryArrow()
         check(
-          '阿语首页：dir=rtl、门面态、H1 可见、箭头镜像为 ←（CSS RTL 伪元素）、特性卡 6 张、1440 无横向溢出',
-          arHome.dir === 'rtl' && arHome.layout === 'home' && arHome.sidebar === 'off' && arHome.h1Visible &&
+          '阿语首页：dir=rtl、门面态、顶栏品牌链接指向 /ar、H1 可见、箭头镜像为 ←（CSS RTL 伪元素）、特性卡 6 张、1440 无横向溢出',
+          arHome.dir === 'rtl' && arHome.layout === 'home' && arHome.sidebar === 'off' && arHome.brandHref === '/ar' && arHome.h1Visible &&
             arHome.h1Text.includes('لمواقع التوثيق') && arArrow === '←' &&
             arHome.featCardCount === 6 && arHome.overflowX === 0,
           JSON.stringify({ ...arHome, arArrow }),
