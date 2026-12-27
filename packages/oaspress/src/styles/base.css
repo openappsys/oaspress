@@ -585,43 +585,28 @@ oas-sidenav[data-docs-nav='drawer'] {
 
 /* ── 目录（右栏） ─────────────────────────────────────── */
 
-/* 连续轨道：.docs-toc 是 sticky 定位元素，直接作为绝对定位伪元素的包含块。
-   竖线从「本页目录」标题行顶起、贯通到最下面一条目录的盒底——标题行与目录条目
-   同属一条轨道，不再是只贴条目侧面的短竖线；行首侧起画（LTR 物理 left，RTL 经
-   inset-inline-start 自动镜像到物理右端），标题与条目文字以行首内距退开竖线、
-   同列对齐在其右侧。空目录（无子节点）时 aside 高度为 0、伪元素高度为 0 不绘制；
-   data-toc=off 下整栏 display:none 同样不绘制。 */
-.docs-toc::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  inset-inline-start: 0;
-  width: 2px;
-  border-radius: 1px;
-  background: var(--oas-color-border);
-  pointer-events: none;
-}
-
-/* 组件 shadow 内自带的列表轨道只覆盖条目列表高度、且坐标与外层轨道重合——隐藏它，
-   避免与外层连续轨道叠成双线；活动墨水条（.ink）坐标与外层轨道一致且绘制层级更高，
-   仍精准叠在轨道上移动 */
-oas-anchor.docs-anchor::part(nav)::before {
-  display: none;
-}
-
+/* 目录栏容器：sticky 吸顶；轨道与活动指示条全部由 oas-anchor 组件内部提供
+   （结构归组件、外观 token/part/slot 化——外壳不再补偿画线） */
 .docs-toc {
   position: sticky;
   top: calc(var(--docs-topbar-height) + 24px);
   font-size: 13px;
 }
 
+/* 组件原厂轨道对齐：标题经 slot="heading" 进入导航容器内部后，轨道上下内缩收为
+   0，竖线从标题行顶贯通到最后一条目录的盒底（组件缺省内缩 --oas-space-1） */
+oas-anchor.docs-anchor {
+  --oas-anchor-rail-inset-top: 0px;
+  --oas-anchor-rail-inset-bottom: 0px;
+}
+
 .docs-toc-heading {
   font-weight: 600;
   color: var(--oas-color-text-secondary);
-  margin-bottom: 8px;
-  /* 行首侧退开竖线 16px：标题文字与一级条目文字（列表 8px 外距 + 链接 8px 内距）
-     同列对齐在轨道右侧，标题行顶即轨道起点；RTL 自动镜像 */
+  /* 组件 nav 弹性布局行间隙为 4px（--oas-space-1），标题自身补 4px 外距后
+     标题盒底到列表顶的总间距为 8px（与旧版观感一致）；行首侧退开竖线 16px：
+     标题文字与一级条目文字（列表 8px 外距 + 链接 8px 内距）同列对齐在轨道右侧 */
+  margin-bottom: 4px;
   margin-inline-start: var(--oas-space-4);
 }
 

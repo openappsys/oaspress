@@ -2923,12 +2923,12 @@ async function main() {
             const aside = document.querySelector('.docs-toc')
             const host = document.querySelector('.docs-toc .docs-anchor')
             const nav = host?.shadowRoot?.querySelector('[part="nav"]')
-            const heading = document.querySelector('.docs-toc-heading')
+            const headingLight = document.querySelector('.docs-toc-heading')
+            const headingPart = host?.shadowRoot?.querySelector('[part="heading"]')
             const link1 = host?.shadowRoot?.querySelector('[part="list"] > li > [part="link"]')
             const link2 = host?.shadowRoot?.querySelector('.anchor-children [part="link"]')
-            if (!aside || !nav || !heading || !link1) return null
-            // 条目文字盒统一用 Range 取真实字形/文本行盒：left/right 都是文字实际边界，
-            // 不受 padding / margin 落在哪一侧干扰（LTR 取 left、RTL 取 right 同样准确）
+            if (!aside || !nav || !headingLight || !link1) return null
+            // 条目/标题文字盒统一用 Range 取真实字形/文本行盒：left/right 都是文字实际边界
             const textRect = (el) => {
               if (!el) return null
               const range = document.createRange()
@@ -2936,47 +2936,57 @@ async function main() {
               const r = range.getBoundingClientRect()
               return { left: r.left, right: r.right }
             }
-            // 外层连续轨道：.docs-toc::before（sticky 定位元素即包含块），从标题行顶
-            // 贯通到末项底；RTL 下 inset-inline-start 落在物理右端时 left 解析为 auto，
-            // 用 right 换算，保证两个方向都拿到真实绘制盒
-            const asideRect = aside.getBoundingClientRect()
-            const cs = getComputedStyle(aside, '::before')
+            // 原生轨道：组件 shadow nav::before（nav 为 position:relative 定位参照，
+            // 标题插槽容器与列表都在 nav 内同一坐标系）
+            const navRect = nav.getBoundingClientRect()
+            const cs = getComputedStyle(nav, '::before')
             const width = parseFloat(cs.width)
             let railLeft
             let railRight
             if (cs.left !== 'auto' && !Number.isNaN(parseFloat(cs.left))) {
-              railLeft = asideRect.left + parseFloat(cs.left)
+              railLeft = navRect.left + parseFloat(cs.left)
               railRight = railLeft + width
             } else {
-              railRight = asideRect.right - parseFloat(cs.right)
+              railRight = navRect.right - parseFloat(cs.right)
               railLeft = railRight - width
             }
             const rail = {
               left: railLeft,
               right: railRight,
-              top: asideRect.top + parseFloat(cs.top),
-              bottom: asideRect.bottom - parseFloat(cs.bottom),
+              top: navRect.top + parseFloat(cs.top),
+              bottom: navRect.bottom - parseFloat(cs.bottom),
               width,
               bg: cs.backgroundColor,
+              display: cs.display,
+              content: cs.content,
             }
-            const headingRect = heading.getBoundingClientRect()
-            const range = document.createRange()
-            range.selectNodeContents(heading)
-            const hb = range.getBoundingClientRect()
+            const headingRect = headingLight.getBoundingClientRect()
+            // 标题盒直接用元素盒（被 slot 投影的 light DOM 元素跨 shadow 边界取 Range
+            // 盒会得到 NaN；纯文本标题无 padding/border，元素盒与文字盒等价）
+            const hb = { left: headingRect.left, right: headingRect.right }
+            // 外壳假轨道应已移除：.docs-toc::before 不再有 content
+            const asideBeforeContent = getComputedStyle(aside, '::before').content
             const links = [...(host.shadowRoot.querySelectorAll('[part="link"]'))]
             const lastBox = links[links.length - 1]?.getBoundingClientRect() ?? null
-            // 组件内层列表轨道应被站点规则隐藏（防与外层连续轨道重合成双线）
-            const navBeforeDisplay = getComputedStyle(nav, '::before').display
-            // 活动墨水条（滚动激活后应精准叠在外轨道上）
+            // 结构内聚：标题 light DOM 经 slot="heading" 投影进 shadow 导航容器
+            const slotName = headingLight.getAttribute('slot')
+            const assignedSlot = headingLight.assignedSlot
             const ink = host.shadowRoot.querySelector('.ink')
             const inkRect = ink?.getBoundingClientRect()
             return {
               rail,
-              heading: { left: hb.left, right: hb.right, top: headingRect.top, bottom: hb.bottom },
+              asideBeforeContent,
+              heading: { left: hb.left, right: hb.right, top: headingRect.top, bottom: headingRect.bottom },
               linkText: textRect(link1),
               level2Text: textRect(link2),
               lastLinkBottom: lastBox ? lastBox.bottom : null,
-              navBeforeDisplay,
+              structure: {
+                slotName,
+                assignedSlotName: assignedSlot?.getAttribute('name') ?? null,
+                partHeadingExists: headingPart !== null,
+                partHeadingHidden: headingPart?.hidden ?? null,
+                partHeadingHeight: headingPart ? headingPart.getBoundingClientRect().height : null,
+              },
               ink:
                 ink && inkRect
                   ? {
@@ -2986,6 +2996,7 @@ async function main() {
                       height: inkRect.height,
                       display: getComputedStyle(ink).display,
                       bg: getComputedStyle(ink).backgroundColor,
+                      offsetParentIsNav: ink.offsetParent === nav,
                     }
                   : null,
             }
@@ -3000,6 +3011,26 @@ async function main() {
           }
         }
         const checkTocGeom = (label, m) => {
+          check(
+            `TOC（${label}）：结构内聚——标题经 slot="heading" 投影进组件 shadow 导航容器（assignedSlot 命中、容器显示且有高度）`,
+            m !== null &&
+              m.structure.slotName === 'heading' &&
+              m.structure.assignedSlotName === 'heading' &&
+              m.structure.partHeadingExists === true &&
+              m.structure.partHeadingHidden === false &&
+              m.structure.partHeadingHeight > 0,
+            JSON.stringify({ structure: m?.structure }),
+          )
+          check(
+            `TOC（${label}）：原生轨道工作（nav::before 显示、宽度 2px）且外壳假轨道已移除（aside::before 无 content）`,
+            m !== null &&
+              m.rail.display !== 'none' &&
+              m.rail.content !== 'none' &&
+              m.rail.width >= 1.5 &&
+              m.rail.width <= 3 &&
+              (m.asideBeforeContent === 'none' || m.asideBeforeContent === 'normal'),
+            JSON.stringify({ railDisplay: m?.rail.display, railContent: m?.rail.content, railWidth: m?.rail.width, asideBeforeContent: m?.asideBeforeContent }),
+          )
           check(
             `TOC（${label}）：轨道顶端对齐标题盒顶（≤2px）且竖直范围穿过标题文字行（从标题行起贯通）`,
             m !== null && Math.abs(m.rail.top - m.heading.top) <= 2 && m.rail.top < m.heading.bottom,
@@ -3018,11 +3049,6 @@ async function main() {
             }),
           )
           check(
-            `TOC（${label}）：内层列表旧轨道已隐藏（单轨无双线）`,
-            m !== null && m.navBeforeDisplay === 'none',
-            JSON.stringify({ navBeforeDisplay: m?.navBeforeDisplay }),
-          )
-          check(
             `TOC（${label}）：标题与一级条目文字同列（左缘对齐 ≤1.5px）且标题距轨道右缘 ≥10px`,
             m !== null && m.heading.left - m.rail.right >= 10 && Math.abs(m.heading.left - m.linkText.left) <= 1.5,
             JSON.stringify({ headingGap: m === null ? null : Math.round((m.heading.left - m.rail.right) * 100) / 100, align: m === null ? null : Math.round(Math.abs(m.heading.left - m.linkText.left) * 100) / 100 }),
@@ -3038,8 +3064,35 @@ async function main() {
             JSON.stringify({ indent: m === null || m.level2Text === null ? null : Math.round((m.level2Text.left - m.linkText.left) * 100) / 100 }),
           )
         }
-        // 活动墨水条叠合断言：滚动激活 scroll spy 后，ink 应精准叠在外轨道上（不双线、
-        // 高亮颜色与灰轨道可辨）
+        // 无标题消费者零占位保护：动态创建不带 heading 插槽内容的 oas-anchor，
+        // 容器应 hidden（不占位）——插槽能力不改变无标题用法
+        const checkEmptyHeadingZeroPlaceholder = async () => {
+          const probe = await tp.evaluate(() => {
+            const el = document.createElement('oas-anchor')
+            el.setAttribute('items', JSON.stringify([
+              { href: '#probe-a', title: '甲' },
+              { href: '#probe-b', title: '乙' },
+            ]))
+            el.style.position = 'fixed'
+            el.style.left = '-9999px'
+            document.body.appendChild(el)
+            const heading = el.shadowRoot?.querySelector('[part="heading"]')
+            const result = {
+              exists: heading !== null,
+              hidden: heading?.hidden ?? null,
+              linkCount: el.shadowRoot?.querySelectorAll('[part="link"]').length ?? 0,
+            }
+            el.remove()
+            return result
+          })
+          check(
+            'TOC：无标题消费者零占位保护——动态创建不带 heading 插槽的 oas-anchor，容器 hidden 不占位',
+            probe.exists === true && probe.hidden === true && probe.linkCount === 2,
+            JSON.stringify(probe),
+          )
+        }
+        // 活动墨水条叠合断言：滚动激活 scroll spy 后，ink 与原生轨道同坐标系（offsetParent
+        // 即 nav）、左右缘精准叠合（不双线）、高亮颜色与灰轨道可辨
         const checkInkOverlay = async (label) => {
           await tp.evaluate(() => window.scrollTo({ top: 180, behavior: 'instant' }))
           const inkReady = await tp
@@ -3056,12 +3109,13 @@ async function main() {
             .catch(() => false)
           const m = await measureToc()
           check(
-            `TOC（${label}）：滚动后墨水条激活（宽 1.5~3px）、左右缘与外轨道偏差 ≤1px（精准叠合）、颜色与轨道不同`,
+            `TOC（${label}）：墨水条激活（宽 1.5~3px）、offsetParent 即导航容器（同坐标系）、左右缘与轨道偏差 ≤1px、颜色与轨道不同`,
             inkReady &&
               m !== null &&
               m.ink !== null &&
               m.ink.width >= 1.5 &&
               m.ink.width <= 3 &&
+              m.ink.offsetParentIsNav === true &&
               Math.abs(m.ink.left - m.rail.left) <= 1 &&
               Math.abs(m.ink.right - m.rail.right) <= 1 &&
               m.ink.bg !== m.rail.bg,
@@ -3074,6 +3128,7 @@ async function main() {
         }
         const mLight = await measureToc()
         checkTocGeom('亮色', mLight)
+        await checkEmptyHeadingZeroPlaceholder()
         await checkInkOverlay('亮色')
         await shotToc('toc-light-getting-started.png')
         const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
@@ -3091,18 +3146,24 @@ async function main() {
         const mRtl = await measureToc()
         await shotToc('toc-rtl-getting-started.png')
         check(
-          'TOC（RTL）：轨道顶端对齐标题盒顶（≤2px）、底端延伸至末项盒底（≤2px）、内层旧轨道隐藏',
+          'TOC（RTL）：结构内聚与原生轨道（slot 投影命中、nav::before 工作、外壳假轨道已移除）、轨道顶对齐标题盒顶（≤2px）、底端延伸至末项盒底（≤2px）',
           mRtl !== null &&
+            mRtl.structure.slotName === 'heading' &&
+            mRtl.structure.assignedSlotName === 'heading' &&
+            mRtl.structure.partHeadingHidden === false &&
+            mRtl.rail.display !== 'none' &&
+            (mRtl.asideBeforeContent === 'none' || mRtl.asideBeforeContent === 'normal') &&
             Math.abs(mRtl.rail.top - mRtl.heading.top) <= 2 &&
             mRtl.lastLinkBottom !== null &&
-            Math.abs(mRtl.rail.bottom - mRtl.lastLinkBottom) <= 2 &&
-            mRtl.navBeforeDisplay === 'none',
+            Math.abs(mRtl.rail.bottom - mRtl.lastLinkBottom) <= 2,
           JSON.stringify({
+            structure: mRtl?.structure,
+            railDisplay: mRtl?.rail.display,
+            asideBeforeContent: mRtl?.asideBeforeContent,
             railTop: mRtl === null ? null : Math.round(mRtl.rail.top * 100) / 100,
             headingBoxTop: mRtl === null ? null : Math.round(mRtl.heading.top * 100) / 100,
             railBottom: mRtl === null ? null : Math.round(mRtl.rail.bottom * 100) / 100,
             lastLinkBottom: mRtl === null || mRtl.lastLinkBottom === null ? null : Math.round(mRtl.lastLinkBottom * 100) / 100,
-            navBeforeDisplay: mRtl?.navBeforeDisplay,
           }),
         )
         await tp.evaluate(() => document.documentElement.removeAttribute('dir'))

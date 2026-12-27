@@ -1037,8 +1037,7 @@ export function renderLayout(input: LayoutInput): string {
   const tocHtml =
     anchorVm.length > 0
       ? `
-    <div class="docs-toc-heading">${escapeHtml(t.tocHeading)}</div>
-    <oas-anchor class="docs-anchor" items='${jsonAttr(anchorVm)}'></oas-anchor>
+    <oas-anchor class="docs-anchor" items='${jsonAttr(anchorVm)}'><div slot="heading" class="docs-toc-heading">${escapeHtml(t.tocHeading)}</div></oas-anchor>
   `
       : ''
 
