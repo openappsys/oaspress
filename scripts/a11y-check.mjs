@@ -57,6 +57,7 @@ const IGNORED_RULES = new Map()
 /** 扫描页面清单（preview 服务器相对路径）。404 用不存在的路由验证。 */
 const SCAN_PAGES = [
   '/',
+  '/guide/introduction',
   '/guide/getting-started',
   '/guide/configuration',
   '/guide/authoring',
@@ -64,12 +65,14 @@ const SCAN_PAGES = [
   '/components/demo',
   '/custom-page',
   '/en',
+  '/en/guide/introduction',
   '/en/guide/getting-started',
   '/en/guide/configuration',
   '/en/guide/authoring',
   '/en/guide/deployment',
   '/en/components/demo',
   '/ar',
+  '/ar/guide/introduction',
   '/no-such-page',
 ]
 
@@ -82,6 +85,7 @@ const NAV_DROPDOWN_HOST_PAGE = '/'
 /** 移动端（390×844）扫描页面：首页、全部中文指南模板与组件演示（light + dark + 横向溢出）。 */
 const MOBILE_PAGES = [
   '/',
+  '/guide/introduction',
   '/guide/getting-started',
   '/guide/configuration',
   '/guide/authoring',

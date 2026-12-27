@@ -1,42 +1,32 @@
 ---
-title: Introduction
-description: oaspress — a native, framework-agnostic docs site framework
+title: 'OASPress'
+titleTemplate: false
+description: 'A native, framework-agnostic docs site framework: Markdown in, static HTML out'
+layout: home
+sidebar: false
+footer: false
+prev: false
+next: false
 ---
 
-# OASPress
+<div class="home-landing">
+<section class="home-b-hero" aria-labelledby="home-b-title">
+<div class="home-b-copy">
+<h1 class="home-b-title" id="home-b-title"><span class="home-b-nowrap">Framework-agnostic</span><br><span class="home-b-accent">docs site framework</span></h1>
+<p class="home-b-lead">Markdown in, static HTML out, zero framework runtime on the client.</p>
+<div class="home-b-install"><span class="home-b-prompt" aria-hidden="true">$</span><code class="home-b-cmd" id="home-install-cmd">pnpm add -D oaspress</code><button type="button" class="home-b-copybtn" id="home-install-copy" data-label="Copy" data-done="Copied" aria-describedby="home-install-cmd">Copy</button></div>
+<div class="home-b-ctas"><a class="home-b-btn-primary" href="/en/guide/getting-started">Get started</a><a class="home-b-link" href="/en/guide/introduction">Introduction</a></div>
+</div>
+<div class="home-b-visual">
+<div class="home-browser" role="group" aria-label="OASPress UI preview">
+<div class="b-bar"><span class="b-wdot" style="background:#ff5f57" aria-hidden="true"></span><span class="b-wdot" style="background:#febc2e" aria-hidden="true"></span><span class="b-wdot" style="background:#28c840" aria-hidden="true"></span><span class="b-url">oaspress.dev/guide/getting-started</span></div>
+<div class="b-body"><div class="b-side"><div class="t">OASPress</div><div class="i" style="font-weight:600;color:#e6eeff">Guide</div><div class="i act">Getting started</div><div class="i">Configuration</div><div class="i">Writing pages</div><div class="i">Deployment</div></div><div class="b-main"><h4>Getting started</h4><p class="sub">Markdown in, static HTML out.</p><div class="b-code"><div><span class="b-k">import</span> { defineConfig } <span class="b-k">from</span> <span class="b-s">'oaspress'</span></div><div> </div><div><span class="b-k">export default</span> defineConfig({</div><div>  title: <span class="b-s">'My Docs'</span>,</div><div>  lang: <span class="b-s">'en'</span></div><div>})</div></div></div><div class="b-toc"><div class="hd">On this page</div><div class="bar">Getting started</div><div>Configuration</div></div></div>
+</div>
+</div>
+</section>
+<div class="home-sec-head"><h2>Features</h2></div>
+<section class="home-feat-grid"><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12l1-8Z"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/en/guide/authoring">Markdown in, static HTML out</a></h3><p class="home-feat-desc">Rendered at build time with zero Markdown parser or UI framework runtime in the browser.</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M13.5 4l-3 16"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/en/components/demo">Shiki build-time highlighting</a></h3><p class="home-feat-desc">Light and dark static themes with line highlight, diff, line numbers and copy.</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12.5 9 5 9-5M3 17l9 5 9-5"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/en/guide/configuration">Shell as Web Components</a></h3><p class="home-feat-desc">Top bar, sidebar, outline and 3-way theme mode powered by oas-ui elements.</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/en/guide/deployment">Pagefind static search</a></h3><p class="home-feat-desc">Build-time full-text index with per-locale search and no search server.</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.6 5.5 3.6 9S14.5 18.5 12 21c-2.5-2.5-3.6-5.5-3.6-9S9.5 5.5 12 3Z"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/en/guide/configuration">i18n and RTL</a></h3><p class="home-feat-desc">Locales routing, 17 built-in UI language packs and automatic RTL mirroring.</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9L12 3Z"/><path d="M19 3v3M17.5 4.5h3"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/en/guide/deployment">SEO and AI friendly</a></h3><p class="home-feat-desc">Canonical, Open Graph, JSON-LD, sitemap and llms.txt generated automatically.</p></article></section>
+<footer class="home-footer"><div class="home-f-brand-col"><div class="home-f-brand-row"><img src="/logo.svg" alt="" width="24" height="24"><strong>OASPress</strong></div><p class="home-f-desc">Framework-agnostic docs framework</p><p class="home-f-copy">MIT License · © 2026 OASPress</p></div><div class="home-f-col"><h3>Guide</h3><a href="/en/guide/getting-started">Getting started</a><a href="/en/guide/configuration">Configuration</a><a href="/en/guide/authoring">Writing pages</a></div><div class="home-f-col"><h3>Examples</h3><a href="/en/components/demo">Component demo</a><a href="https://oas-ui.dev/" target="_blank" rel="noopener noreferrer">oas-ui library</a></div><div class="home-f-col"><h3>More</h3><a href="https://github.com/openappsys/oaspress" target="_blank" rel="noopener noreferrer">GitHub</a><a href="/en/guide/deployment">Build &amp; deploy</a><a href="/llms.txt">llms.txt</a></div></footer>
+</div>
 
-oaspress is a **native, framework-agnostic** docs site framework: markdown in,
-static HTML + native Web Components out (the shell is built from
-[oas-ui](https://oas-ui.dev/) components), with a zero-framework client runtime.
-
-## Features
-
-- **Markdown in, static HTML out**: everything renders at build time — no
-  markdown parser ships to the browser;
-- **Build-time code highlighting**: fenced code blocks are highlighted by Shiki
-  at build time (light / dark dual theme), with line highlight / line focus /
-  diff marks / line numbers and a copy button (see the
-  [component demo](/en/components/demo));
-- **Content containers**: `::: tip / warning / danger / details` render as
-  oas-ui alert and collapsible components;
-- **The shell is components**: top bar, sidebar, on-page TOC, breadcrumb,
-  theme switch and back-to-top are all oas-ui custom elements;
-- **Custom pages**: `.html` files in the content directory become pages with
-  the same shell, routing and sidebar behavior;
-- **SEO and discoverability**: canonical / Open Graph / Twitter card / JSON-LD
-  at build time, plus `sitemap.xml`, `robots.txt`, `llms.txt`, `llms-full.txt`
-  and per-page markdown mirrors (see [Build & deployment](/en/guide/deployment)).
-
-::: tip Multi-language
-This site serves Simplified Chinese at `/` and English under `/en`.
-The language switcher in the top bar navigates between translations via the
-SPA router.
-:::
-
-## Next steps
-
-- [Getting started](/en/guide/getting-started): dependencies, template assets, first config, and CLI.
-- [Configuration reference](/en/guide/configuration): every `DocsConfig` field, layout, spacing, and locales.
-- [Writing pages](/en/guide/authoring): frontmatter, containers, code syntax, demo blocks, and page scripts.
-- [Build & deployment](/en/guide/deployment): output files, SEO / llms, and GitHub Pages / Nginx hosting.
-- [Component demo](/en/components/demo): live containers, code blocks, and component interactions.
+<script type="module" src="/assets/scripts/home-copy.ts"></script>

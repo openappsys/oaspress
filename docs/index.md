@@ -1,43 +1,32 @@
 ---
-title: 介绍
-description: oaspress —— 原生、框架无关的文档站框架示例站
+title: 'OASPress'
+titleTemplate: false
+description: '原生、框架无关的文档站框架：Markdown 进、静态 HTML 出，客户端零框架运行时'
+layout: home
+sidebar: false
+footer: false
+prev: false
+next: false
 ---
 
-# OASPress
+<div class="home-landing">
+<section class="home-b-hero" aria-labelledby="home-b-title">
+<div class="home-b-copy">
+<h1 class="home-b-title" id="home-b-title">原生、框架无关的<br><span class="home-b-accent">文档站框架</span></h1>
+<p class="home-b-lead">Markdown 进、静态 HTML 出，客户端零框架运行时。</p>
+<div class="home-b-install"><span class="home-b-prompt" aria-hidden="true">$</span><code class="home-b-cmd" id="home-install-cmd">pnpm add -D oaspress</code><button type="button" class="home-b-copybtn" id="home-install-copy" data-label="复制" data-done="已复制" aria-describedby="home-install-cmd">复制</button></div>
+<div class="home-b-ctas"><a class="home-b-btn-primary" href="/guide/getting-started">快速开始</a><a class="home-b-link" href="/guide/introduction">阅读介绍</a></div>
+</div>
+<div class="home-b-visual">
+<div class="home-browser" role="group" aria-label="OASPress UI preview">
+<div class="b-bar"><span class="b-wdot" style="background:#ff5f57" aria-hidden="true"></span><span class="b-wdot" style="background:#febc2e" aria-hidden="true"></span><span class="b-wdot" style="background:#28c840" aria-hidden="true"></span><span class="b-url">oaspress.dev/guide/getting-started</span></div>
+<div class="b-body"><div class="b-side"><div class="t">OASPress</div><div class="i" style="font-weight:600;color:#e6eeff">指南</div><div class="i act">快速开始</div><div class="i">配置参考</div><div class="i">页面编写</div><div class="i">构建与部署</div></div><div class="b-main"><h4>快速开始</h4><p class="sub">三分钟搭建你的第一个 OASPress 站点。</p><div class="b-code"><div><span class="b-k">import</span> { defineConfig } <span class="b-k">from</span> <span class="b-s">'oaspress'</span></div><div> </div><div><span class="b-k">export default</span> defineConfig({</div><div>  title: <span class="b-s">'我的文档'</span>,</div><div>  lang: <span class="b-s">'zh-CN'</span></div><div>})</div></div></div><div class="b-toc"><div class="hd">本页目录</div><div class="bar">快速开始</div><div>配置参考</div></div></div>
+</div>
+</div>
+</section>
+<div class="home-sec-head"><h2>功能特性</h2></div>
+<section class="home-feat-grid"><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12l1-8Z"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/guide/authoring">Markdown 进，静态 HTML 出</a></h3><p class="home-feat-desc">构建期完成全部渲染，前端零 Markdown 解析器与前端框架运行时。</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M13.5 4l-3 16"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/components/demo">Shiki 构建期高亮</a></h3><p class="home-feat-desc">浅色/暗色双主题静态着色，行高亮、diff、行号与复制按钮齐备。</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12.5 9 5 9-5M3 17l9 5 9-5"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/guide/configuration">壳层即 Web Components</a></h3><p class="home-feat-desc">顶栏、侧栏、页内目录与主题三态由 oas-ui 驱动，跨框架通用。</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/guide/deployment">Pagefind 静态全文搜索</a></h3><p class="home-feat-desc">索引在构建期生成，支持多语言分语言检索，无需搜索服务端。</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.6 5.5 3.6 9S14.5 18.5 12 21c-2.5-2.5-3.6-5.5-3.6-9S9.5 5.5 12 3Z"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/guide/configuration">多语言与 RTL 一等公民</a></h3><p class="home-feat-desc">locales 路由与 17 种内置界面词表，RTL 布局自动镜像方向。</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9L12 3Z"/><path d="M19 3v3M17.5 4.5h3"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/guide/deployment">SEO 与 AI 友好内置</a></h3><p class="home-feat-desc">canonical、Open Graph、JSON-LD、sitemap 与 llms.txt 自动产出。</p></article></section>
+<footer class="home-footer"><div class="home-f-brand-col"><div class="home-f-brand-row"><img src="/logo.svg" alt="" width="24" height="24"><strong>OASPress</strong></div><p class="home-f-desc">原生、框架无关的文档站框架</p><p class="home-f-copy">MIT License · © 2026 OASPress</p></div><div class="home-f-col"><h3>指南</h3><a href="/guide/getting-started">快速开始</a><a href="/guide/configuration">配置参考</a><a href="/guide/authoring">页面编写</a></div><div class="home-f-col"><h3>示例</h3><a href="/components/demo">组件演示</a><a href="/custom-page">自定义页面</a><a href="https://oas-ui.dev/" target="_blank" rel="noopener noreferrer">oas-ui 组件库</a></div><div class="home-f-col"><h3>更多</h3><a href="https://github.com/openappsys/oaspress" target="_blank" rel="noopener noreferrer">GitHub</a><a href="/guide/deployment">构建与部署</a><a href="/llms.txt">llms.txt</a></div></footer>
+</div>
 
-oaspress 是一个**原生、框架无关**的文档站框架：输入 markdown，输出静态 HTML + 原生
-Web Components（壳层由 [oas-ui](https://oas-ui.dev/) 组件构成），客户端零框架运行时。
-
-## 特性
-
-- **markdown 进、静态 HTML 出**：构建期完成全部渲染，前端不加载 markdown 解析器；
-- **构建期代码高亮**：代码围栏由 Shiki 在构建时高亮为静态 HTML（浅色 / 暗色双主题），
-  支持行高亮 / 行聚焦 / diff 标记 / 行号与复制按钮（语法见[组件演示](/components/demo)）；
-- **标题锚点**：h2 / h3 自动加 id，悬停浮现锚点链接，点击直达本节；
-- **内容容器**：`::: tip / warning / danger / details` 渲染为 oas-ui 提示与折叠组件；
-- **壳层即组件**：顶栏、侧栏、页内目录、面包屑、主题三态（跟随系统 / 浅色 / 深色）、
-  版本徽标、回到顶部全部是 oas-ui 自定义元素或主题 token 样式；
-- **自定义页面**：content 目录里的 `.html` 文件直接作为页面，套同一壳层并参与路由与侧栏；
-- **SEO 与发现性**：构建期补全 canonical / Open Graph（含 `og:image` 分享图）/ Twitter card /
-  JSON-LD（WebPage + WebSite + BreadcrumbList 面包屑），产出 `sitemap.xml`、`robots.txt`
-  与 `llms.txt` / `llms-full.txt` / 每页 markdown 镜像（见[配置参考](/guide/configuration)与[构建与部署](/guide/deployment)）。
-
-::: tip 本仓库本地预览
-在仓库根目录运行 `pnpm dev`，浏览器打开 `http://localhost:4180` 即可预览本站；
-改任何 `.md` 文件，当前页面会原地热更新（保留滚动位置，不整页刷新），
-dev 下站内搜索同样可用（索引在后台自动重建）。从零搭自己的站点见[快速开始](/guide/getting-started)。
-:::
-
-::: details 它是怎么工作的
-构建流程分三步：扫描内容目录的 markdown → markdown-it 渲染（标题锚点、容器、
-构建期高亮）→ 套 layout 模板写出 `dist`。客户端资源由 Vite 打包，产物只有
-静态 HTML / CSS / 少量原生 TS 模块。
-:::
-
-## 下一步
-
-- [快速开始](/guide/getting-started)：安装依赖、准备模板资产、第一份配置与 CLI 用法。
-- [配置参考](/guide/configuration)：`DocsConfig` 全部字段、骨架、间距、多语言与 SEO 选项。
-- [页面编写](/guide/authoring)：frontmatter、内容容器、代码块语法、示例块与页面脚本。
-- [构建与部署](/guide/deployment)：产物清单、SEO / llms 文件与 GitHub Pages / Nginx 部署。
-- [组件演示](/components/demo)：容器、代码块与组件交互的完整演示样例。
+<script type="module" src="/assets/scripts/home-copy.ts"></script>

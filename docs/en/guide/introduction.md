@@ -1,0 +1,42 @@
+---
+title: 'Introduction'
+description: oaspress — a native, framework-agnostic docs site framework
+---
+
+# Introduction
+
+oaspress is a **native, framework-agnostic** docs site framework: markdown in,
+static HTML + native Web Components out (the shell is built from
+[oas-ui](https://oas-ui.dev/) components), with a zero-framework client runtime.
+
+## Features
+
+- **Markdown in, static HTML out**: everything renders at build time — no
+  markdown parser ships to the browser;
+- **Build-time code highlighting**: fenced code blocks are highlighted by Shiki
+  at build time (light / dark dual theme), with line highlight / line focus /
+  diff marks / line numbers and a copy button (see the
+  [component demo](/en/components/demo));
+- **Content containers**: `::: tip / warning / danger / details` render as
+  oas-ui alert and collapsible components;
+- **The shell is components**: top bar, sidebar, on-page TOC, breadcrumb,
+  theme switch and back-to-top are all oas-ui custom elements;
+- **Custom pages**: `.html` files in the content directory become pages with
+  the same shell, routing and sidebar behavior;
+- **SEO and discoverability**: canonical / Open Graph / Twitter card / JSON-LD
+  at build time, plus `sitemap.xml`, `robots.txt`, `llms.txt`, `llms-full.txt`
+  and per-page markdown mirrors (see [Build & deployment](/en/guide/deployment)).
+
+::: tip Multi-language
+This site serves Simplified Chinese at `/` and English under `/en`.
+The language switcher in the top bar navigates between translations via the
+SPA router.
+:::
+
+## Next steps
+
+- [Getting started](/en/guide/getting-started): dependencies, template assets, first config, and CLI.
+- [Configuration reference](/en/guide/configuration): every `DocsConfig` field, layout, spacing, and locales.
+- [Writing pages](/en/guide/authoring): frontmatter, containers, code syntax, demo blocks, and page scripts.
+- [Build & deployment](/en/guide/deployment): output files, SEO / llms, and GitHub Pages / Nginx hosting.
+- [Component demo](/en/components/demo): live containers, code blocks, and component interactions.

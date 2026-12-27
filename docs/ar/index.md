@@ -1,41 +1,32 @@
 ---
-title: مقدمة
-description: oaspress — إطار عمل لمواقع التوثيق، أصيل ومستقل عن الأطر
+title: 'OASPress'
+titleTemplate: false
+description: 'oaspress — إطار عمل لمواقع التوثيق، أصيل ومستقل عن الأطر'
+layout: home
+sidebar: false
+footer: false
+prev: false
+next: false
 ---
 
-# مكتبة oaspress
+<div class="home-landing">
+<section class="home-b-hero" aria-labelledby="home-b-title">
+<div class="home-b-copy">
+<h1 class="home-b-title" id="home-b-title">إطار عمل أصيل ومستقل<br><span class="home-b-accent">لمواقع التوثيق</span></h1>
+<p class="home-b-lead">Markdown إلى HTML ثابت، دون أي إطار عمل على المتصفح.</p>
+<div class="home-b-install"><span class="home-b-prompt" aria-hidden="true">$</span><code class="home-b-cmd" id="home-install-cmd">pnpm add -D oaspress</code><button type="button" class="home-b-copybtn" id="home-install-copy" data-label="نسخ" data-done="تم النسخ" aria-describedby="home-install-cmd">نسخ</button></div>
+<div class="home-b-ctas"><a class="home-b-btn-primary" href="/ar/guide/introduction">مقدمة</a><a class="home-b-link" href="/guide/getting-started">البدء السريع</a></div>
+</div>
+<div class="home-b-visual">
+<div class="home-browser" role="group" aria-label="OASPress UI preview">
+<div class="b-bar"><span class="b-wdot" style="background:#ff5f57" aria-hidden="true"></span><span class="b-wdot" style="background:#febc2e" aria-hidden="true"></span><span class="b-wdot" style="background:#28c840" aria-hidden="true"></span><span class="b-url">oaspress.dev/guide/getting-started</span></div>
+<div class="b-body"><div class="b-side"><div class="t">OASPress</div><div class="i" style="font-weight:600;color:#e6eeff">الدليل</div><div class="i act">البدء السريع</div><div class="i">الإعدادات</div><div class="i">الصفحات</div></div><div class="b-main"><h4>البدء السريع</h4><p class="sub">Markdown إلى HTML ثابت.</p><div class="b-code"><div><span class="b-k">import</span> { defineConfig } <span class="b-k">from</span> <span class="b-s">'oaspress'</span></div><div> </div><div><span class="b-k">export default</span> defineConfig({</div><div>  title: <span class="b-s">'Docs'</span>,</div><div>  lang: <span class="b-s">'ar'</span></div><div>})</div></div></div><div class="b-toc"><div class="hd">محتويات الصفحة</div><div class="bar">البدء السريع</div><div>الإعدادات</div></div></div>
+</div>
+</div>
+</section>
+<div class="home-sec-head"><h2>المزايا</h2></div>
+<section class="home-feat-grid"><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12l1-8Z"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/guide/authoring">Markdown إلى HTML ثابت</a></h3><p class="home-feat-desc">يُبنى المحتوى أثناء البناء دون محلل Markdown أو إطار عمل في المتصفح.</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M13.5 4l-3 16"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/components/demo">تظليل الشيفرة بالبناء</a></h3><p class="home-feat-desc">تلوين ثابت للوضعين الفاتح والداكن مع تمييز الأسطر والنسخ.</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12.5 9 5 9-5M3 17l9 5 9-5"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/guide/configuration">هيكل من مكونات الويب</a></h3><p class="home-feat-desc">الشريط العلوي والقائمة الجانبية والفهرس وسمة الألوان من oas-ui.</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/guide/deployment">بحث Pagefind الثابت</a></h3><p class="home-feat-desc">فهرس نصي يُولّد أثناء البناء ويدعم عدة لغات دون خادم بحث.</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.6 5.5 3.6 9S14.5 18.5 12 21c-2.5-2.5-3.6-5.5-3.6-9S9.5 5.5 12 3Z"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/guide/configuration">تعدد اللغات و RTL</a></h3><p class="home-feat-desc">مسارات locales و 17 لغة واجهة مدمجة مع انعكاس تلقائي للاتجاه.</p></article><article class="home-feat-card"><div class="home-feat-top"><span class="home-ic-box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9L12 3Z"/><path d="M19 3v3M17.5 4.5h3"/></svg></span><span class="home-card-arrow" aria-hidden="true">↗</span></div><h3 class="home-feat-title"><a class="home-feat-link" href="/guide/deployment">SEO و llms مدمج</a></h3><p class="home-feat-desc">توليد canonical و Open Graph و sitemap و llms.txt تلقائيًا.</p></article></section>
+<footer class="home-footer"><div class="home-f-brand-col"><div class="home-f-brand-row"><img src="/logo.svg" alt="" width="24" height="24"><strong>OASPress</strong></div><p class="home-f-desc">إطار عمل لمواقع التوثيق</p><p class="home-f-copy">MIT License · © 2026 OASPress</p></div><div class="home-f-col"><h3>الدليل</h3><a href="/ar/guide/introduction">مقدمة</a><a href="/guide/getting-started">البدء السريع</a></div><div class="home-f-col"><h3>أمثلة</h3><a href="/components/demo">عروض المكونات</a><a href="https://oas-ui.dev/" target="_blank" rel="noopener noreferrer">مكتبة oas-ui</a></div><div class="home-f-col"><h3>المزيد</h3><a href="https://github.com/openappsys/oaspress" target="_blank" rel="noopener noreferrer">GitHub</a><a href="/llms.txt">llms.txt</a></div></footer>
+</div>
 
-oaspress إطار عمل لمواقع التوثيق، **أصيل ومستقل عن الأطر**: تدخل محتوى بصيغة
-Markdown وتحصل على صفحات HTML ثابتة مع مكونات ويب أصلية، دون أي إطار عمل
-على العميل. تدعم هذه الصفحة الكتابة **من اليمين إلى اليسار** تلقائيًا
-حسب لغة الصفحة.
-
-## المزايا
-
-- **Markdown إلى HTML ثابت**: يكتمل التصيير وقت البناء، ولا يحمّل المتصفح
-  أي محلّل Markdown؛
-- **تظليل الشيفرة وقت البناء**: ثيمان — فاتح وداكن — مع زر نسخ؛
-- **دعم الاتجاه RTL**: تُضبط سمة `dir` على عنصر `html` وفق اللغة
-  (العربية / العبرية / الفارسية وغيرها)، وتنقلب الأعمدة والحدود
-  تلقائيًا عبر خصائص CSS المنطقية؛
-- **حافظة مكوّنات أصلية**: الشريط العلوي والقائمة الجانبية وكل مكون آخر
-  هي عناصر مخصّصة أصلية.
-
-::: tip ابدأ سريعًا
-شغّل الأمر `pnpm dev` في جذر المستودع ثم افتح المتصفح على المنفذ 4180؛
-أي تعديل على ملف `.md` يُحدّث الصفحة في مكانها دون إعادة تحميل كاملة،
- والبحث داخل الموقع يعمل في وضع التطوير أيضًا.
-:::
-
-## مثال شيفرة
-
-تبقى كتل الشيفرة باتجاه LTR حتى في الصفحات ذات الاتجاه RTL، لأن
-الشيفرات البرمجية تُقرأ عادةً بالاتجاه اللاتيني:
-
-```ts
-export function greet(name: string): string {
-  return `مرحبًا، ${name}!`
-}
-
-greet('العالم') // "مرحبًا، العالم!"
-```
+<script type="module" src="/assets/scripts/home-copy.ts"></script>

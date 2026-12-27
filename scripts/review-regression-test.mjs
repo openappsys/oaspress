@@ -224,7 +224,8 @@ export async function search(term) {
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
     const page = await ctx.newPage()
-    await page.goto(`${base}/`, { waitUntil: 'networkidle' })
+    // 出发页用带侧栏的文档页（门面首页侧栏隐藏，真鼠标点侧栏链接须在文档页上进行）
+    await page.goto(`${base}/guide/introduction`, { waitUntil: 'networkidle' })
     await page.evaluate(() => { window.__altKeep = '1' })
     await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/guide/getting-started"]')
     await page.waitForFunction(() => location.pathname === '/guide/getting-started' && document.querySelector('main h1') !== null, null, { timeout: 10000 })

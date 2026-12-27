@@ -137,6 +137,30 @@ async function main() {
     await page.goto(`${base}/`, { waitUntil: 'load', timeout: 20_000 })
     await page.waitForTimeout(900)
     check('首页标题非空', (await page.title()).trim() !== '', await page.title())
+    const homeFacade = await page.evaluate(() => ({
+      title: document.title,
+      layout: document.body.getAttribute('data-layout'),
+      sidebar: document.body.getAttribute('data-sidebar'),
+      toc: document.body.getAttribute('data-toc'),
+      footer: document.body.getAttribute('data-footer'),
+      h1Count: document.querySelectorAll('main h1').length,
+      h1Text: document.querySelector('main h1')?.textContent ?? '',
+      sidebarColDisplay: (() => {
+        const col = document.querySelector('.docs-sidebar-col')
+        return col === null ? '' : getComputedStyle(col).display
+      })(),
+    }))
+    check(
+      '门面首页：title=OASPress、data-layout=home + sidebar/toc/footer off、唯一 H1 门面大标题、侧栏列隐藏',
+      homeFacade.title === 'OASPress' && homeFacade.layout === 'home' && homeFacade.sidebar === 'off' &&
+        homeFacade.toc === 'off' && homeFacade.footer === 'off' && homeFacade.h1Count === 1 &&
+        homeFacade.h1Text.includes('文档站框架') && homeFacade.sidebarColDisplay === 'none',
+      JSON.stringify(homeFacade),
+    )
+
+    // 侧栏交互移到带侧栏的文档页（门面首页侧栏隐藏）：<oas-sidenav> 完成原位接管增强
+    await page.goto(`${base}/guide/introduction`, { waitUntil: 'load', timeout: 20_000 })
+    await page.waitForTimeout(900)
     const sidenav = await page.evaluate(() => {
       const nav = document.getElementById('docs-nav-desktop')
       return {
@@ -163,13 +187,13 @@ async function main() {
 
     // 浏览器后退 → 回原路由且内容还原（popstate 走 SPA 重载）
     await page.goBack()
-    await page.waitForFunction(() => location.pathname === '/' && document.querySelector('main h1')?.textContent?.trim() === 'OASPress', null, { timeout: 15_000 })
+    await page.waitForFunction(() => location.pathname === '/guide/introduction' && document.querySelector('main h1')?.textContent?.trim() === '介绍', null, { timeout: 15_000 })
     const backState = await page.evaluate(() => ({
       path: location.pathname,
       h1: document.querySelector('main h1')?.textContent?.trim() ?? '',
       markerKept: window.__ffMark === 'kept',
     }))
-    check('浏览器后退回原路由（/ 且 H1 还原为「OASPress」）', backState.path === '/' && backState.h1 === 'OASPress', JSON.stringify(backState))
+    check('浏览器后退回原路由（/guide/introduction 且 H1 还原为「介绍」）', backState.path === '/guide/introduction' && backState.h1 === '介绍', JSON.stringify(backState))
 
     // 等在途 ViewTransition 完全结束再整页跳转（对齐真实用户「看完一拍过渡再离开」
     // 的节奏）：过渡进行中发生整页导航会拆除文档，Firefox 会以 InvalidStateError

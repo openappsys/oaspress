@@ -46,7 +46,7 @@ export default {
     {
       text: '指南',
       items: [
-        { text: '介绍', link: '/' },
+        { text: '介绍', link: '/guide/introduction' },
         { text: '快速开始', link: '/guide/getting-started' },
         { text: '配置参考', link: '/guide/configuration' },
         { text: '页面编写', link: '/guide/authoring' },
@@ -102,7 +102,7 @@ export default {
         {
           text: 'Guide',
           items: [
-            { text: 'Introduction', link: '/' },
+            { text: 'Introduction', link: '/guide/introduction' },
             { text: 'Getting started', link: '/guide/getting-started' },
             { text: 'Configuration reference', link: '/guide/configuration' },
             { text: 'Writing pages', link: '/guide/authoring' },
@@ -123,7 +123,7 @@ export default {
       lang: 'ar',
       description: 'موقع توضيحي لإطار عمل مواقع التوثيق الأصيل المستقل عن الأطر',
       nav: [{ text: 'الرئيسية', link: '/' }],
-      sidebar: [{ text: 'الدليل', items: [{ text: 'مقدمة', link: '/' }] }],
+      sidebar: [{ text: 'الدليل', items: [{ text: 'الرئيسية', link: '/' }, { text: 'مقدمة', link: '/guide/introduction' }] }],
       footer: {
         text: 'موقع OASPress التوضيحي · بلا أطر عمل على العميل',
       },
