@@ -26,7 +26,11 @@ export const SUITES = [
   { name: 'dev-hot', file: 'tests/dev-hot.test.mjs' },
   { name: 'dev-config-reload', file: 'tests/dev-config-reload.test.mjs' },
   { name: 'host-binding', file: 'tests/host-binding.test.mjs' },
-  { name: 'preview-interaction', file: 'tests/preview-interaction.test.mjs' },
+  { name: 'shell-layout', file: 'tests/shell-layout.test.mjs' },
+  { name: 'content-markdown', file: 'tests/content-markdown.test.mjs' },
+  { name: 'nav-search', file: 'tests/nav-search.test.mjs' },
+  { name: 'misc-interactions', file: 'tests/misc-interactions.test.mjs' },
+  { name: 'home-landing', file: 'tests/home-landing.test.mjs' },
   { name: 'image-preview', file: 'tests/image-preview.test.mjs' },
   { name: 'perf-budget', file: 'tests/perf-budget.test.mjs' },
   { name: 'node-compat', file: 'tests/node-compat-smoke.test.mjs' },
@@ -56,7 +60,7 @@ export function parseArgs(argv) {
     if (arg === '--skip') {
       const value = argv[i + 1]
       if (value === undefined || value === '') {
-        throw new Error('--skip 需要一个子串参数，例如：--skip preview')
+        throw new Error('--skip 需要一个子串参数，例如：--skip pack')
       }
       skips.push(value)
       i++

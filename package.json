@@ -25,7 +25,6 @@
     "test:pack": "node tests/pack-smoke.test.mjs",
     "test:page-meta": "node tests/page-meta.test.mjs",
     "test:dead-links": "node tests/dead-links.test.mjs",
-    "test:preview": "node tests/preview-interaction.test.mjs",
     "test:image": "node tests/image-preview.test.mjs",
     "test:hot": "node tests/dev-hot.test.mjs",
     "test:host": "node tests/host-binding.test.mjs",

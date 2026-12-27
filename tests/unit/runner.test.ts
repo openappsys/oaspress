@@ -93,18 +93,18 @@ describe('runSuites 失败不中断', () => {
 describe('filterSuites / parseArgs', () => {
   const suites = [
     { name: 'dev-hot', file: 'tests/dev-hot.test.mjs' },
-    { name: 'preview-interaction', file: 'tests/preview-interaction.test.mjs' },
+    { name: 'nav-search', file: 'tests/nav-search.test.mjs' },
     { name: 'versions', file: 'tests/versions.test.mjs' },
   ]
 
   it('按 name 子串排除对应套件，其余保留顺序不变', () => {
-    const filtered = filterSuites(suites, ['preview'])
+    const filtered = filterSuites(suites, ['nav-search'])
     expect(filtered.map((suite) => suite.name)).toEqual(['dev-hot', 'versions'])
   })
 
   it('按 file 子串同样可排除；多个 --skip 子串并集生效', () => {
-    expect(filterSuites(suites, ['dev-hot.test.mjs']).map((suite) => suite.name)).toEqual(['preview-interaction', 'versions'])
-    expect(filterSuites(suites, ['dev-hot', 'versions']).map((suite) => suite.name)).toEqual(['preview-interaction'])
+    expect(filterSuites(suites, ['nav-search.test.mjs']).map((suite) => suite.name)).toEqual(['dev-hot', 'versions'])
+    expect(filterSuites(suites, ['dev-hot', 'versions']).map((suite) => suite.name)).toEqual(['nav-search'])
   })
 
   it('空 skip 列表返回全部；parseArgs 解析多次 --skip 与 --list', () => {
@@ -116,13 +116,17 @@ describe('filterSuites / parseArgs', () => {
     expect(() => parseArgs(['--bogus'])).toThrowError(/未知参数/)
   })
 
-  it('正式 SUITES 清单：19 个套件、顺序固定、文件真实存在、无重名', () => {
+  it('正式 SUITES 清单：23 个套件、顺序固定、文件真实存在、无重名', () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
     const expectedFiles = [
       'tests/dev-hot.test.mjs',
       'tests/dev-config-reload.test.mjs',
       'tests/host-binding.test.mjs',
-      'tests/preview-interaction.test.mjs',
+      'tests/shell-layout.test.mjs',
+      'tests/content-markdown.test.mjs',
+      'tests/nav-search.test.mjs',
+      'tests/misc-interactions.test.mjs',
+      'tests/home-landing.test.mjs',
       'tests/image-preview.test.mjs',
       'tests/perf-budget.test.mjs',
       'tests/node-compat-smoke.test.mjs',
@@ -139,7 +143,7 @@ describe('filterSuites / parseArgs', () => {
       'tests/demo-search.test.mjs',
       'tests/brand-logo.test.mjs',
     ]
-    expect(SUITES).toHaveLength(19)
+    expect(SUITES).toHaveLength(23)
     expect(SUITES.map((suite) => suite.file)).toEqual(expectedFiles)
     expect(new Set(SUITES.map((suite) => suite.name)).size).toBe(SUITES.length)
     for (const suite of SUITES) {

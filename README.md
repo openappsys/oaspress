@@ -168,8 +168,8 @@ pnpm test:a11y  # axe 全页无障碍门禁（light / dark 等）
   （默认套件保持 Chromium 单浏览器，零 Firefox 依赖），由本命令与独立 CI job 跑。
 
 主要 `test:*` 子命令（全部子套件均收录在聚合 runner 清单里，可单独跑）：
-`test:hot`（dev 热更新）、`test:config-reload`（配置热重载）、`test:preview`
-（preview 交互）、`test:markdown`（markdown 扩展语法）、`test:page-meta`
+`test:hot`（dev 热更新）、`test:config-reload`（配置热重载）、`test:markdown`
+（markdown 扩展语法）、`test:page-meta`
 （页面元信息）、`test:dead-links`（死链）、`test:review`（审核回归）、
 `test:i18n`（多语言）、`test:plugins`（生命周期插件）、`test:versions`
 （多版本文档）、`test:pack`（npm pack 安装冒烟）、`test:node-compat`

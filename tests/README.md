@@ -9,8 +9,9 @@ tests/
 ├── unit/                    # vitest 单元测试（框架纯函数，vitest.config.mts 仅收集此处）
 ├── *.test.mjs               # 独立可跑的 e2e / 构建校验套件（Node 直跑，无测试 runner 依赖）
 ├── run-test-suites.mjs      # e2e 聚合器（pnpm test:e2e / pnpm test 的入口，SUITES 为唯一清单）
-├── helpers/                 #（预留）共享件抽取位：批次 2 拆 preview-interaction 单体时落地
-└── tmp-preview-shots/       # 截图产物目录（已 gitignore，套件运行时自写）
+├── helpers/                 # 共享件：spawn-docs.mjs（preview server 进程管理）/ assert.mjs
+│                            #  （check 计数与汇总）/ browser.mjs（chromium、axe 标签、剪贴板 context）
+└── tmp-preview-shots/       # 截图产物目录（已 gitignore，套件运行时自写 <suite>/ 子目录）
 ```
 
 ## 约定
@@ -26,7 +27,5 @@ tests/
 
 ## 已记录的技术债（后续工程卫生批次）
 
-1. `preview-interaction.test.mjs`（4000+ 行 / 多主题）按被测域拆分为多个套件，并把各套件重复的
-   spawn / waitFor / check / axe 常量等公共逻辑抽入 `tests/helpers/`。
-2. 评估引入标准 runner 的 projects/workspace 配置以替代手写聚合器（保持 runner-agnostic
+1. 评估引入标准 runner 的 projects/workspace 配置以替代手写聚合器（保持 runner-agnostic
    的目录约定不变）。
