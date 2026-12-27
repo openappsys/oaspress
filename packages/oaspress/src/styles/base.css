@@ -585,6 +585,31 @@ oas-sidenav[data-docs-nav='drawer'] {
 
 /* ── 目录（右栏） ─────────────────────────────────────── */
 
+/* 连续轨道：.docs-toc 是 sticky 定位元素，直接作为绝对定位伪元素的包含块。
+   竖线从「本页目录」标题行顶起、贯通到最下面一条目录的盒底——标题行与目录条目
+   同属一条轨道，不再是只贴条目侧面的短竖线；行首侧起画（LTR 物理 left，RTL 经
+   inset-inline-start 自动镜像到物理右端），标题与条目文字以行首内距退开竖线、
+   同列对齐在其右侧。空目录（无子节点）时 aside 高度为 0、伪元素高度为 0 不绘制；
+   data-toc=off 下整栏 display:none 同样不绘制。 */
+.docs-toc::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  inset-inline-start: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--oas-color-border);
+  pointer-events: none;
+}
+
+/* 组件 shadow 内自带的列表轨道只覆盖条目列表高度、且坐标与外层轨道重合——隐藏它，
+   避免与外层连续轨道叠成双线；活动墨水条（.ink）坐标与外层轨道一致且绘制层级更高，
+   仍精准叠在轨道上移动 */
+oas-anchor.docs-anchor::part(nav)::before {
+  display: none;
+}
+
 .docs-toc {
   position: sticky;
   top: calc(var(--docs-topbar-height) + 24px);
@@ -595,8 +620,8 @@ oas-sidenav[data-docs-nav='drawer'] {
   font-weight: 600;
   color: var(--oas-color-text-secondary);
   margin-bottom: 8px;
-  /* 行首侧留出与轨道竖线的呼吸距离（16px）：标题文字与一级条目文字对齐，
-     轨道顶端（标题盒底之下起画）不再顶到标题文字；RTL 自动镜像 */
+  /* 行首侧退开竖线 16px：标题文字与一级条目文字（列表 8px 外距 + 链接 8px 内距）
+     同列对齐在轨道右侧，标题行顶即轨道起点；RTL 自动镜像 */
   margin-inline-start: var(--oas-space-4);
 }
 
