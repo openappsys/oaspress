@@ -236,7 +236,7 @@ For components outside that list (e.g. `<oas-switch>`), import the subpath from 
 `<oaspress-demo>` is registered by the framework's client runtime (source capture happens at build time; the runtime renders the header with a "View source / Hide source" toggle, and source blocks load `oas-code` on demand). Sites built on this framework can use it directly; sites with a fully custom entry that never calls `bootDocsClient()` won't get it.
 :::
 
-**Opening and closing tags must each be on their own line** (content lines are unrestricted; mentioning the tag in inline code in prose is never mistaken for a block):
+The opening and closing tags support three forms — **each on its own line** (the classic block form), **paired on one line**, and **mixed across lines** (either side may follow prose; text before the opening tag and after the closing tag is preserved verbatim). Mentioning the tag in inline code or fenced code blocks is never mistaken for a block:
 
 - Supports `title="..."`; the element adds a header bar and a "View source / Hide source" toggle.
 - The "View source" panel loads lazily: the HTML source is rendered by `oas-code` (with copy support).
@@ -310,7 +310,7 @@ At build time (in `dev` Vite serves them directly as modules), the framework:
 
 1. Scans rendered `<script ... src="...">` tags in body HTML and collects only those with a `/` start (not `//`), an extension of `.ts` / `.mts` / `.js` / `.mjs`, and a real file inside `contentDir` (path-traversal safe);
 2. Bundles them as additional Vite entry points alongside the client entry (built-in runtime or a site-provided `assets/client.ts`), merging any extracted CSS into that page's `<head>` (deduplicated);
-3. Rewrites the page's `src` to the hashed asset's page-relative URL (matching exact `src="..."` / `src='...'` text; unmatched absolute paths are left untouched).
+3. Rewrites the `src` **inside real `<script>` open tags** to the hashed asset's page-relative URL (original quote style preserved; escaped display text in fenced / inline code and HTML comments are left untouched), while unmatched absolute paths are left untouched.
 
 Runtime behavior notes:
 
@@ -319,7 +319,7 @@ Runtime behavior notes:
 - **SPA revival**: after navigation the script re-executes as the content area is rebuilt — external module scripts get a `?oas-revive=N` query string to bypass the browser's "top-level module code runs only once per document" cache (classic external scripts already run on every insertion).
 
 ::: tip Showing script tags as text in HTML body
-Inside fenced code blocks `<script src="...">` is escaped to `&lt;script` and never triggers script collection. If you write literal `<script src="...">` text directly in an HTML body (outside code), write quotes as `&quot;` (for example `<script src=&quot;/assets/scripts/x.ts&quot;>`) so the exact-text `src` rewrite at build time doesn't mistake it for a real script tag.
+No escaping tricks are needed to show script tag syntax: fenced code blocks and inline code are escaped, entity-escaped writing inside block-level HTML (for example `<code>&lt;script src="/assets/scripts/x.ts"&gt;</code>`) and HTML comments are never rewritten at build time — only the `src` inside a real `<script>` open tag is replaced with the artifact path.
 :::
 
 Page scripts are subject to the same `'@oas-ui/ui'` barrel-import guard unless `allowBarrelImport` is enabled. Prefer local variables or an IIFE inside inline scripts because scripts re-run whenever their page nodes are inserted again.

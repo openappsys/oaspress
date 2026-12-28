@@ -19,7 +19,6 @@ The following three items are candidate directions for later milestones and are 
 
 Below is the honest list for the current implementation. Each entry includes a workaround; some are covered in more detail on their guide pages.
 
-- **`<oaspress-demo>` tags must own their line**: the opening and closing tags each need their own line (content lines in between are unrestricted; mentioning the tag name in inline prose is unaffected).
 - **Narrow-screen top-bar trade-offs**: the version badge auto-hides at ≤768px (keeps the top bar uncluttered); mobile navigation is unified as the top-bar menu button + drawer, and the desktop sidebar hides.
 - **Multi-version `prefix` naming**: avoid clashing with top-level main-content path segments (if the main content already has `v0.9.md` or a `v0.9/` directory, same-named routes resolve to the version directory first).
 - **The top-bar menu button has no `aria-controls`**: under the multi-locale + mobile drawer architecture, the drawer panel is portaled away when open, and with `aria-controls` axe would flag it as invalid; open / closed state is expressed by `aria-expanded`.
@@ -30,7 +29,6 @@ Below is the honest list for the current implementation. Each entry includes a w
 - **Multi-locale fallbacks and dead links**: a prefixed locale's `sidebar` falls back to the top-level config by default, which turns untranslated pages into broken links — give each locale its own sidebar explicitly; the build-time dead-link check blocks them by default at `build`, with `ignoreDeadLinks` for genuine exceptions. When the current route has no counterpart translation, switching language lands on the target locale's home page. The built-in UI strings cover 17 languages; uncovered languages fall back to English (overridable with `ui`), and content copy remains the site's responsibility (see [i18n & RTL](/en/guide/i18n)).
 - **Must be served over HTTP**: build asset references use page-relative paths and page-to-page routes use site-root-absolute paths — double-clicking files open over `file://` shows the static HTML, but component scripts and route jumps need an HTTP server (browsers restrict module scripts under `file://` by CORS); use `oaspress preview` or any static server (see [Build & deployment](/en/guide/deployment)).
 - **dev first-frame styles are composed from `/docs.css`**: theme tokens → optional fallback / skins / glass skin styles (spliced in if the theme package exports that subpath, skipped otherwise) → the package baseline styles → optional site `assets/site.css` — same order and content as the build's stylesheet artifact.
-- **Page-level script `src` rewriting matches exact text**: when body documentation needs to show the original syntax, write the quotes as `&quot;` entities — otherwise the literal tag is rewritten to the artifact path along with real tags (see [Writing pages](/en/guide/authoring)).
 
 ## What's next
 

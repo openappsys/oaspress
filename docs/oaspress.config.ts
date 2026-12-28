@@ -135,10 +135,13 @@ export default {
         {
           text: 'الدليل',
           items: [
-            { text: 'الرئيسية', link: '/' },
             { text: 'مقدمة', link: '/guide/introduction' },
+            { text: 'البدء السريع', link: '/guide/getting-started' },
+            { text: 'مرجع الإعدادات', link: '/guide/configuration' },
+            { text: 'كتابة الصفحات', link: '/guide/authoring' },
             { text: 'تعدد اللغات و RTL', link: '/guide/i18n' },
             { text: 'البحث في الموقع', link: '/guide/search' },
+            { text: 'البناء والنشر', link: '/guide/deployment' },
             { text: 'إمكانية الوصول', link: '/guide/accessibility' },
             { text: 'خارطة الطريق', link: '/guide/roadmap' },
           ],
