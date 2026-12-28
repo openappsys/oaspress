@@ -98,7 +98,8 @@ export function buildPageJsonLd(input: {
 }
 
 export interface SeoHeadInput {
-  config: DocsConfig
+  /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
+  config: DocsConfig & { title: string }
   /** 页面路由（`/`、`/components/demo`、`/en`）。 */
   route: string
   /** 完整页面标题（与 `<title>` 一致，含站点后缀）。 */
@@ -252,7 +253,7 @@ export interface LlmsFullPageEntry extends LlmsPageEntry {
 }
 
 /** llms 头部标题 / 描述：`llms` 为对象时允许覆盖站点 title / description。 */
-function llmsHeaderMeta(config: DocsConfig): { title: string; description: string } {
+function llmsHeaderMeta(config: DocsConfig & { title: string }): { title: string; description: string } {
   const override = typeof config.llms === 'object' ? config.llms : undefined
   return {
     title: override?.title ?? config.title,
@@ -367,7 +368,7 @@ function groupLlmsBySections<T extends LlmsPageEntry>(
  * 多语言时传入 sections：每语言一节 `## 语言 (lang)`，组标题降为 `###`。
  */
 export function buildLlmsTxt(
-  config: DocsConfig,
+  config: DocsConfig & { title: string },
   pages: LlmsPageEntry[],
   sections?: LlmsLocaleSection[],
 ): string {
@@ -393,7 +394,7 @@ export function buildLlmsTxt(
  * 供大上下文消费方一次取全站内容。
  */
 export function buildLlmsFullTxt(
-  config: DocsConfig,
+  config: DocsConfig & { title: string },
   pages: LlmsFullPageEntry[],
   sections?: LlmsLocaleSection[],
 ): string {

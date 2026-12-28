@@ -191,15 +191,17 @@ function normalizePlugins(raw: unknown): DocsConfig['plugins'] | undefined {
 }
 
 export interface LoadedConfig {
-  config: DocsConfig
+  /** 归一化配置（`title` 经 normalizeUserConfig 兜底必为字符串）。 */
+  config: DocsConfig & { title: string }
   /** 配置文件所在目录（contentDir / outDir 的基准）。 */
   configDir: string
   /** 配置文件及其本地 import 依赖文件清单（绝对路径，供 dev 监听配置依赖变更） */
   dependencies?: string[]
 }
 
-/** 校验并补齐配置默认值（纯函数，供配置加载与热重载共用同一校验口径）。 */
-export function normalizeUserConfig(raw: unknown): DocsConfig {
+/** 校验并补齐配置默认值（纯函数，供配置加载与热重载共用同一校验口径）。
+ * 返回类型收窄：`title` 在此兜底（缺省 `'文档站'`），下游链路拿到的 title 必为字符串。 */
+export function normalizeUserConfig(raw: unknown): DocsConfig & { title: string } {
   const user = raw as Partial<DocsConfig> | undefined
   if (!user || typeof user !== 'object' || !Array.isArray(user.sidebar)) {
     throw new Error('配置文件需 default 导出对象，且必须包含 sidebar 数组')
@@ -207,7 +209,7 @@ export function normalizeUserConfig(raw: unknown): DocsConfig {
   if (user.locales !== undefined && (typeof user.locales !== 'object' || Array.isArray(user.locales) || user.locales === null)) {
     throw new Error('locales 必须是对象（key 为 URL 前缀段，`root` 表示默认语言）')
   }
-  const config: DocsConfig = {
+  const config: DocsConfig & { title: string } = {
     title: user.title ?? '文档站',
     description: user.description,
     lang: user.lang ?? 'zh-CN',

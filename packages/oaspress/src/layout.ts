@@ -271,7 +271,8 @@ export interface PageAssets {
 }
 
 export interface LayoutInput extends RenderedPage {
-  config: DocsConfig
+  /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
+  config: DocsConfig & { title: string }
   assets: PageAssets
   pager: { prev: PagerLink | null; next: PagerLink | null }
   /** 覆盖正文内容（如 404 页）：直接替换 bodyHtml 渲染。 */

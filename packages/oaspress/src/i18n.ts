@@ -191,8 +191,9 @@ export function localeHomeRoute(locale: ResolvedLocale): string {
 
 /* ── locale 生效配置（回退顶层 + 链接加前缀）────────────────── */
 
-/** locale 生效的站点标题（顶栏 / 页面 title 后缀 / og:site_name）。 */
-export function effectiveTitle(locale: ResolvedLocale, config: DocsConfig): string {
+/** locale 生效的站点标题（顶栏 / 页面 title 后缀 / og:site_name）。
+ * config 收窄为含 title 的归一化形态（normalizeUserConfig 兜底后 title 必为字符串）。 */
+export function effectiveTitle(locale: ResolvedLocale, config: DocsConfig & { title: string }): string {
   return locale.title ?? config.title
 }
 

@@ -256,8 +256,12 @@ export function versionInnerLink(prefix: string, link: string): string {
  * root 下 `/{prefix}/x`、en 下 `/en/{prefix}/x` 的完整链接（复用现有管线）。
  * 顶栏 `nav` / `footer` 保持原样指向主站页面（用户随时可回主站）。
  * 仅本地版本可调用（外链版本不在本地构建路由）；`item.prefix` 缺失返回 null。
+ * 入参收窄为含 title 的归一化配置（title 随展开原样保留，返回类型同步收窄）。
  */
-export function buildVersionConfigView(config: DocsConfig, item: VersionItem): DocsConfig | null {
+export function buildVersionConfigView(
+  config: DocsConfig & { title: string },
+  item: VersionItem,
+): (DocsConfig & { title: string }) | null {
   const prefix = item.prefix
   if (prefix === undefined) return null
   const base: SidebarGroup[] = item.sidebar ?? config.sidebar

@@ -11,12 +11,23 @@
  * body 中照常执行，`data-source`（HTML 源码）中去掉内联 script 标签避免
  * 重复展示。`src=` 外链脚本标签原样保留在 HTML 源码里（内容不在此展示）。
  *
- * 约定：开标签与闭标签必须各独占一行（块级元素写法）。这样行内正文里
- * 提及 `<oaspress-demo>`（如行内代码、说明文字）不会被误认为示例块开标签。
+ * 开闭标签形态（三种都识别）：
+ * - 独占行（经典块级写法）：开标签 / 闭标签各自独占一行；
+ * - 同行成对：`前文 <oaspress-demo …>内容</oaspress-demo> 后文`；
+ * - 跨行混排：开 / 闭任一侧不独占行（标签前的行文与闭标签后的行文原样保留）。
+ *
+ * 防误认护栏：行内代码 span（反引号奇偶粗判）与围栏代码块（``` / ~~~ 配对
+ * 跟踪）内的标签提及一律不识别；未闭合的示例块在文末按原文原样放回
+ * （行内提及不会被吞并），交由 markdown 原样输出。缩进代码块内的标签提及
+ * 不在护栏范围（与围栏形态在行级无法区分），但未闭合回填兜底保证无吞并。
  */
 
-const OPEN_LINE_RE = /^<oaspress-demo([^>]*)>[ \t]*$/
-const CLOSE_LINE_RE = /^[ \t]*<\/oaspress-demo>[ \t]*$/
+/** 开标签（行内出现也认）；捕获 1 = 属性串（可为空）。 */
+const OPEN_TAG_RE = /<oaspress-demo([^>]*)>/g
+/** 闭标签（无属性；行内出现也认）。 */
+const CLOSE_TAG_RE = /<\/oaspress-demo>/g
+/** 围栏代码块行：至多 3 个前导空格 + 3 个以上反引号 / 波浪号（可带 info 串）。 */
+const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 const PLACEHOLDER_RE = /<!--oaspress-demo:(\d+)-->/g
 
 /** 内联 script 标签（有标签体的）：<script 属性串>标签体</script>。 */
@@ -80,39 +91,135 @@ function splitScripts(
   }
 }
 
-/** 按行抽出全部 `<oaspress-demo>` 块，替换为占位注释。 */
+interface TagHit {
+  index: number
+  text: string
+  attrs: string
+}
+
+/**
+ * 在一行里找第一个不在行内代码 span 内的标签匹配（反引号奇偶粗判：匹配位置
+ * 之前的同行反引号为偶数个则视为不在 span 内；围栏态由调用方先行处理）。
+ */
+function findOutsideCode(line: string, pattern: RegExp): TagHit | null {
+  const re = new RegExp(pattern.source, 'g')
+  for (let m = re.exec(line); m !== null; m = re.exec(line)) {
+    let ticks = 0
+    for (let i = 0; i < m.index; i++) {
+      if (line[i] === '`') ticks++
+    }
+    if (ticks % 2 === 0) {
+      return { index: m.index, text: m[0], attrs: m[1] ?? '' }
+    }
+  }
+  return null
+}
+
+/** 产出示例块并写入占位注释（body 行去首尾空行）。 */
+function pushDemo(demos: DemoBlock[], out: string[], attrs: string, bodyLines: string[]): void {
+  const full = bodyLines.join('\n').replace(/^\n+/, '').replace(/\s+$/, '')
+  const { html, scriptSource, scriptLang } = splitScripts(full)
+  demos.push({
+    attrs: attrs.replace(/\sdata-source="[^"]*"/g, '').trim(),
+    source: full,
+    htmlSource: html,
+    scriptSource,
+    scriptLang,
+  })
+  out.push('', `<!--oaspress-demo:${demos.length - 1}-->`, '')
+}
+
+/** 处理「闭标签命中」：闭标签前残余入 body，闭标签后的行文原样保留为输出。 */
+function consumeClose(
+  line: string,
+  close: TagHit,
+  capture: { attrs: string; body: string[] },
+  demos: DemoBlock[],
+  out: string[],
+): void {
+  const before = line.slice(0, close.index).trim()
+  const after = line.slice(close.index + close.text.length)
+  if (before !== '') capture.body.push(before)
+  pushDemo(demos, out, capture.attrs, capture.body)
+  if (after.trim() !== '') out.push(after)
+}
+
+/**
+ * 按行抽出全部 `<oaspress-demo>` 块（独占行 / 同行成对 / 跨行混排三种形态），
+ * 替换为占位注释；围栏与行内代码内的标签提及不识别，未闭合时原文放回。
+ */
 export function extractDemoBlocks(source: string): ExtractedDemo {
   const demos: DemoBlock[] = []
   const out: string[] = []
-  let capture: { attrs: string; body: string[] } | null = null
+  let capture: { attrs: string; body: string[]; raw: string[] } | null = null
+  let pendingPrefix: string | null = null // 本捕获开标签前已单独输出的行文（未闭合回填时并回）
+  let fence: { char: string; len: number } | null = null
 
   for (const line of source.split(/\r?\n/)) {
-    if (capture === null) {
-      const open = line.match(OPEN_LINE_RE)
-      if (open) {
-        capture = { attrs: open[1].replace(/\sdata-source="[^"]*"/g, '').trim(), body: [] }
-        continue
+    // 围栏代码块（``` / ~~~ 配对跟踪）：围栏内一律不做标签识别，原样保留
+    const fenceLine = line.match(FENCE_LINE_RE)
+    if (fenceLine) {
+      const marker = fenceLine[1]!
+      const info = fenceLine[2]!.trim()
+      if (fence === null) {
+        fence = { char: marker[0]!, len: marker.length }
+      } else if (marker[0] === fence.char && marker.length >= fence.len && info === '') {
+        fence = null
       }
-      out.push(line)
-    } else if (CLOSE_LINE_RE.test(line)) {
-      const full = capture.body.join('\n').replace(/^\n+/, '').replace(/\s+$/, '')
-      const { html, scriptSource, scriptLang } = splitScripts(full)
-      demos.push({
-        attrs: capture.attrs,
-        source: full,
-        htmlSource: html,
-        scriptSource,
-        scriptLang,
-      })
-      out.push('', `<!--oaspress-demo:${demos.length - 1}-->`, '')
-      capture = null
-    } else {
-      capture.body.push(line)
+      ;(capture === null ? out : capture.body).push(line)
+      continue
     }
+    if (fence !== null) {
+      ;(capture === null ? out : capture.body).push(line)
+      continue
+    }
+
+    if (capture !== null) {
+      capture.raw.push(line)
+      const close = findOutsideCode(line, CLOSE_TAG_RE)
+      if (close) {
+        consumeClose(line, close, capture, demos, out)
+        capture = null
+      } else {
+        capture.body.push(line)
+      }
+      continue
+    }
+
+    const open = findOutsideCode(line, OPEN_TAG_RE)
+    if (!open) {
+      out.push(line)
+      continue
+    }
+    // 标签前的行文（含纯空白）原样保留为本行输出，保证未闭合回填时不重不漏
+    const prefix = open.index > 0 ? line.slice(0, open.index) : null
+    if (prefix !== null) out.push(prefix)
+    const rawOpen = line.slice(open.index) // 未闭合回填用：从开标签起的原文
+    // 同行成对：开标签后同一行直接出现闭标签（闭标签前的残余才是 body）
+    const close = findOutsideCode(line.slice(open.index + open.text.length), CLOSE_TAG_RE)
+    if (close) {
+      const capture = { attrs: open.attrs, body: [], raw: [rawOpen] }
+      consumeClose(line.slice(open.index + open.text.length), close, capture, demos, out)
+      continue
+    }
+    const rest = line.slice(open.index + open.text.length)
+    capture = {
+      attrs: open.attrs,
+      body: rest.trim() !== '' ? [rest] : [],
+      raw: [rawOpen],
+    }
+    pendingPrefix = prefix
   }
-  // 未闭合的示例块：按原文放回，交由 markdown 原样输出（M0 不做容错重写）
+  // 未闭合的示例块：开标签起的原文原样放回（行内提及不被吞并），交由 markdown 原样输出；
+  // 开标签前单独输出的行文并回原行，保证输出与输入逐字节一致
   if (capture !== null) {
-    out.push(`<oaspress-demo${capture.attrs ? ` ${capture.attrs}` : ''}>`, ...capture.body)
+    const rawOpen = capture.raw[0]!
+    if (pendingPrefix !== null && out.length > 0 && out[out.length - 1] === pendingPrefix) {
+      out[out.length - 1] = pendingPrefix + rawOpen
+      out.push(...capture.raw.slice(1))
+    } else {
+      out.push(...capture.raw)
+    }
   }
   return { md: out.join('\n'), demos }
 }

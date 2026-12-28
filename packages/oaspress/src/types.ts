@@ -464,8 +464,12 @@ export interface DocsPlugin {
 
 /** oaspress.config.ts 的 default 导出类型。 */
 export interface DocsConfig {
-  /** 站点标题（顶栏与页面 title 后缀）。 */
-  title: string
+  /**
+   * 站点标题（顶栏与页面 title 后缀）。配置缺省时由 `normalizeUserConfig`
+   * 兜底为 `'文档站'`；经配置加载链（`loadConfig` / `normalizeUserConfig`）得到的
+   * 配置 title 必为字符串（类型收窄为 `DocsConfig & { title: string }`）。
+   */
+  title?: string
   /** 全局默认描述（页面无 frontmatter description 时回退）。 */
   description?: string
   /** 页面 html lang，默认 zh-CN。 */

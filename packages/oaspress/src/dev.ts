@@ -143,7 +143,7 @@ function enqueueGlobalSearchJob<T>(job: () => Promise<T>): Promise<T> {
 
 /** 创建单代 Vite dev server：配置、语言表、高亮器与管线均为本代独立常量（不跨代共享可变渲染状态）。 */
 async function createSiteViteServer(
-  config: DocsConfig,
+  config: DocsConfig & { title: string },
   ctx: {
     configDir: string
     port: number
@@ -1061,7 +1061,7 @@ function hasFunctionConfig(cfg: DocsConfig): boolean {
  * - CLI --host / --port 显式传入时优先于配置（port 不来自配置字段）。
  */
 export async function startDevServer(options: {
-  config: DocsConfig
+  config: DocsConfig & { title: string }
   configDir: string
   port?: number
   host?: string

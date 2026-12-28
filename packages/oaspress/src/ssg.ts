@@ -16,6 +16,7 @@ import { buildSearchIndex } from './search-index.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, userClientEntryPath } from './client-plugin.js'
 import { resolvePageMetaExtras } from './page-meta.js'
 import { collectDeadLinks } from './dead-links.js'
+import { findScriptSrcMatches, rewriteScriptSrc } from './page-scripts.js'
 import { runBuildEndHooks, runTransformHeadHooks, runTransformHtmlHooks } from './plugins.js'
 import {
   buildVersionConfigView,
@@ -158,9 +159,6 @@ async function assertSubpathImports(
 /** 页面级模块脚本允许的扩展名（.ts / .mts / .js / .mjs）。 */
 const PAGE_SCRIPT_EXT_RE = /\.(?:ts|mts|js|mjs)$/
 
-/** 匹配正文里的 <script ...> 开标签并捕获 src 属性值（单双引号均可）。 */
-const SCRIPT_SRC_RE = /<script\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>/gi
-
 /** 判断 src 是否为「内容根绝对路径」（/ 开头且非协议相对）。 */
 function isContentAbsoluteSrc(src: string): boolean {
   return src.startsWith('/') && !src.startsWith('//')
@@ -211,9 +209,9 @@ async function collectPageScripts(
 
   for (const page of pages) {
     const used: Array<{ src: string; file: string }> = []
-    SCRIPT_SRC_RE.lastIndex = 0
-    for (const match of page.rendered.bodyHtml.matchAll(SCRIPT_SRC_RE)) {
-      const src = match[1] ?? match[2] ?? ''
+    // 标签边界感知扫描：只认真实 script 开标签（跳过注释区间；展示文本已被转义，天然不匹配）
+    for (const match of findScriptSrcMatches(page.rendered.bodyHtml)) {
+      const src = match.src
       if (!isContentAbsoluteSrc(src) || !PAGE_SCRIPT_EXT_RE.test(src)) continue
       const file = await resolveScript(src)
       if (file !== null && !used.some((item) => item.src === src)) {
@@ -275,7 +273,8 @@ export interface BuildSiteResult {
 }
 
 export async function buildSite(options: {
-  config: DocsConfig
+  /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
+  config: DocsConfig & { title: string }
   configDir: string
 }): Promise<BuildSiteResult> {
   const { config, configDir } = options
@@ -320,7 +319,7 @@ export async function buildSite(options: {
   const highlighter = await createHighlighterFor(collectLanguages([...mdSources.values()]))
   const pipeline = new MarkdownPipeline(highlighter, config)
 
-  const pages: Array<{ route: string; rendered: RenderedPage; versionConfig?: DocsConfig }> = []
+  const pages: Array<{ route: string; rendered: RenderedPage; versionConfig?: DocsConfig & { title: string } }> = []
   const mdSourceByRoute = new Map<string, { source: string; file: string }>()
   // 页面源文件路径（.md 与 .html 都记录）：「编辑此页 / 最后更新」按源文件解析
   const sourceFileByRoute = new Map<string, string>()
@@ -440,7 +439,8 @@ export async function buildSite(options: {
 
   // 按页改写 bodyHtml 里的页面脚本 src 为构建产物路径（配置 base 时为带前缀的
   // 根绝对地址，否则页面相对，与客户端脚本同策略）；
-  // 只替换收集到的确切 src（单双引号都处理），未收录的绝对 src 原样保留
+  // 标签边界感知：只改写真实 script 开标签内 src 值恰为收集 src 的出现（保留原引号
+  // 样式），注释与展示文本（转义过的写法）不动，未收录的绝对 src 原样保留
   for (const page of pages) {
     const used = pageScripts.perPage.get(page.route)
     if (!used) continue
@@ -449,16 +449,11 @@ export async function buildSite(options: {
       config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
     for (const { src, file } of used) {
       const item = scriptManifestByFile.get(file)!
-      const double = `src="${src}"`
-      const single = `src='${src}'`
-      if (!page.rendered.bodyHtml.includes(double) && !page.rendered.bodyHtml.includes(single)) {
-        continue
-      }
-      page.rendered.bodyHtml = page.rendered.bodyHtml
-        .split(double)
-        .join(`src="${scriptUrl(item.file)}"`)
-        .split(single)
-        .join(`src='${scriptUrl(item.file)}'`)
+      page.rendered.bodyHtml = rewriteScriptSrc(
+        page.rendered.bodyHtml,
+        src,
+        scriptUrl(item.file),
+      )
     }
   }
 
@@ -485,7 +480,7 @@ export async function buildSite(options: {
     dropdownCache.set(route, data)
     return data
   }
-  const writePage = async (page: { route: string; rendered: RenderedPage; versionConfig?: DocsConfig }): Promise<void> => {
+  const writePage = async (page: { route: string; rendered: RenderedPage; versionConfig?: DocsConfig & { title: string } }): Promise<void> => {
     const rel = relPrefix(page.route)
     const locale = localeForRoute(locales, page.route)
     const pageConfig = page.versionConfig ?? config
