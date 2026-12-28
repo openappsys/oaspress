@@ -31,7 +31,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `locales` | `Record<string, LocaleOption>` | — | 多语言配置；显式含 `root` 键才启用多语言 |
 | `contentDir` | `string` | `'.'` | 内容目录，相对配置文件所在目录 |
 | `outDir` | `string` | `'dist'` | 输出目录，相对配置文件所在目录 |
-| `host` | `string` | `'localhost'` | dev / preview 监听地址；CLI `--host` 优先 |
+| `host` | `string` | dev `'localhost'` · preview `'127.0.0.1'` | dev / preview 监听地址（缺省仅本机回环）；CLI `--host` 优先 |
 | `siteUrl` | `string` | — | 站点规范根 URL（末尾斜杠自动去除）。只写协议 + 域名根，部署路径前缀由 `base` 表达（两者不重复写路径） |
 | `base` | `string` | — | 子路径部署前缀（站点级），如 `'/oaspress/'`；缺省为根路径部署。写法自动归一（带 / 不带首尾斜杠等价）；只接受站内路径前缀，完整 URL、`.` / `..` 段、反斜杠、控制字符、`?` / `#` 配置期报错。详见下方「子路径部署 `base`」 |
 | `llms` | `boolean \| LlmsOptions` | `true` | 是否产出 llms 文件与每页 `.md` 镜像；`false` 全关 |
@@ -267,7 +267,7 @@ footer: {
 - **层级**：一层分组 + 分组内链接列表，不做多级树嵌套（更深层级可用多个分组或子分组前缀表达）。
 - **当前页高亮不只靠颜色**：当前页 `<a>` 带 `aria-current="page"`（至多一个），并配合字重加重 + 淡底胶囊与胶囊内左侧短指示条。
 - **分组独立开合**：每个分组由各自标题按钮独立开合（无全收起总开关）；桌面端当前页所在分组初始展开，SPA 换页 / 语言切换时取「旧展开 ∪ 新页初始展开」的并集——你手动展开的分组跨页保留。
-- **移动端进抽屉**：同一棵侧栏在移动端进入 `oas-drawer` 抽屉（顶栏汉堡钮开合，Esc / 遮罩关闭，SPA 换页前自动收起）；抽屉内触控目标与字号经组件公开 CSS 变量加大（`--oas-sidenav-link-min-height` / `--oas-sidenav-link-font-size` 等），站点样式只给宿主设变量、不写组件内部类名。
+- **移动端进抽屉**：同一棵侧栏在移动端进入 `oas-drawer` 抽屉（顶栏汉堡钮开合，Esc / 遮罩关闭，SPA 换页前自动收起）；抽屉内触控目标与字号经组件公开 CSS 变量加大（`--oas-sidenav-link-min-height` / `--oas-sidenav-link-font-size` 等），站点样式只给宿主设变量、不写组件内部类名。站点完全未配置侧栏（`sidebar: []` 且各语言无侧栏）时不渲染侧栏列与抽屉入口，也不画空列竖线。
 - **竖向连接线定制**：开启 `sidebarTreeLines` 后，连接线颜色 / 间隙可用 `--oas-sidenav-guide-color` / `--oas-sidenav-guide-pad` 定制（纯样式驱动、无 JS 时同样生效）。
 
 ## 骨架、间距与主题控件

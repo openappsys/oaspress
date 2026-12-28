@@ -31,7 +31,7 @@ This table covers all 36 `DocsConfig` fields. Fields marked "site-level" are set
 | `locales` | `Record<string, LocaleOption>` | — | Multi-locale config; multi-locale mode requires an explicit `root` key |
 | `contentDir` | `string` | `'.'` | Content directory relative to the config file directory |
 | `outDir` | `string` | `'dist'` | Output directory relative to the config file directory |
-| `host` | `string` | `'localhost'` | `dev` / `preview` bind address; CLI `--host` wins |
+| `host` | `string` | dev `'localhost'` · preview `'127.0.0.1'` | `dev` / `preview` bind address (loopback-only default); CLI `--host` wins |
 | `siteUrl` | `string` | — | Canonical site origin (trailing slashes stripped). Write the protocol + domain root only; the deployment path prefix is expressed by `base` (never duplicate the path in both) |
 | `base` | `string` | — | Sub-path deployment prefix (site-level), e.g. `'/oaspress/'`; unset means root-path deployment. Leading/trailing slashes are normalized automatically; only in-site path prefixes are accepted — full URLs, `.` / `..` segments, backslashes, control characters, `?` / `#` throw a config error. See "Sub-path deployment (`base`)" below |
 | `llms` | `boolean \| LlmsOptions` | `true` | Emit llms files and per-page `.md` mirrors; `false` disables all |
@@ -281,7 +281,7 @@ Each `SidebarGroup` is `{ text, items, icon? }` and each `SidebarLink` is `{ tex
 - **Shape**: one group level with link lists inside — not a multi-level tree (express deeper levels with multiple groups or child-group prefixes).
 - **The current-page highlight is not color-only**: the current page's `<a>` carries `aria-current="page"` (at most one), with heavier font weight, a soft capsule background, and a short indicator bar on the capsule's left edge.
 - **Groups expand and collapse independently**: each group toggles via its own header button (no global collapse-all switch); on desktop the group containing the current page starts expanded, and SPA navigations / language switches take the union of "previously expanded ∪ the new page's initial expansion" — groups you expanded manually survive across pages.
-- **Mobile moves into the drawer**: the same sidebar moves into an `oas-drawer` drawer on mobile (opened by the top-bar menu button, closed by Esc / the mask, auto-collapsed before SPA navigation); touch targets and font sizes inside are enlarged via the component's public CSS variables (`--oas-sidenav-link-min-height` / `--oas-sidenav-link-font-size` etc.) — site styles set the variables on the host instead of touching component-internal class names.
+- **Mobile moves into the drawer**: the same sidebar moves into an `oas-drawer` drawer on mobile (opened by the top-bar menu button, closed by Esc / the mask, auto-collapsed before SPA navigation); touch targets and font sizes inside are enlarged via the component's public CSS variables (`--oas-sidenav-link-min-height` / `--oas-sidenav-link-font-size` etc.) — site styles set the variables on the host instead of touching component-internal class names. When the site has no sidebar at all (`sidebar: []` and no locale provides one), the sidebar column and the drawer entry are not rendered — no empty rail line, no empty drawer.
 - **Tree line customization**: with `sidebarTreeLines` enabled, the connector line color / gap can be customized with `--oas-sidenav-guide-color` / `--oas-sidenav-guide-pad` (pure style, works without JS too).
 
 ## Shell, spacing, and theme controls

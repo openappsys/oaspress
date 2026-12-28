@@ -178,7 +178,7 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 | --- | --- | --- |
 | `--config <path>` | All three | Config file path; defaults to `oaspress.config.ts` in the current working directory |
 | `--port <n>` | `dev` / `preview` | Integer `1`–`65535` (invalid ports throw); default `4180` for `dev`, `4181` for `preview` |
-| `--host <addr>` | `dev` / `preview` | Default `'localhost'` (loopback only); **bare `--host` (no value, or followed by another `--option`) is equivalent to `--host 0.0.0.0`** |
+| `--host <addr>` | `dev` / `preview` | Bind address, loopback-only by default (`dev` uses `'localhost'`, `preview` uses `'127.0.0.1'`); **bare `--host` (no value, or followed by another `--option`) is equivalent to `--host 0.0.0.0`** |
 | `--help` / `-h` | Global | Prints usage when passed as the first argument |
 
 CLI `--port` and `--host` override the config `host` value. On a LAN or phone, use `host: '0.0.0.0'` or `--host` and make sure the OS firewall allows inbound TCP connections on that port (use documentation ranges like `192.0.2.10` when testing address examples).
