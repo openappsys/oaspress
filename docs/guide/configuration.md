@@ -330,6 +330,74 @@ spacing: {
 - 图标下拉恒带 `arrow-point-at-center`，气泡箭头中心精确指向触发图标中心。
 - 版本徽标 `version` 支持字符串或 `{ text, href? }`，位于顶栏导航后、搜索入口前；`<=768px` 时自动隐藏，避免顶栏拥挤。
 
+## 使用 Tailwind CSS 定制样式
+
+OASPress 不内置 Tailwind，但样式统一走 Vite 的 PostCSS 管线：在内容目录（与 `oaspress.config.ts` 同级）配置 PostCSS 插件，并在可选站点样式 `assets/site.css` 中引入 Tailwind 即可，无需改动框架配置。框架基线样式（`@oas-ui/theme` token 与 docs 基线）先加载、`assets/site.css` 最后加载，Tailwind 负责站点自己的页面内容与 Light DOM 定制。
+
+### Tailwind CSS v4（推荐）
+
+安装 `tailwindcss` 与 `@tailwindcss/postcss`，在内容目录创建 `postcss.config.mjs`：
+
+```js
+export default {
+  plugins: {
+    '@tailwindcss/postcss': {},
+  },
+}
+```
+
+在 `assets/site.css` 中只引入主题与工具类、**跳过 preflight**，并把 `--oas-*` 变量映射为 Tailwind 颜色，同时让 `dark:` 跟随站点的 `html.dark`：
+
+```css
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* 如自动扫描不到内容文件，显式指定源（路径相对本 CSS 文件） */
+@source "../**/*.{md,html,ts,js,mjs}";
+
+@custom-variant dark (&:where(.dark, .dark *));
+@theme inline {
+  --color-oas-primary: var(--oas-color-primary);
+  --color-oas-bg: var(--oas-color-bg);
+  --color-oas-surface: var(--oas-color-bg-elevated);
+  --color-oas-text: var(--oas-color-text-primary);
+  --color-oas-muted: var(--oas-color-text-secondary);
+  --color-oas-border: var(--oas-color-border);
+}
+```
+
+之后在自定义 HTML 页或正文 HTML 里即可使用 `bg-oas-surface text-oas-text border-oas-border` 等工具类；颜色引用 CSS 变量，亮色 / 暗色主题自动切换。
+
+- **不要引入 preflight**（`tailwindcss/preflight.css`）：全局 reset 会覆盖框架的正文排版；
+- **Tailwind 只作用于 Light DOM**：oas-ui 组件内部在 Shadow DOM 中，工具类改不到内部节点；组件皮肤请继续用 `--oas-*` 变量或 `::part(...)`，见[页面编写](/guide/authoring)里的 oas-ui 组件说明。
+
+### Tailwind CSS v3
+
+安装 `tailwindcss@3`、`postcss`、`autoprefixer`，在内容目录创建 `postcss.config.js` 与 `tailwind.config.js`：
+
+```js
+// tailwind.config.js
+export default {
+  content: ['./**/*.{md,html,ts,js,mjs}'],
+  darkMode: ['class'],
+  corePlugins: { preflight: false },
+  theme: {
+    extend: {
+      colors: {
+        'oas-primary': 'var(--oas-color-primary)',
+        'oas-bg': 'var(--oas-color-bg)',
+        'oas-surface': 'var(--oas-color-bg-elevated)',
+        'oas-text': 'var(--oas-color-text-primary)',
+        'oas-muted': 'var(--oas-color-text-secondary)',
+        'oas-border': 'var(--oas-color-border)',
+      },
+    },
+  },
+}
+```
+
+在 `assets/site.css` 中引入 `@tailwind base; @tailwind components; @tailwind utilities;`（`preflight: false` 会避免 reset 覆盖基线排版）。
+
 ## 多语言 `locales`
 
 多语言通过 `locales` 对象的键定义 URL 前缀段：`root` 是默认语言（无前缀，内容直接取 `contentDir` 顶层），其余键（如 `en`、`ar`）对应 `/<key>/...` 路由，内容取 `contentDir/<key>/` 同名目录。

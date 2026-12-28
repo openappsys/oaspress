@@ -342,6 +342,74 @@ spacing: {
 - Icon dropdowns always include `arrow-point-at-center`, so the bubble arrow points precisely at the icon center.
 - The `version` badge accepts a string or `{ text, href? }` and renders after top nav links and before search. It hides at `<=768px` to keep the top bar compact.
 
+## Styling with Tailwind CSS
+
+OASPress does not bundle Tailwind, but styles flow through Vite's PostCSS pipeline: configure the PostCSS plugin in the content directory (next to `oaspress.config.ts`) and import Tailwind from the optional site stylesheet `assets/site.css` — no framework config changes needed. Framework baseline styles (`@oas-ui/theme` tokens and docs baseline) load first and `assets/site.css` loads last, so Tailwind covers your own page content and Light DOM styling.
+
+### Tailwind CSS v4 (recommended)
+
+Install `tailwindcss` and `@tailwindcss/postcss`, then create `postcss.config.mjs` in the content directory:
+
+```js
+export default {
+  plugins: {
+    '@tailwindcss/postcss': {},
+  },
+}
+```
+
+In `assets/site.css`, import only the theme and utilities layers — **skip preflight** — map the `--oas-*` variables to Tailwind colors, and make `dark:` follow the site's `html.dark`:
+
+```css
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* If content files are not auto-detected, point at them explicitly (relative to this CSS file) */
+@source "../**/*.{md,html,ts,js,mjs}";
+
+@custom-variant dark (&:where(.dark, .dark *));
+@theme inline {
+  --color-oas-primary: var(--oas-color-primary);
+  --color-oas-bg: var(--oas-color-bg);
+  --color-oas-surface: var(--oas-color-bg-elevated);
+  --color-oas-text: var(--oas-color-text-primary);
+  --color-oas-muted: var(--oas-color-text-secondary);
+  --color-oas-border: var(--oas-color-border);
+}
+```
+
+You can then use utilities such as `bg-oas-surface text-oas-text border-oas-border` in custom HTML pages or raw HTML inside Markdown; colors reference CSS variables and switch automatically between light and dark themes.
+
+- **Do not import preflight** (`tailwindcss/preflight.css`): its global reset would override the framework's typography;
+- **Tailwind only reaches the Light DOM**: oas-ui component internals live in Shadow DOM, so utilities cannot style them; keep customizing components with `--oas-*` variables or `::part(...)` (see the oas-ui components notes in [Writing pages](/en/guide/authoring)).
+
+### Tailwind CSS v3
+
+Install `tailwindcss@3`, `postcss`, and `autoprefixer`, then create `postcss.config.js` and `tailwind.config.js` in the content directory:
+
+```js
+// tailwind.config.js
+export default {
+  content: ['./**/*.{md,html,ts,js,mjs}'],
+  darkMode: ['class'],
+  corePlugins: { preflight: false },
+  theme: {
+    extend: {
+      colors: {
+        'oas-primary': 'var(--oas-color-primary)',
+        'oas-bg': 'var(--oas-color-bg)',
+        'oas-surface': 'var(--oas-color-bg-elevated)',
+        'oas-text': 'var(--oas-color-text-primary)',
+        'oas-muted': 'var(--oas-color-text-secondary)',
+        'oas-border': 'var(--oas-color-border)',
+      },
+    },
+  },
+}
+```
+
+Import `@tailwind base; @tailwind components; @tailwind utilities;` in `assets/site.css` (`preflight: false` keeps the reset from overriding the baseline typography).
+
 ## Locales `locales`
 
 Each key in `locales` defines a URL prefix segment: `root` is the default locale (no prefix, content at the top level of `contentDir`); other keys such as `en` or `ar` serve `/<key>/...` from `contentDir/<key>/`.
