@@ -32,6 +32,13 @@ Below is the honest list for the current implementation. Each entry includes a w
 - **dev first-frame styles are composed from `/docs.css`**: theme tokens → optional fallback / skins / glass skin styles (spliced in if the theme package exports that subpath, skipped otherwise) → the package baseline styles → optional site `assets/site.css` — same order and content as the build's stylesheet artifact.
 - **Page-level script `src` rewriting matches exact text**: when body documentation needs to show the original syntax, write the quotes as `&quot;` entities — otherwise the literal tag is rewritten to the artifact path along with real tags (see [Writing pages](/en/guide/authoring)).
 
-## Next milestone
+## What's next
 
-**M1: not yet scheduled.** The candidate directions are the three non-goals above brought to life — the plugin ecosystem (plugin distribution and versioning), a component-style markdown extension system, and automated git-branch archived versions. Scope and schedule will be set when the milestone is formally kicked off; this page makes no promises ahead of that.
+The current release (0.1.0) focuses on making the everyday docs-site experience complete. These directions are under evaluation — none are kicked off or scheduled; they are driven by real user feedback:
+
+- A blog system;
+- Compiled component-mixed markup syntax (the "HTML + Custom Elements" approach already covers the main scenarios — see the non-goals above);
+- OpenAPI / TSDoc-style API docs generation;
+- A one-shot conversion CLI migrating from other docs tools (with compatibility shims);
+- A standalone `create-oaspress` scaffold package (`oaspress init` is already built in, so this can wait);
+- Hosted SaaS / comments / collaborative editing: out of scope (no commercial SaaS route).
