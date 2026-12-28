@@ -440,17 +440,18 @@ test.describe('示例块源码面板 + 搜索选中行高亮对比', () => {
       check('两个示例均有标题栏 .demo-header', headerCount === 2, `headers=${headerCount}`)
       check('源码区 .demo-source 初始全部隐藏', hiddenState.length === 2 && hiddenState.every(Boolean), JSON.stringify(hiddenState))
 
-      // 源码开关 disclosure 语义：初始 aria-expanded=false 且 aria-controls 指向源码容器
+      // 源码开关 disclosure 语义：初始 aria-expanded=false；不挂 aria-controls——
+      // 开关与源码容器分属不同 shadow 树，跨树 IDREF 不可解析（axe 判 attr-value），
+      // WAI-APG disclosure 中 aria-controls 为可选项
       const toggleInit = await page.evaluate(() =>
         [...document.querySelectorAll('oaspress-demo oas-button')].map((el) => ({
           expanded: el.getAttribute('aria-expanded'),
           controls: el.getAttribute('aria-controls'),
-          targetExists: el.getAttribute('aria-controls') !== null && document.getElementById(el.getAttribute('aria-controls')!) !== null,
         })),
       )
       check(
-        '源码开关初始 aria-expanded=false 且 aria-controls 指向存在的源码容器',
-        toggleInit.length === 2 && toggleInit.every((t) => t.expanded === 'false' && t.controls !== null && t.targetExists),
+        '源码开关初始 aria-expanded=false 且不挂跨 shadow 不可解析的 aria-controls',
+        toggleInit.length === 2 && toggleInit.every((t) => t.expanded === 'false' && t.controls === null),
         JSON.stringify(toggleInit),
       )
 
@@ -483,19 +484,19 @@ test.describe('示例块源码面板 + 搜索选中行高亮对比', () => {
       const sourceShown = await page.evaluate(() => (document.querySelector('oaspress-demo .demo-source') as HTMLElement | null)?.hidden === false)
       check('展开后 .demo-source 可见', sourceShown)
 
-      // 展开后 aria-expanded=true 且 aria-controls 指向可见容器（展开态对读屏可感知）
+      // 展开后 aria-expanded=true（aria-controls 按上述口径不挂）
       const toggleAfterExpand = await page.evaluate(() => {
         const toggle = document.querySelector('oaspress-demo oas-button')
         const source = document.querySelector('oaspress-demo .demo-source') as HTMLElement | null
         return {
           expanded: toggle?.getAttribute('aria-expanded') ?? null,
-          controlsMatch: toggle?.getAttribute('aria-controls') !== null && toggle?.getAttribute('aria-controls') === source?.id,
+          controls: toggle?.getAttribute('aria-controls') ?? null,
           visible: source?.hidden === false,
         }
       })
       check(
-        '展开后源码开关 aria-expanded=true 且 aria-controls 指向可见源码容器',
-        toggleAfterExpand.expanded === 'true' && toggleAfterExpand.controlsMatch && toggleAfterExpand.visible,
+        '展开后源码开关 aria-expanded=true、无 aria-controls、源码容器可见',
+        toggleAfterExpand.expanded === 'true' && toggleAfterExpand.controls === null && toggleAfterExpand.visible,
         JSON.stringify(toggleAfterExpand),
       )
 
