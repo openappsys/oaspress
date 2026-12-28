@@ -199,6 +199,45 @@ export interface LoadedConfig {
   dependencies?: string[]
 }
 
+/**
+ * 顶层字段轻量类型校验（不做全 schema）：仅覆盖「原始值未经归一直接透传、写错
+ * 类型会在下游零上下文崩溃或静默反向生效」的最常见字段——字符串（title 等）、
+ * 布尔（search）、数组（nav）、字符串或对象（footer）、布尔或对象（llms）。
+ * 已有专门归一与文档化静默回退口径的字段（logo / favicon / host / 枚举类等）
+ * 不在此列，行为保持不变。undefined / null 一律跳过（视为未配置）。
+ */
+function validateFieldTypes(user: Record<string, unknown>): void {
+  const problems: string[] = []
+  const received = (value: unknown): string => {
+    if (value === null) return 'null'
+    if (Array.isArray(value)) return 'array'
+    return typeof value
+  }
+  const describe = (value: unknown): string => {
+    const text = safeDescribe(value)
+    return text.length > 40 ? `${text.slice(0, 40)}…` : text
+  }
+  const expect = (field: string, expectation: string, ok: (value: unknown) => boolean): void => {
+    const value = user[field]
+    if (value === undefined || value === null) return
+    if (!ok(value)) {
+      problems.push(`字段 ${field} 期望${expectation}，收到 ${received(value)}（值：${describe(value)}）`)
+    }
+  }
+  const plainObject = (value: unknown): boolean =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+  for (const field of ['title', 'description', 'lang', 'contentDir', 'outDir', 'siteUrl', 'author']) {
+    expect(field, '字符串（string）', (value) => typeof value === 'string')
+  }
+  expect('search', '布尔值（boolean）', (value) => typeof value === 'boolean')
+  expect('nav', '数组（array）', (value) => Array.isArray(value))
+  expect('footer', '字符串或对象（string | object）', (value) => typeof value === 'string' || plainObject(value))
+  expect('llms', '布尔值或对象（boolean | object）', (value) => typeof value === 'boolean' || plainObject(value))
+  if (problems.length > 0) {
+    throw new Error(`配置字段类型错误：${problems.join('；')}`)
+  }
+}
+
 /** 校验并补齐配置默认值（纯函数，供配置加载与热重载共用同一校验口径）。
  * 返回类型收窄：`title` 在此兜底（缺省 `'文档站'`），下游链路拿到的 title 必为字符串。 */
 export function normalizeUserConfig(raw: unknown): DocsConfig & { title: string } {
@@ -206,6 +245,7 @@ export function normalizeUserConfig(raw: unknown): DocsConfig & { title: string 
   if (!user || typeof user !== 'object' || !Array.isArray(user.sidebar)) {
     throw new Error('配置文件需 default 导出对象，且必须包含 sidebar 数组')
   }
+  validateFieldTypes(user as Record<string, unknown>)
   if (user.locales !== undefined && (typeof user.locales !== 'object' || Array.isArray(user.locales) || user.locales === null)) {
     throw new Error('locales 必须是对象（key 为 URL 前缀段，`root` 表示默认语言）')
   }
@@ -311,7 +351,15 @@ export async function loadConfig(
     const detail = error instanceof Error ? error.message : String(error)
     throw new Error(`加载配置失败：${resolved}\n原因：${detail}`)
   }
-  const config = normalizeUserConfig(raw)
+  // 归一校验失败（缺 sidebar / 字段类型错误等）：带上配置文件绝对路径，
+  // --config 多站点场景可直接定位到具体文件
+  let config: DocsConfig & { title: string }
+  try {
+    config = normalizeUserConfig(raw)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(`配置校验失败：${resolved}\n${detail}`)
+  }
   return { config, configDir: path.dirname(resolved), dependencies }
 }
 

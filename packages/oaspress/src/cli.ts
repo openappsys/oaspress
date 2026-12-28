@@ -22,7 +22,7 @@ const USAGE = `oaspress — 原生、框架无关的文档站框架
   oaspress preview [--config <path>] [--port <n>] [--host <addr>]   预览构建产物（默认端口 4181）
   oaspress init    [dir] [--title <标题>] [--force]                 在目录生成文档站骨架（缺省当前目录；已存在同名文件需 --force 覆盖）
 
---host <addr>：监听地址，默认 'localhost'（仅本机）；--host 0.0.0.0 或裸 --host 开放局域网访问。
+--host <addr>：监听地址，缺省仅本机回环（dev 'localhost' / preview '127.0.0.1'）；--host 0.0.0.0 或裸 --host 开放局域网访问。
 默认在当前目录查找 oaspress.config.ts。`
 
 function parseOptions(args: string[]): CliOptions {
@@ -100,8 +100,11 @@ function runInit(args: string[]): void {
   console.log(`下一步：\n  ${steps.join('\n  ')}`)
 }
 
+let cliCommand = ''
+
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2)
+  cliCommand = command ?? ''
   if (command === undefined || command === '--help' || command === '-h') {
     console.log(USAGE)
     return
@@ -147,6 +150,12 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error(`[oaspress] ${error instanceof Error ? error.message : String(error)}`)
-  process.exitCode = 1
+  const message = `[oaspress] ${error instanceof Error ? error.message : String(error)}\n`
+  // dev / preview 长驻命令启动失败（端口占用 / 非法 host 等）必须真正退出：
+  // 启动链路已拉起的后台服务子进程（Pagefind 索引服务等）会挂住事件循环，
+  // 仅设 exitCode 进程不会退出——先等错误文本冲刷完成再以非零码硬退出
+  process.stderr.write(message, () => {
+    if (cliCommand === 'dev' || cliCommand === 'preview') process.exit(1)
+    process.exitCode = 1
+  })
 })

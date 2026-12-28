@@ -628,6 +628,10 @@ export function bootSearch(): void {
   markPlatform()
   syncI18nLocale()
   attachExcerptObserver()
+  // 空态插槽补 live 语义：无结果 / 准备中 / 加载失败等文案变化对读屏播报
+  // （aria-live=polite：不打断当前朗读，闲时播报）。弹层为单例且 SPA 换页不替换，
+  // 启动时补挂一次即可；首次赋值不触发播报，此后 renderEmpty 的每次文案变化都会播报。
+  document.querySelector('.docs-search-empty')?.setAttribute('aria-live', 'polite')
   document.documentElement.addEventListener('oas-open-change', onOpenChange)
   document.documentElement.addEventListener('oas-input', onSearchInput)
   document.documentElement.addEventListener('oas-select', onResultSelect)

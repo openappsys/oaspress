@@ -1633,7 +1633,8 @@ html[data-oaspress-js][dir='rtl'] oas-sidenav:not(.is-enhanced) li[data-docs-ini
  * 节点在所有页面恒存在（router 换页同步永远两侧找得到节点），显隐全部由
  * body[data-*="off"] 属性选择器驱动（SPA 换页逐一同步这四个属性）。
  * data-toc="off"：outline:false / 过滤后无目录 / layout:home
- * data-sidebar="off"：frontmatter sidebar:false（仅桌面；移动端本就隐藏侧栏列）
+ * data-sidebar="off"：frontmatter sidebar:false，或当前页生效侧栏为空（站点/语言
+ *   未配置侧栏；仅桌面隐藏空列；移动端本就隐藏侧栏列）
  * data-footer="off"：frontmatter footer:false（页脚节点保留、此处隐藏）
  * data-layout="home"：首页布局（正文列收紧、分页区空节点隐藏） */
 

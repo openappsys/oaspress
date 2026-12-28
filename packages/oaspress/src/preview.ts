@@ -35,6 +35,36 @@ function lanIpv4Addresses(): string[] {
   return addresses
 }
 
+/**
+ * 把监听期错误翻译成带处置建议的中文提示（dev / preview 共用同一口径）：
+ * - EADDRINUSE：端口被占用 → 换 --port 或释放占用进程；
+ * - EACCES：无监听权限（<1024 需特权）→ 换端口；
+ * - EADDRNOTAVAIL / ENOTFOUND：host 不是本机可绑定地址 → 检查 host 配置；
+ * - 其余错误原样透传（保留原始信息）。
+ */
+export function friendlyListenError(error: unknown, port: number, host?: string): Error {
+  const code = typeof error === 'object' && error !== null && 'code' in error
+    ? String((error as { code: unknown }).code)
+    : ''
+  const message = error instanceof Error ? error.message : String(error)
+  const hostDisplay = host ?? 'localhost'
+  // Vite dev server strictPort 下端口占用抛的是自包装错误（无 code，message 形如
+  // "Port 4180 is already in use"），一并归一为同一中文口径
+  const busyMatch = message.match(/Port (\d+) is already in use/)
+  if (code === 'EADDRINUSE' || busyMatch !== null) {
+    return new Error(`端口 ${busyMatch?.[1] ?? port} 已被占用，请换用 --port <其他端口> 或释放占用该端口的进程后重试`)
+  }
+  if (code === 'EACCES') {
+    return new Error(`端口 ${port} 无监听权限（1024 以下端口通常需要特权），请换用 --port <其他端口>`)
+  }
+  if (code === 'EADDRNOTAVAIL' || code === 'ENOTFOUND') {
+    return new Error(
+      `监听地址无效：${hostDisplay} 不是本机可绑定的地址，请检查配置文件 host 或 --host 参数（本机回环用 127.0.0.1，开放局域网用 0.0.0.0）`,
+    )
+  }
+  return error instanceof Error ? error : new Error(String(error))
+}
+
 /** 是否是「页面类」请求：无扩展名或 .html（资源请求不做 base 重定向）。 */
 function isPageRequest(pathname: string): boolean {
   if (pathname.endsWith('/')) return true
@@ -44,6 +74,10 @@ function isPageRequest(pathname: string): boolean {
 
 /**
  * 启动静态 preview 服务器（长驻进程，启动即返回）。
+ * `host` 未配置时默认绑定 127.0.0.1（仅本机回环，安全默认；空串 host 视同未配置，
+ * 防 API 直调 `listen('')` 绑定全部接口）；显式配置（config.host
+ * 或 CLI --host / 裸 --host）按给定地址绑定（0.0.0.0 开放局域网）。监听失败
+ * （端口占用 / 无效地址）抛带处置建议的中文错误，由 CLI 统一以非零码退出。
  * `base` 为子路径部署前缀（`config.base`，可选）：
  * - 带 base 前缀的请求剥回产物根相对路径后读文件（`/oaspress/guide/a` →
  *   `outDir/guide/a/index.html`，产物平铺模型，与 GitHub Pages 挂载一致）；
@@ -61,7 +95,13 @@ export async function startPreviewServer(options: {
     throw new Error(`输出目录不存在或未构建：${root}（先运行 oaspress build）`)
   }
   const port = options.port ?? 4181
-  const host = options.host
+  // 空串 host 兜底为未配置：API 直调传 '' 时 http listen 会绑定全部接口（node 把
+  // 空串视同通配 host），归一成 undefined 走下方安全默认
+  const hostOption = options.host === '' ? undefined : options.host
+  // 未配置 host（配置与 --host 都未给）默认绑 127.0.0.1（仅本机回环，与文档口径
+  // 一致：缺省不向局域网暴露）；显式 host 照旧按配置绑定（0.0.0.0 / 具体 IP 均可）
+  const host = hostOption ?? '127.0.0.1'
+  const hostExplicit = hostOption !== undefined
   const base = options.base
   const noSlash = baseNoSlash(base)
 
@@ -146,10 +186,20 @@ export async function startPreviewServer(options: {
     }
   })
 
-  await new Promise<void>((resolvePromise) => {
-    // 未指定 host 时保持原行为（不传 host 参数）；指定时绑定到该地址
-    if (host === undefined) server.listen(port, () => resolvePromise())
-    else server.listen(port, host, () => resolvePromise())
+  // 监听：error 事件先接住再翻译成友好中文错误（EADDRINUSE / 无效 host 不再裸崩）；
+  // 监听成功后换成只记录的后备监听，后续瞬时 error 不产生未处理事件打崩进程
+  await new Promise<void>((resolvePromise, rejectPromise) => {
+    const onListenError = (error: Error): void => {
+      rejectPromise(friendlyListenError(error, port, host))
+    }
+    server.once('error', onListenError)
+    server.listen(port, host, () => {
+      server.removeListener('error', onListenError)
+      server.on('error', (error) => {
+        console.error(`[oaspress] preview 服务器错误：${error instanceof Error ? error.message : String(error)}`)
+      })
+      resolvePromise()
+    })
   })
   const rootDisplay = withBase(base, '/')
   console.log(`oaspress preview → http://localhost:${port}${rootDisplay}`)
@@ -157,8 +207,11 @@ export async function startPreviewServer(options: {
     for (const address of lanIpv4Addresses()) {
       console.log(`oaspress preview 局域网地址 → http://${address}:${port}${rootDisplay}`)
     }
-  } else if (host && host !== 'localhost') {
+  } else if (hostExplicit && host !== 'localhost' && host !== '127.0.0.1') {
     console.log(`oaspress preview 监听地址 → http://${host}:${port}${rootDisplay}`)
+  } else if (!hostExplicit) {
+    // 缺省绑定是安全默认而非用户显式选择：补一行提示，避免误以为服务可被局域网访问
+    console.log('oaspress preview 仅本机可访问；`--host 0.0.0.0` 开放局域网')
   }
   return server
 }

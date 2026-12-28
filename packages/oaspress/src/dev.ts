@@ -48,6 +48,7 @@ import {
 } from './seo.js'
 import { loadConfig } from './config.js'
 import { runTransformHeadHooks, runTransformHtmlHooks } from './plugins.js'
+import { friendlyListenError } from './preview.js'
 import {
   buildVersionConfigView,
   computeVersionSwitchLinks,
@@ -1058,6 +1059,8 @@ function hasFunctionConfig(cfg: DocsConfig): boolean {
  * 启动 dev server（长驻进程，启动即返回；进程内 close + recreate 配置热重载）：
  * - 重读配置失败只输出告警并保留当前 server 继续服务；
  * - 成功后经 restartPromise 合并并发触发，关闭旧 server 后按新 config 全新创建并监听（contentDir / host 变更同样生效）；
+ * - 新配置应用失败（如非法 host）：回滚按上一份可用配置与依赖清单重建，保留可用服务（「失败保留旧服务」）；
+ * - 首次启动监听失败（端口占用 / 无效 host）：抛带处置建议的中文错误，CLI 以非零码退出；
  * - CLI --host / --port 显式传入时优先于配置（port 不来自配置字段）。
  */
 export async function startDevServer(options: {
@@ -1196,11 +1199,45 @@ export async function startDevServer(options: {
               continue
             }
           }
+          // 新配置应用失败（非法 host / 端口被外部进程占用等）：旧 server 已关闭，
+          // 回滚到上一份可用配置与依赖清单重建，保住「失败保留旧服务」承诺；回滚也
+          // 失败（如端口被外部占用）→ 友好报错并以非零码退出（此时已无服务可保留）
+          const previousConfig = config
+          const previousConfigDeps = configDeps
           config = loaded.config
           configDeps = nextConfigDeps
-          await server.close()
-          await createDevServer(true)
+          try {
+            await server.close()
+            await createDevServer(true)
+          } catch (error) {
+            console.warn(
+              `[oaspress] 新配置应用失败，回滚保留原配置的服务（修正后保存将自动重载）：${error instanceof Error ? error.message : String(error)}`,
+            )
+            if (stopped) return
+            // 半初始化新实例补关：createSiteViteServer 成功但 listen 抛错时，失败实例
+            // 仍挂在 server 上未 close（插件 / watcher 句柄泄漏）；createSiteViteServer
+            // 自身抛错时 server 仍是已 close 过的上一代实例（重复 close 无副作用）。
+            // 统一尽力关闭后再回滚，不吞掉原始失败原因
+            await server?.close().catch(() => {})
+            config = previousConfig
+            // configDeps 必须随 config 一并回滚：回滚代的 hotUpdate 白名单与 watcher
+            // 挂载都取自创建时刻的 configDeps，若留在坏配置的依赖清单上，旧配置独有
+            // 依赖文件的修改不再触发自动重载（「修正保存后自动重载」承诺被破坏）
+            configDeps = previousConfigDeps
+            try {
+              await createDevServer(true)
+            } catch (rollbackError) {
+              console.error(`[oaspress] ${friendlyListenError(rollbackError, port, options.host ?? config.host).message}`)
+              process.exit(1)
+            }
+          }
         } while (restartQueued)
+      } catch (error) {
+        // 任何未预期异常都不让 restartPromise 变成未处理拒绝打崩 dev 进程：
+        // 打印告警并保留当前服务（承诺口径与配置解析失败一致）
+        console.warn(
+          `[oaspress] 配置重载异常，保留当前运行中的服务：${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+        )
       } finally {
         restartPromise = undefined
       }
@@ -1208,7 +1245,13 @@ export async function startDevServer(options: {
     return restartPromise
   }
 
-  await createDevServer(false)
+  // 首次启动：监听失败（端口被占用 / 无效 host）翻译成带处置建议的中文错误，
+  // 由 CLI 统一打印并以非零码退出（不再裸抛英文栈）；其余错误原样透传
+  try {
+    await createDevServer(false)
+  } catch (error) {
+    throw friendlyListenError(error, port, options.host ?? config.host)
+  }
 
   // 稳定关闭句柄：server 实例会随配置重建换代，外部调用 close() 应关闭当前活跃代并停止后续热重载
   const closeCurrent = async (): Promise<void> => {

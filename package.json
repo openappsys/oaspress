@@ -7,6 +7,12 @@
   "engines": {
     "node": "^22.18.0 || ^24.0.0 || >=26.0.0"
   },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "^22.18.0 || ^24.0.0 || >=26.0.0"
+    }
+  },
   "scripts": {
     "dev": "pnpm --filter oaspress build && pnpm --filter oaspress-example dev",
     "build": "pnpm -r build",

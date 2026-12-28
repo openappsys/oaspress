@@ -12,7 +12,10 @@
  *   站内根绝对链接（`/xxx`）在子路径挂载下会指向域名根，报死链提示补 base 前缀
  *   （确需指向域名根部的链接可用 `ignoreDeadLinks` 显式豁免）；
  * - `ignoreDeadLinks`：`true` 完全跳过；字符串数组按「精确相等 + 尾部 `*` 前缀
- *   匹配」对完整 href 或路径部分豁免。
+ *   匹配」对完整 href 或路径部分豁免；
+ * - 未加引号的裸值 href（`<a href=/foo>`）与引号形态同一套校验链，不漏检；
+ * - Windows（大小写不敏感卷）：磁盘命中但路径大小写与产物不一致的链接补报
+ *   （大小写敏感部署平台将 404）；非 Windows 保持精确匹配语义。
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -135,12 +138,52 @@ function lookupRouteIds(targetPath: string, routeTable: Map<string, Set<string>>
   return routeTable.get(normRoute(targetPath))
 }
 
-/** 与 preview / 常规静态服务器同口径的磁盘存在判定（解码中文文件名；目录落 index.html；防路径逃逸）。 */
-function staticTargetExists(outDir: string, targetPath: string): boolean {
+/** 目标 pathname → outDir 内绝对路径；逃逸（越出 outDir）返回 null。 */
+function resolveTargetInside(outDir: string, targetPath: string): string | null {
   const decoded = safeDecode(targetPath)
   const fileAbs = path.resolve(outDir, `.${decoded.startsWith('/') ? decoded : '/' + decoded}`)
   const relCheck = path.relative(outDir, fileAbs)
-  if (relCheck === '' || relCheck.startsWith('..') || path.isAbsolute(relCheck)) return false
+  if (relCheck === '' || relCheck.startsWith('..') || path.isAbsolute(relCheck)) return null
+  return fileAbs
+}
+
+/**
+ * Windows 大小写精确复核：NTFS（Windows）等大小写不敏感卷上 `statSync` 会跨大小写命中
+ * （链接 `/Guide/X` 命中产物 `guide/x`），构建机不报、部署到大小写敏感平台即 404。
+ * 逐段用父目录列表比对精确文件名（目录集合按次缓存，扫描全程毫秒级不受影响）；
+ * 仅 Windows 平台调用（非 Windows 保持 statSync 的精确匹配语义）。
+ * 目录列表读取失败时保守放行（返回 true，不误报）。
+ */
+function exactCaseTargetExists(
+  outDir: string,
+  targetPath: string,
+  dirCache: Map<string, Set<string>>,
+): boolean {
+  const fileAbs = resolveTargetInside(outDir, targetPath)
+  if (fileAbs === null) return false
+  const segs = path.relative(outDir, fileAbs).split(path.sep)
+  let dir = outDir
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i]!
+    let names = dirCache.get(dir)
+    if (names === undefined) {
+      try {
+        names = new Set(readdirSync(dir))
+      } catch {
+        return true
+      }
+      dirCache.set(dir, names)
+    }
+    if (!names.has(seg)) return false
+    if (i < segs.length - 1) dir = path.join(dir, seg)
+  }
+  return true
+}
+
+/** 与 preview / 常规静态服务器同口径的磁盘存在判定（解码中文文件名；目录落 index.html；防路径逃逸）。 */
+function staticTargetExists(outDir: string, targetPath: string): boolean {
+  const fileAbs = resolveTargetInside(outDir, targetPath)
+  if (fileAbs === null) return false
   try {
     const st = statSync(fileAbs, { throwIfNoEntry: false })
     if (!st) return false
@@ -196,12 +239,16 @@ export function collectDeadLinks(options: {
   // ── 逐页扫描链接 ──
   const issues: DeadLinkIssue[] = []
   let checkedLinks = 0
-  const hrefRe = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
+  // 裸值 href（`<a href=/foo>`，无引号）与引号形态同一套校验链——markdown
+  // `html:true` 直写原生 HTML 即可产出此形态，漏检等于静默放行上线死链
+  const hrefRe = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
+  // Windows 大小写精确复核的目录列表缓存（仅 win32 使用；一次扫描内逐目录只列一次）
+  const caseDirCache = new Map<string, Set<string>>()
   for (const file of htmlFiles) {
     const from = normRoute(routeFromHtmlFile(file, resolvedOutDir))
     const html = stripNonTextBlocks(readFileSync(file, 'utf8'))
     for (const match of html.matchAll(hrefRe)) {
-      const rawHref = decodeEntities(match[1] ?? match[2] ?? '').trim()
+      const rawHref = decodeEntities(match[1] ?? match[2] ?? match[3] ?? '').trim()
       checkedLinks++
       if (isSkippableHref(rawHref)) continue
       const { hash, pathPart } = splitHref(rawHref)
@@ -277,6 +324,18 @@ export function collectDeadLinks(options: {
           kind: 'route',
           target: targetNorm,
           reason: `目标页面或文件不存在：${targetNorm}`,
+        })
+        continue
+      }
+      // Windows 大小写不敏感卷上 stat 跨大小写命中 ≠ 大小写敏感部署平台可达：
+      // 磁盘命中但逐段精确大小写不一致 → 补报（平台守卫，非 Windows 保持精确匹配语义）
+      if (process.platform === 'win32' && !exactCaseTargetExists(resolvedOutDir, targetPath, caseDirCache)) {
+        issues.push({
+          from,
+          href: rawHref,
+          kind: 'route',
+          target: targetNorm,
+          reason: `目标文件存在但路径大小写与产物不一致（大小写敏感部署平台将 404）：${targetNorm}`,
         })
       }
     }

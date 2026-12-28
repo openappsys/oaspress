@@ -1154,16 +1154,24 @@ export function renderLayout(input: LayoutInput): string {
 
   // ── 页级布局状态（body data 属性，SPA 换页由 router 逐一同步）──
   // data-toc="off"：outline:false / 过滤后无目录 / home 布局（右栏目录隐藏）
-  // data-sidebar="off"：frontmatter sidebar:false（桌面侧栏列隐藏；移动端本就隐藏）
+  // data-sidebar="off"：frontmatter sidebar:false，或当前页生效侧栏为空（站点/语言
+  //   未配置侧栏 → 不画幽灵空列；桌面侧栏列隐藏；移动端本就隐藏）
   // data-footer="off"：frontmatter footer:false（页脚节点保留、CSS 隐藏）
   // data-layout="home"：home 布局（CSS 收紧主列宽度、隐藏 pager 占位）
   // 与默认不同才写属性，router 侧 null → removeAttribute 即可无损还原
   const tocOff = isHome || outlineState.off
-  const sidebarOff = input.sidebarVisible === false
+  const sidebarOff = input.sidebarVisible === false || sidebar.length === 0
   const footerOff = input.footerVisible === false
   const tocStateAttr = tocOff ? ' data-toc="off"' : ''
   const sidebarOffAttr = sidebarOff ? ' data-sidebar="off"' : ''
   const footerOffAttr = footerOff ? ' data-footer="off"' : ''
+  // 抽屉入口（顶栏汉堡钮 + 移动抽屉）是否渲染：站点级常量（任一 locale 生效侧栏
+  // 非空即渲染）。顶栏与抽屉是 SPA 换页不替换的壳层节点，不能按页判定（否则从
+  // 无侧栏页 SPA 到有侧栏页后入口永久丢失）；全站无侧栏时入口与空抽屉一起省略，
+  // 汉堡钮不再能打开内容为空的抽屉
+  const siteHasSidebar =
+    sidebar.length > 0 ||
+    locales.locales.some((entry) => (entry.sidebar ?? config.sidebar ?? []).length > 0)
 
   // ── 页面骨架（shellLayout）：'topbar' 通栏顶栏 / 'sidebar-first' 通高侧栏 ──
   // 两种骨架复用同一份顶栏内部子节点、主列（正文 + 上下页 + 页脚）与右栏目录片段，
@@ -1220,12 +1228,14 @@ ${breadcrumbHtml}${bodyHtml}
     </div>`
   const tocAsideHtml = `<aside class="docs-toc" aria-label="${escapeHtml(t.tocHeading)}">${tocHtml}
     </aside>`
+  // menu-button 仅在站点存在侧栏内容时输出（全站无侧栏 → 无汉堡钮、无空抽屉）
+  const menuButtonAttr = siteHasSidebar ? ' menu-button' : ''
   const topbarHtml =
     shellLayout === 'sidebar-first'
-      ? `<oas-app-bar class="docs-topbar" position="static" heading="${escapeHtml(siteTitle)}" menu-button>
+      ? `<oas-app-bar class="docs-topbar" position="static" heading="${escapeHtml(siteTitle)}"${menuButtonAttr}>
         ${topbarTitleSlotHtml}${topbarInner}
       </oas-app-bar>`
-      : `<oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed" menu-button>
+      : `<oas-app-bar class="docs-topbar" heading="${escapeHtml(siteTitle)}" position="fixed"${menuButtonAttr}>
     ${topbarTitleSlotHtml}${topbarInner}
   </oas-app-bar>`
   const shellHtml =
@@ -1272,9 +1282,9 @@ ${customHeadHtml !== '' ? `\n  ${customHeadHtml}` : ''}
 <body data-shell-layout="${shellLayout}" data-lang-switch="${langSwitchMode}" data-theme-switch="${themeSwitchMode}"${isHome ? ' data-layout="home"' : ''}${tocStateAttr}${sidebarOffAttr}${footerOffAttr}${pagefindIgnoreAttr}>
   ${skipLinkHtml}
 ${shellHtml}
-  <oas-drawer id="docs-nav-drawer" class="docs-nav-drawer" placement="${locale.dir === 'rtl' ? 'right' : 'left'}" title="${escapeHtml(t.sidebarNavLabel)}" no-footer>
+${siteHasSidebar ? `  <oas-drawer id="docs-nav-drawer" class="docs-nav-drawer" placement="${locale.dir === 'rtl' ? 'right' : 'left'}" title="${escapeHtml(t.sidebarNavLabel)}" no-footer>
     ${renderSidebarNav(sidebarForNav, sidebarActiveForNav, t.sidebarNavLabel, 'dn', sidebarTreeLines)}
-  </oas-drawer>
+  </oas-drawer>` : ''}
   ${searchCommandHtml}
   <oas-back-top tooltip="${escapeHtml(t.backTop)}"></oas-back-top>
 </body>
