@@ -4,7 +4,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { AxeBuilder } from '@axe-core/playwright'
 import { check, AXE_TAGS } from './helpers'
 
@@ -32,6 +32,12 @@ const OUT_DIR = path.join(TMP, 'dist')
 const TOPBAR_OUT_DIR = path.join(TMP, 'dist-topbar')
 /** 截图留档目录（系统临时目录下，独立于本套件 TMP；可用环境变量覆盖）。 */
 const SHOTS_DIR = process.env.PAGE_META_SHOTS_DIR || path.join(os.tmpdir(), 'oaspress-page-meta-shots')
+/**
+ * 示例站站点根（= docs/oaspress.config.ts 的 siteUrl）：该配置支持
+ * OASPRESS_SITE_URL 环境变量注入，SEO 期望值必须全部由本常量派生，
+ * 注入自定义域（CI / 部署环境）时套件不误红。
+ */
+const SITE_ORIGIN = (process.env.OASPRESS_SITE_URL ?? 'https://oaspress.dev').replace(/\/+$/, '')
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -621,5 +627,305 @@ test.describe('页面级 / 站点级文档元信息回归', () => {
     }
     // 原脚本对「TMP 残留 / 共享依赖受损」置退出码非 0，此处由 expect 承接
     expect(cleaned && sharedIntact, '临时目录已清理且共享依赖完好').toBe(true)
+  })
+})
+
+/**
+ * 示例站 SEO 产物族（共享 preview 4199 · docs/ 示例站已配 ogImage=/og-image.png、
+ * siteUrl=SITE_ORIGIN 派生（默认 https://oaspress.dev，可被 OASPRESS_SITE_URL 注入）、
+ * zh/en/ar 三语言）：审计 B 裸奔面补测——
+ * og:image / twitter:image / twitter:card、hreflang alternates、JSON-LD 在
+ * build 静态 head 的真实产物值，以及 SPA 换页后 canonical / og:url / hreflang /
+ * JSON-LD 随新页同步（router syncHeadMeta，此前实现存在但失效不红灯）。
+ * 首次 goto 的 head = preview 服务的静态 HTML（构建产物，非 JS 注入）。
+ */
+test.describe('示例站 SEO 产物（og:image · hreflang · JSON-LD · SPA 换页同步）', () => {
+  /** hreflang 集合期望值（与实际读取同口径：按 hreflang 字段排序后比较）。 */
+  const hreflangSet = (entries: Array<{ lang: string; href: string }>): string =>
+    JSON.stringify([...entries].sort((a, b) => a.lang.localeCompare(b.lang)))
+
+  test('build head 产物值 + SPA 换页 canonical / og:url / hreflang / JSON-LD 同步', async ({ page }) => {
+    type SeoHead = Awaited<ReturnType<typeof readSeoHead>>
+
+    /** 读取当前 head 的 SEO 关键字段（SPA 换页同步后的实时 DOM 同一入口读取）。 */
+    async function readSeoHead() {
+      return page.evaluate(() => {
+        const meta = (sel: string) =>
+          document.head.querySelector<HTMLMetaElement>(sel)?.getAttribute('content') ?? null
+        const canonical =
+          document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.getAttribute('href') ?? null
+        const hreflangs = [...document.head.querySelectorAll('link[rel="alternate"][hreflang]')]
+          .map((link) => ({ lang: link.getAttribute('hreflang') ?? '', href: link.getAttribute('href') ?? '' }))
+          .sort((a, b) => a.lang.localeCompare(b.lang))
+        const ldText =
+          document.head.querySelector('script[type="application/ld+json"]')?.textContent ?? ''
+        let ld: any = null
+        try {
+          ld = JSON.parse(ldText)
+        } catch {
+          ld = null
+        }
+        return {
+          title: document.title,
+          description: meta('meta[name="description"]'),
+          canonical,
+          hreflangs,
+          ogUrl: meta('meta[property="og:url"]'),
+          ogTitle: meta('meta[property="og:title"]'),
+          ogDescription: meta('meta[property="og:description"]'),
+          ogImage: meta('meta[property="og:image"]'),
+          ogImageCount: document.head.querySelectorAll('meta[property="og:image"]').length,
+          twitterImage: meta('meta[name="twitter:image"]'),
+          twitterCard: meta('meta[name="twitter:card"]'),
+          mdMirror:
+            document.head.querySelector<HTMLLinkElement>('link[rel="alternate"][type="text/markdown"]')
+              ?.getAttribute('href') ?? null,
+          ldScriptCount: document.head.querySelectorAll('script[type="application/ld+json"]').length,
+          ld,
+        }
+      })
+    }
+
+    /** JSON-LD @graph 中指定 @type 的节点（ld 解析失败时返回空数组）。 */
+    const ldNodes = (head: SeoHead, type: string): Array<Record<string, any>> =>
+      head.ld && Array.isArray(head.ld['@graph'])
+        ? (head.ld['@graph'] as Array<Record<string, any>>).filter((node) => node['@type'] === type)
+        : []
+
+    const consoleIssues: string[] = []
+    page.on('pageerror', (e) => consoleIssues.push(`pageerror: ${e.message}`))
+    page.on('console', (m) => {
+      if (m.type() === 'error' || m.type() === 'warning') consoleIssues.push(`${m.type()}: ${m.text()}`)
+    })
+
+    /** 展开桌面侧栏全部分组（oas-sidenav 组件接管：折叠分组面板带 inert，链接不可点；真实用户路径 = 先点开分组）。 */
+    const expandSidebarGroups = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++) {
+        const collapsed = page.locator('#docs-nav-desktop .oas-sidenav-group-btn[aria-expanded="false"]')
+        if ((await collapsed.count()) === 0) return
+        await collapsed.first().click()
+        await page.waitForTimeout(120)
+      }
+    }
+
+    /* ── zh 首页：og:image / twitter:card / canonical / hreflang / JSON-LD ── */
+    await page.goto('/', { waitUntil: 'networkidle' })
+    const home = await readSeoHead()
+    check(
+      'zh 首页 og:image = siteUrl + ogImage 绝对 URL（站内路径自动拼装、恰好 1 条）',
+      home.ogImage === `${SITE_ORIGIN}/og-image.png` && home.ogImageCount === 1,
+      `og:image=${home.ogImage} count=${home.ogImageCount}`,
+    )
+    check(
+      'zh 首页 twitter:image 与 og:image 同值',
+      home.twitterImage === home.ogImage,
+      `twitter:image=${home.twitterImage}`,
+    )
+    check(
+      'zh 首页 twitter:card = summary_large_image（配图升级大图卡）',
+      home.twitterCard === 'summary_large_image',
+      `card=${home.twitterCard}`,
+    )
+    check(
+      'zh 首页 canonical 与 og:url 同为站点根绝对 URL',
+      home.canonical === `${SITE_ORIGIN}/` && home.ogUrl === `${SITE_ORIGIN}/`,
+      `canonical=${home.canonical} og:url=${home.ogUrl}`,
+    )
+    check(
+      'zh 首页 og:title / og:description 与页面 title / meta description 一致',
+      home.ogTitle === home.title &&
+        home.title === 'OASPress' &&
+        home.ogDescription === home.description &&
+        (home.description ?? '') !== '',
+      JSON.stringify({ ogTitle: home.ogTitle, title: home.title, descSame: home.ogDescription === home.description }),
+    )
+    check(
+      'zh 首页 hreflang 恰好 en/ar 两条绝对 URL（默认语言页自身走 canonical、无 x-default）',
+      hreflangSet(home.hreflangs) ===
+        hreflangSet([
+          { lang: 'en', href: `${SITE_ORIGIN}/en` },
+          { lang: 'ar', href: `${SITE_ORIGIN}/ar` },
+        ]),
+      JSON.stringify(home.hreflangs),
+    )
+    const homeWebsite = ldNodes(home, 'WebSite')
+    const homeWebpage = ldNodes(home, 'WebPage')
+    check(
+      'zh 首页 JSON-LD：单脚本可解析、@graph 含 WebSite（url=siteUrl、name=站名）+ WebPage（url=canonical、name=页面标题、isPartOf 指向 WebSite）',
+      home.ldScriptCount === 1 &&
+        home.ld?.['@context'] === 'https://schema.org' &&
+        homeWebsite.length === 1 &&
+        homeWebsite[0]!.url === `${SITE_ORIGIN}` &&
+        homeWebsite[0]!.name === 'OASPress' &&
+        homeWebpage.length === 1 &&
+        homeWebpage[0]!.url === home.canonical &&
+        homeWebpage[0]!.name === home.title &&
+        homeWebpage[0]!.isPartOf?.['@id'] === homeWebsite[0]!['@id'],
+      JSON.stringify({
+        scripts: home.ldScriptCount,
+        context: home.ld?.['@context'],
+        website: homeWebsite.length,
+        webpageUrl: homeWebpage[0]?.url,
+        webpageName: homeWebpage[0]?.name,
+      }),
+    )
+
+    /* ── zh 深页：canonical / hreflang 随路由变化 + 面包屑进 JSON-LD ── */
+    await page.goto('/guide/introduction', { waitUntil: 'networkidle' })
+    const intro = await readSeoHead()
+    check(
+      'zh 深页 canonical / og:url = siteUrl + 路由（无尾斜杠）',
+      intro.canonical === `${SITE_ORIGIN}/guide/introduction` && intro.ogUrl === intro.canonical,
+      `canonical=${intro.canonical} og:url=${intro.ogUrl}`,
+    )
+    check(
+      'zh 深页 hreflang 恰好 en/ar 两条且指向各语言同内容页',
+      hreflangSet(intro.hreflangs) ===
+        hreflangSet([
+          { lang: 'en', href: `${SITE_ORIGIN}/en/guide/introduction` },
+          { lang: 'ar', href: `${SITE_ORIGIN}/ar/guide/introduction` },
+        ]),
+      JSON.stringify(intro.hreflangs),
+    )
+    const introCrumbs = ldNodes(intro, 'BreadcrumbList')
+    const introWebpage = ldNodes(intro, 'WebPage')
+    check(
+      'zh 深页 JSON-LD：WebPage.url=canonical、name=<title>，有面包屑页追加 BreadcrumbList（3 项）',
+      introWebpage.length === 1 &&
+        introWebpage[0]!.url === intro.canonical &&
+        introWebpage[0]!.name === intro.title &&
+        introCrumbs.length === 1 &&
+        Array.isArray(introCrumbs[0]!.itemListElement) &&
+        introCrumbs[0]!.itemListElement.length === 3,
+      JSON.stringify({ webpageUrl: introWebpage[0]?.url, crumbs: introCrumbs[0]?.itemListElement?.length }),
+    )
+    check(
+      'zh 深页 md 镜像 alternate 指向真实镜像路径',
+      intro.mdMirror === '/guide/introduction.md',
+      `mdMirror=${intro.mdMirror}`,
+    )
+
+    /* ── en 首页：x-default 指向默认语言（root）版本 ── */
+    await page.goto('/en', { waitUntil: 'networkidle' })
+    const enHome = await readSeoHead()
+    check(
+      'en 首页 canonical / og:url = siteUrl + /en',
+      enHome.canonical === `${SITE_ORIGIN}/en` && enHome.ogUrl === enHome.canonical,
+      `canonical=${enHome.canonical}`,
+    )
+    check(
+      'en 首页 hreflang = ar/x-default/zh-CN 三条，x-default 指向默认语言版本',
+      hreflangSet(enHome.hreflangs) ===
+        hreflangSet([
+          { lang: 'zh-CN', href: `${SITE_ORIGIN}/` },
+          { lang: 'ar', href: `${SITE_ORIGIN}/ar` },
+          { lang: 'x-default', href: `${SITE_ORIGIN}/` },
+        ]),
+      JSON.stringify(enHome.hreflangs),
+    )
+    check(
+      'en 首页 JSON-LD：WebPage.url=/en 绝对 URL 且 name=页面标题',
+      ldNodes(enHome, 'WebPage').length === 1 &&
+        ldNodes(enHome, 'WebPage')[0]!.url === `${SITE_ORIGIN}/en` &&
+        ldNodes(enHome, 'WebPage')[0]!.name === enHome.title,
+      JSON.stringify({ url: ldNodes(enHome, 'WebPage')[0]?.url, name: ldNodes(enHome, 'WebPage')[0]?.name }),
+    )
+
+    /* ── ar 深页：en + zh-CN + x-default 三条（存在翻译的语言逐条输出）── */
+    await page.goto('/ar/guide/introduction', { waitUntil: 'networkidle' })
+    const arIntro = await readSeoHead()
+    check(
+      'ar 深页 hreflang = en/x-default/zh-CN 三条，x-default 指向默认语言版本',
+      hreflangSet(arIntro.hreflangs) ===
+        hreflangSet([
+          { lang: 'zh-CN', href: `${SITE_ORIGIN}/guide/introduction` },
+          { lang: 'en', href: `${SITE_ORIGIN}/en/guide/introduction` },
+          { lang: 'x-default', href: `${SITE_ORIGIN}/guide/introduction` },
+        ]),
+      JSON.stringify(arIntro.hreflangs),
+    )
+    check(
+      'ar 深页 canonical / og:url = siteUrl + /ar 路由',
+      arIntro.canonical === `${SITE_ORIGIN}/ar/guide/introduction` &&
+        arIntro.ogUrl === arIntro.canonical,
+      `canonical=${arIntro.canonical}`,
+    )
+
+    /* ── SPA 换页：canonical / og:url / hreflang / JSON-LD 随新页同步、无旧页残留 ──
+     * introduction 页 hreflang = {en, ar}，components/demo 页 = {en}（ar 无此页）——
+     * 换页后集合必须精确重建：旧页 ar 条目不得残留。 */
+    await page.goto('/guide/introduction', { waitUntil: 'networkidle' })
+    await page.evaluate(() => {
+      ;(window as any).__seoSpaKeep = '1'
+    })
+    await expandSidebarGroups()
+    await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/components/demo"]')
+    // 同步门：等 canonical 落新值（head 同步异步于 pushState，不能只等 URL 变化；
+    // 期望值经 arg 传入——waitForFunction 序列化进浏览器，闭包不携带外层变量）
+    await page.waitForFunction(
+      (origin) =>
+        document.head.querySelector('link[rel="canonical"]')?.getAttribute('href') ===
+        `${origin}/components/demo`,
+      SITE_ORIGIN,
+      { timeout: 15000 },
+    )
+    const spaKeep = await page.evaluate(() => (window as any).__seoSpaKeep === '1')
+    const demo = await readSeoHead()
+    check(
+      'SPA introduction→demo：canonical / og:url 随新页更新且非整页刷新（marker 存活）',
+      demo.canonical === `${SITE_ORIGIN}/components/demo` &&
+        demo.ogUrl === demo.canonical &&
+        spaKeep,
+      `canonical=${demo.canonical} og:url=${demo.ogUrl} keep=${spaKeep}`,
+    )
+    check(
+      'SPA introduction→demo：hreflang 随新页重建（恰 1 条 en，旧页 ar 条目移除无残留）',
+      hreflangSet(demo.hreflangs) ===
+        hreflangSet([{ lang: 'en', href: `${SITE_ORIGIN}/en/components/demo` }]),
+      JSON.stringify(demo.hreflangs),
+    )
+    const demoWebpage = ldNodes(demo, 'WebPage')
+    check(
+      'SPA introduction→demo：JSON-LD 单脚本、WebPage url / name 随新页更新',
+      demo.ldScriptCount === 1 &&
+        demoWebpage.length === 1 &&
+        demoWebpage[0]!.url === demo.canonical &&
+        demoWebpage[0]!.name === demo.title,
+      JSON.stringify({ url: demoWebpage[0]?.url, name: demoWebpage[0]?.name, scripts: demo.ldScriptCount }),
+    )
+    check(
+      'SPA introduction→demo：og:image / twitter:image / twitter:card 保持站点级不变',
+      demo.ogImage === `${SITE_ORIGIN}/og-image.png` &&
+        demo.twitterImage === demo.ogImage &&
+        demo.twitterCard === 'summary_large_image',
+      `og:image=${demo.ogImage} twitter:image=${demo.twitterImage} card=${demo.twitterCard}`,
+    )
+
+    // 往返：旧页 hreflang 集合恢复（{en, ar}，无丢失）、canonical 复位
+    await expandSidebarGroups()
+    await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/guide/introduction"]')
+    await page.waitForFunction(
+      (origin) =>
+        document.head.querySelector('link[rel="canonical"]')?.getAttribute('href') ===
+        `${origin}/guide/introduction`,
+      SITE_ORIGIN,
+      { timeout: 15000 },
+    )
+    const back = await readSeoHead()
+    check(
+      'SPA demo→introduction 往返：hreflang 恢复 en/ar 两条（无丢失）且 canonical 复位',
+      hreflangSet(back.hreflangs) ===
+        hreflangSet([
+          { lang: 'en', href: `${SITE_ORIGIN}/en/guide/introduction` },
+          { lang: 'ar', href: `${SITE_ORIGIN}/ar/guide/introduction` },
+        ]) &&
+        back.canonical === `${SITE_ORIGIN}/guide/introduction`,
+      JSON.stringify({ hreflangs: back.hreflangs, canonical: back.canonical }),
+    )
+    check(
+      'SEO 全程 console 零告警 + 无 pageerror',
+      consoleIssues.length === 0,
+      consoleIssues.slice(0, 3).join(' | '),
+    )
   })
 })

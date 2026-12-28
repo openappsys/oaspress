@@ -25,9 +25,9 @@ import { check } from './helpers'
  * 环境变量：
  *  - OASPRESS_EXPECT_LAYOUT：期望的 body[data-shell-layout]（默认 sidebar-first），防止跑错配置假绿。
  * 截图输出到 tests/tmp-preview-shots/nav-search/。
- * 对账口径：check 调用点共 74 处（含 if/else 未命中分支与兜底「流程完成」）；
- * 当前示例站配置（langSwitch/themeSwitch=icon、switchTrigger=hover）下
- * 单次通过运行实际执行 66 条。
+ * 对账口径：check 调用点全清单见本文件（含 if/else 未命中分支与兜底「流程完成」）；
+ * 实际执行条数随示例站配置（langSwitch/themeSwitch=icon、switchTrigger=hover）
+ * 与分支命中情况浮动，不以固定数字对账。
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SHOTS = path.join(ROOT, 'tests', 'tmp-preview-shots', 'nav-search')
@@ -236,6 +236,20 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
       if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`${message.type()}: ${message.text()}`)
     })
     page.on('pageerror', (error) => consoleMessages.push(`pageerror: ${error.message}`))
+    // ≥400 资源响应追踪：console 门禁过滤 `Failed to load resource`（浏览器网络错误
+    // 噪声），懒 chunk 404 等加载失败的唯一线索恰在这条被过滤的消息里——用响应状态
+    // 追踪补偿（≥400 记入失败清单，口径与 base-path 套件一致），过滤不构成静默放行
+    const badResponses: string[] = []
+    const trackBadResponses = (pg: Page, sink: string[] = badResponses): void => {
+      pg.on('response', (r) => {
+        // 只跟踪站点自身资源响应；浏览器自身 favicon 请求（resourceType=other）不算
+        const type = r.request().resourceType()
+        if (['document', 'script', 'stylesheet', 'fetch', 'xhr', 'image'].includes(type) && r.status() >= 400) {
+          sink.push(`${r.status()} ${r.url()}`)
+        }
+      })
+    }
+    trackBadResponses(page)
 
     try {
       /* ── 1. 导航分组下拉 ─────────────────────────────── */
@@ -770,6 +784,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
         if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`drawer ${message.type()}: ${message.text()}`)
       })
       drawerPage.on('pageerror', (error) => consoleMessages.push(`pageerror: ${error.message}`))
+      trackBadResponses(drawerPage)
       await drawerPage.goto('/', { waitUntil: 'load', timeout: 20_000 })
       await drawerPage.waitForTimeout(800)
       await drawerPage.click('.docs-topbar [part="menu-button"]')
@@ -893,10 +908,12 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
         try {
           const ap = await appearanceCtx.newPage()
           const apConsole: string[] = []
+          const apBadResponses: string[] = []
           ap.on('console', (message) => {
             if (message.type() === 'error' || message.type() === 'warning') apConsole.push(`${message.type()}: ${message.text()}`)
           })
           ap.on('pageerror', (error) => apConsole.push(`pageerror: ${error.message}`))
+          trackBadResponses(ap, apBadResponses)
           await ap.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
           await ap.waitForTimeout(900)
           const modes = await ap.evaluate(() => ({
@@ -1200,6 +1217,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
 
           const apErrors = apConsole.filter((entry) => !entry.includes('Failed to load resource'))
           check('外观专项 console 零告警', apErrors.length === 0, apErrors.slice(0, 3).join(' | '))
+          check('外观专项无 >=400 资源响应（Failed to load resource 过滤的补偿追踪）', apBadResponses.length === 0, apBadResponses.slice(0, 3).join(' | '))
         } finally {
           await appearanceCtx.close()
         }
@@ -1223,6 +1241,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
             if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`trigger ${message.type()}: ${message.text()}`)
           })
           tg.on('pageerror', (error) => consoleMessages.push(`trigger pageerror: ${error.message}`))
+          trackBadResponses(tg)
           await tg.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
           const trigReady = await tg
             .waitForFunction(
@@ -1587,6 +1606,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
             if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`touch ${message.type()}: ${message.text()}`)
           })
           tpTouch.on('pageerror', (error) => consoleMessages.push(`touch pageerror: ${error.message}`))
+          trackBadResponses(tpTouch)
           await tpTouch.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
           const touchReady = await tpTouch
             .waitForFunction(
@@ -1660,6 +1680,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
 
       const realErrors = consoleMessages.filter((entry) => !entry.includes('Failed to load resource'))
       check('console 零告警', realErrors.length === 0, realErrors.slice(0, 3).join(' | '))
+      check('全程无 >=400 资源响应（Failed to load resource 过滤的补偿追踪，懒 chunk 404 不静默）', badResponses.length === 0, badResponses.slice(0, 3).join(' | '))
     } catch (error) {
       check('流程完成', false, error instanceof Error ? error.message.split('\n')[0] : String(error))
     }

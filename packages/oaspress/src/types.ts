@@ -548,7 +548,7 @@ export interface DocsConfig {
    */
   siteUrl?: string
   /**
-   * 子路径部署前缀（站点级，第 35 个配置字段），如 `'/oaspress/'`。缺省
+   * 子路径部署前缀（站点级，第 15 个配置字段），如 `'/oaspress/'`。缺省
    * `undefined` 表示根路径 `/` 部署（行为与历史版本一字不变）。
    *
    * 写法自动归一：`'oaspress'` / `'/oaspress'` / `'/oaspress/'` 都归一为
@@ -592,7 +592,7 @@ export interface DocsConfig {
   /** 站点 favicon：写入每页 head 的 `<link rel="icon" href="...">`（值原样转义），如 '/favicon.svg'。 */
   favicon?: string
   /**
-   * 品牌图标（站点级，第 36 个配置字段）：站点 logo 图片地址（如 `'/logo.svg'`），
+   * 品牌图标（站点级，第 21 个配置字段）：站点 logo 图片地址（如 `'/logo.svg'`），
    * 一般把图标文件放在内容目录的 `public/` 下。配置后两种骨架的品牌区升级为
    * 「图标 + 站点标题」：
    * - `'sidebar-first'` 骨架：左栏顶部品牌链接 `.docs-brand` 渲染 28×28 图标 + 标题文字；
@@ -717,7 +717,7 @@ export interface DocsConfig {
    */
   plugins?: DocsPlugin[]
   /**
-   * 多版本文档（站点级，第 34 个配置字段）：历史版本以本地内容目录（`dir` +
+   * 多版本文档（站点级，第 36 个配置字段）：历史版本以本地内容目录（`dir` +
    * `prefix`）或外链（`href`）共存，顶栏版本徽标升级为版本切换下拉（当前项
    * 打勾）。路由规则：版本前缀在语言前缀之后（`/v0.1/...`、`/en/v0.1/...`）；
    * 未配置时保持原 `version` 文字徽标行为一字不变。详见 `VersionsConfig` 与

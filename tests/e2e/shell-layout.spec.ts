@@ -1914,10 +1914,16 @@ test.describe('壳层骨架域', () => {
             }
           }
           await pg.keyboard.press('Escape')
-          await pg
-            .waitForFunction(() => document.querySelector('.docs-theme-icon-dropdown')?.hasAttribute('open') === false, null, { polling: 50, timeout: 5000 })
-            .catch(() => {})
-          check('主题图标（暗色）：升级后真点击打开菜单、Esc 关闭（交互不受双图标影响）', opened, JSON.stringify({ opened }))
+          const closed = await pg
+            .waitForFunction(
+              () => document.querySelector('.docs-theme-icon-dropdown')?.hasAttribute('open') === false &&
+                document.querySelectorAll('[data-oas-dropdown-portal]').length === 0,
+              null,
+              { polling: 50, timeout: 5000 },
+            )
+            .then(() => true)
+            .catch(() => false)
+          check('主题图标（暗色）：升级后真点击打开菜单、Esc 关闭无 portal 残留（交互不受双图标影响）', opened && closed, JSON.stringify({ opened, closed }))
           const axeDark = await new AxeBuilder({ page: pg }).withTags(THEME_AXE_TAGS).analyze()
           check('主题图标页 axe（暗色）0 violation', axeDark.violations.length === 0, JSON.stringify(axeDark.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))))
           await sceneA.ctx.close().catch(() => {})

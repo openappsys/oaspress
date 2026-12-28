@@ -17,18 +17,25 @@ static HTML + native Web Components out (the shell is built from
   at build time (light / dark dual theme), with line highlight / line focus /
   diff marks / line numbers and a copy button (see the
   [component demo](/en/components/demo));
+- **Heading anchors**: h2 / h3 automatically get ids, hovering reveals an
+  anchor link that jumps straight to the section;
 - **Content containers**: `::: tip / warning / danger / details` render as
   oas-ui alert and collapsible components;
 - **The shell is components**: top bar, sidebar, on-page TOC, breadcrumb,
-  theme switch and back-to-top are all oas-ui custom elements;
+  three-state theme (system / light / dark), version badge and back-to-top are
+  all oas-ui custom elements or theme token styles;
 - **Custom pages**: `.html` files in the content directory become pages with
   the same shell, routing and sidebar behavior;
-- **SEO and discoverability**: canonical / Open Graph / Twitter card / JSON-LD
-  at build time, plus `sitemap.xml`, `robots.txt`, `llms.txt`, `llms-full.txt`
-  and per-page markdown mirrors (see [Build & deployment](/en/guide/deployment)).
+- **SEO and discoverability**: canonical / Open Graph (including the `og:image`
+  share image) / Twitter card / JSON-LD (WebPage + WebSite + BreadcrumbList
+  breadcrumbs) at build time, plus `sitemap.xml`, `robots.txt`, `llms.txt`,
+  `llms-full.txt` and per-page markdown mirrors (see the
+  [configuration reference](/en/guide/configuration) and
+  [build & deployment](/en/guide/deployment)).
 
 ::: tip Multi-language
-This site serves Simplified Chinese at `/` and English under `/en`.
+This site serves Simplified Chinese at `/`, English under `/en`, and Arabic
+(RTL) under `/ar`.
 The language switcher in the top bar navigates between translations via the
 SPA router.
 :::

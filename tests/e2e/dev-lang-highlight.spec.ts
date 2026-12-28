@@ -116,6 +116,8 @@ test.describe('dev 新增高亮语言免重启动态补载（独立临时站点�
     fs.rmSync(TMP, { recursive: true, force: true })
     const port = await findFreePort()
     const base = `http://127.0.0.1:${port}`
+    // 前缀与 packages/oaspress/src/dev-search-sweep.ts 的 SEARCH_TEMP_DIR_PREFIX 保持一致
+    //（e2e 不跨边界 import src，此处注释锚人工同步）
     const searchDirsBefore = new Set(fs.readdirSync(os.tmpdir()).filter((d) => d.startsWith('oaspress-search-')))
 
     fs.mkdirSync(CONTENT, { recursive: true })
@@ -266,6 +268,8 @@ test.describe('dev 新增高亮语言免重启动态补载（独立临时站点�
       fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
       const themeIntact = fs.existsSync(path.join(DOCS_DIR, 'node_modules', '@oas-ui', 'theme'))
       check('临时目录已删除且共享依赖 @oas-ui/theme 完好', !fs.existsSync(TMP) && themeIntact, `tmp-exists=${fs.existsSync(TMP)} theme=${themeIntact}`)
+      // 前缀与 packages/oaspress/src/dev-search-sweep.ts 的 SEARCH_TEMP_DIR_PREFIX 保持一致
+      //（e2e 不跨边界 import src，此处注释锚人工同步）
       const searchDirsAfter = new Set(fs.readdirSync(os.tmpdir()).filter((d) => d.startsWith('oaspress-search-')))
       const leaked = [...searchDirsAfter].filter((d) => !searchDirsBefore.has(d))
       check('dev 搜索临时目录随优雅关闭零泄漏', leaked.length === 0, leaked.join(', '))

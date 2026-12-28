@@ -34,6 +34,7 @@ import { buildPager, renderLayout, type LayoutInput, type PageAssets } from './l
 import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } from './i18n.js'
 import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
 import { baseNoSlash, withBase } from './base.js'
+import { sweepStaleDevSearchDirs, SEARCH_TEMP_DIR_PREFIX, SEARCH_TEMP_PID_FILE } from './dev-search-sweep.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, packageStylesPath } from './client-plugin.js'
 import { resolvePageMetaExtras } from './page-meta.js'
 import {
@@ -450,14 +451,19 @@ async function createSiteViteServer(
        * 中间件按请求从磁盘读文件返回（no-store，保证重建后客户端拿到新索引）。
        * 内容变更（md / html）→ 防抖 500ms 重建（重建串行排队，不并发跑 Pagefind）。
        * 重建未完成窗口期内客户端加载失败不置永久失败（data-search-dev + 「准备中」提示，
-       * 见 assets/search.ts）。索引不落 dist、不污染 git；进程退出时清理临时目录。
+       * 见 assets/search.ts）。索引不落 dist、不污染 git；进程退出时清理临时目录，被裸杀遗留的孤儿目录由启动时 sweepStaleDevSearchDirs 清扫（见 dev-search-sweep.ts）。
        */
 
       const searchEnabled = config.search !== false
       const devSearchRoot = searchEnabled
-        ? await mkdtemp(path.join(tmpdir(), 'oaspress-search-'))
+        ? await mkdtemp(path.join(tmpdir(), SEARCH_TEMP_DIR_PREFIX))
         : null
-      if (devSearchRoot !== null) ctx.activeSearchDirs.add(devSearchRoot)
+      if (devSearchRoot !== null) {
+        ctx.activeSearchDirs.add(devSearchRoot)
+        // pid 存活标记：清扫器（dev-search-sweep.ts）删除前据此探活，防误删
+        // 「空闲 > 1h 的活实例」；rm 递归清理会连带带走本文件，无需单独回收
+        await writeFile(path.join(devSearchRoot, SEARCH_TEMP_PID_FILE), String(process.pid), 'utf8')
+      }
 
       let genClosed = false
 
@@ -466,6 +472,9 @@ async function createSiteViteServer(
         await rm(dir, { recursive: true, force: true })
         if (genClosed) return
         await mkdir(dir, { recursive: true })
+        // rm + mkdir 重建会连带清掉 pid 存活标记：立即补写（清扫器删除前据此探活，
+        // 缺失会被按历史遗留目录处理，可能误删空闲长会话实例的目录）
+        await writeFile(path.join(dir, SEARCH_TEMP_PID_FILE), String(process.pid), 'utf8')
         // dev 搜索索引保持只扫主内容（与 build 侧 llms 同口径：不把历史版本内容
         // 混进 dev 搜索；build 侧 Pagefind 对 dist 全站建索引覆盖版本页）
         const currentFiles = filterMainContentFiles(
@@ -1070,6 +1079,21 @@ export async function startDevServer(options: {
   let restartQueued = false
   let stopped = false
   const activeSearchDirs = new Set<string>()
+
+  // 启动清扫：历史进程被裸杀（测试 / 用户强杀绕过 devServer.close 与 process exit
+  // 两个清理钩）会在 tmpdir 遗留 oaspress-search-* 孤儿索引目录并持续堆积。每次
+  // dev 进程启动 best-effort 清一次（时龄阈值 + pid 存活双闸门防误删并发运行实例；
+  // 单目录删除失败只记录不阻塞启动）
+  const sweep = await sweepStaleDevSearchDirs()
+  console.log(
+    `oaspress dev：清扫陈旧搜索临时目录 ${sweep.removed.length} 个` +
+      (sweep.failed.length > 0
+        ? `（${sweep.failed.length} 个删除失败已跳过：${sweep.failed
+            .slice(0, 3)
+            .map((f) => `${f.dir}（${f.reason}）`)
+            .join('、')}）`
+        : ''),
+  )
 
   process.once('exit', () => {
     for (const dir of activeSearchDirs) {

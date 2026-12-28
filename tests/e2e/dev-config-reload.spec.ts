@@ -145,6 +145,8 @@ test.describe('dev 配置热重载实测（独立临时站点，自起 dev serve
     const port = await findFreePort()
     const base = `http://localhost:${port}`
     const lanIp = getLanIp()
+    // 前缀与 packages/oaspress/src/dev-search-sweep.ts 的 SEARCH_TEMP_DIR_PREFIX 保持一致
+    //（e2e 不跨边界 import src，此处注释锚人工同步）
     const searchDirsBefore = new Set(fs.readdirSync(os.tmpdir()).filter((d) => d.startsWith('oaspress-search-')))
 
     fs.mkdirSync(CONTENT, { recursive: true })
@@ -304,6 +306,8 @@ test.describe('dev 配置热重载实测（独立临时站点，自起 dev serve
 
       // 核验：本测试创建的搜索临时目录均已随各代 close 回收（按目录内 index.html 含本站标题归属识别）
       await sleep(500)
+      // 前缀与 packages/oaspress/src/dev-search-sweep.ts 的 SEARCH_TEMP_DIR_PREFIX 保持一致
+      //（e2e 不跨边界 import src，此处注释锚人工同步）
       const candidateDirs = fs.readdirSync(os.tmpdir())
         .filter((d) => d.startsWith('oaspress-search-') && !searchDirsBefore.has(d))
         .filter((d) => {

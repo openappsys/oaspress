@@ -298,6 +298,9 @@ test.describe('站点生命周期插件钩子', () => {
 
       await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/"]')
       await page.waitForFunction(() => location.pathname === '/', null, { timeout: 15000 })
+      // 反向腿对称门：预取命中缓存时 networkidle 秒过，可能落在「fetch 完成 → VT
+      // 帧执行」间隙读到旧页残留 meta——与正向腿同构，先等 page-level meta 移除完成
+      await page.waitForFunction(() => document.head.querySelector('meta[name="page-level"]') === null, null, { timeout: 15000 })
       await page.waitForLoadState('networkidle')
       const countBackHome = await page.evaluate(() => (window as any).__alphaScriptCount)
       check('SPA 换回首页后插件 head script 计数仍为 1（全程零重复执行）', countBackHome === 1, `count=${countBackHome}`)
