@@ -772,8 +772,8 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
         }
       })
       check(
-        '/ar：dir=rtl、无横向溢出、侧栏 aria-current 唯一、分组名为阿语文案',
-        arNav.dir === 'rtl' && arNav.overflow === 0 && arNav.currentCount === 1 &&
+        '/ar：dir=rtl、无横向溢出、侧栏 aria-current 至多一项（ar 侧栏与 zh/en 同构不列首页，/ar 无当前项属正常）、分组名为阿语文案',
+        arNav.dir === 'rtl' && arNav.overflow === 0 && arNav.currentCount <= 1 &&
           arNav.groupLabel === 'الدليل',
         JSON.stringify(arNav),
       )

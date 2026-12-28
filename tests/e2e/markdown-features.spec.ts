@@ -129,6 +129,33 @@ const PAGE_MD = [
   '',
   '行内地址 `https://oaspress.dev/guide/a` 与无连字符超长标识 `Xk9m2Pq7R4vL8nB1cZ6tY3wS5aD0fGhJ9Kp2Qm7Rx4Lv8Tn1Bz` 在移动端不得撑宽页面。',
   '',
+  '## 示例块开闭形态',
+  '',
+  '独占行写法（经典块级）：',
+  '',
+  '<oaspress-demo title="独占行示例">',
+  '<p>块级示例内容</p>',
+  '</oaspress-demo>',
+  '',
+  '同行成对写法：开头 <oaspress-demo title="同行成对示例"> <p>同行内容</p> </oaspress-demo> 结尾。',
+  '',
+  '跨行混排：行文开头 <oaspress-demo title="跨行混排示例">',
+  '<p>混排内容</p>',
+  '</oaspress-demo>',
+  '',
+  '行内代码提及 `<oaspress-demo>` 与 `</oaspress-demo>` 不应被误认为示例块。',
+  '',
+  `${F}html`,
+  '<oaspress-demo title="围栏内写法">',
+  '</oaspress-demo>',
+  F,
+  '',
+  '页面级脚本引用与展示文本（展示文本不得被改写为产物路径）：',
+  '',
+  '<script type="module" src="/assets/scripts/counter.mjs"></script>',
+  '',
+  '<p>真实写法展示（html_block 逐字保留真实引号）：<code>&lt;script src="/assets/scripts/counter.mjs"&gt;&lt;/script&gt;</code></p>',
+  '',
 ].join('\n')
 
 const UNIT_SOURCE = [
@@ -295,6 +322,23 @@ async function unitChecks(): Promise<void> {
   const plainLiWithoutTaskClass = [...pageHtml.matchAll(/<li([^>]*)>([\s\S]*?)<\/li>/g)].some((m) => m[2].includes('普通有序列表对照项') && !String(m[1]).includes('docs-task-item'))
   check('普通列表项不误伤（无任务类、独立列表）', plainLiWithoutTaskClass)
 
+  // 示例块开闭形态：独占行 / 同行成对 / 跨行混排全捕获 + 防误认护栏
+  const demoEls = [...pageHtml.matchAll(/<oaspress-demo([^>]*)>/g)].map((m) => m[1])
+  check(
+    '示例块三形态全部捕获且均带 data-source（独占行 / 同行成对 / 跨行混排）',
+    (pageHtml.match(/<oaspress-demo/g) ?? []).length === 3 &&
+      demoEls.every((a) => a.includes('data-source=')) &&
+      demoEls.some((a) => a.includes('title="独占行示例"')) &&
+      demoEls.some((a) => a.includes('title="同行成对示例"')) &&
+      demoEls.some((a) => a.includes('title="跨行混排示例"')),
+    JSON.stringify(demoEls),
+  )
+  check('同行成对示例的前文与后文行文保留', pageHtml.includes('同行成对写法：开头') && pageHtml.includes('结尾。'))
+  check('跨行混排示例的开标签前行文保留', pageHtml.includes('跨行混排：行文开头'))
+  check('行内代码提及不误认（转义文本原样保留）', pageHtml.includes('<code>&lt;oaspress-demo&gt;</code>'))
+  check('围栏内示例写法原样进入 code 文本（不捕获）', codeSnippets(pageHtml).some((c) => c.replace(/<[^>]+>/g, '').includes('&#x3C;oaspress-demo title="围栏内写法"')), codeSnippets(pageHtml).map((s) => s.replace(/<[^>]+>/g, '').slice(0, 60)).join(' | '))
+  check('页面脚本真实标签与展示文本在 pipeline 级均原样（改写只发生在构建期）', pageHtml.includes('src="/assets/scripts/counter.mjs"') && pageHtml.includes('&lt;script src="/assets/scripts/counter.mjs"&gt;'))
+
   // markdown.options 覆盖与用户钩子
   const noHtml = new MarkdownPipeline(highlighter, { ...site, markdown: { options: { html: false } } })
     .render('文本 <b>加粗</b> 结束', '/nohtml', undefined).bodyHtml
@@ -348,6 +392,13 @@ async function buildPreviewChecks(browser: Browser): Promise<void> {
   const builtHtml = fs.readFileSync(path.join(TMP, 'dist', 'features', 'index.html'), 'utf8')
   check('build 产物含 data-md-hook 用户钩子标记', builtHtml.includes('data-md-hook="MARKER_A"'))
   check('build 产物含代码组结构与全部面板', builtHtml.includes('class="docs-code-group"') && builtHtml.includes('value="cg-1-0"') && builtHtml.includes('label="bun"'))
+
+  // 页面级脚本标签边界感知改写：真实标签 → 产物路径；展示文本与注释不动
+  //（产物文件名取 Vite 输入键 pageScript<N>-<hash>.js，非源文件名）
+  const rewrittenSrc = builtHtml.match(/<script type="module" src="\.\.\/assets\/[^"]+"/)
+  check('页面脚本 src 改写为带 hash 产物相对路径（真实 script 标签）', rewrittenSrc !== null && String(rewrittenSrc[0]).includes('pageScript'), (builtHtml.match(/<script[^>]*src="[^"]*"/g) ?? []).join(' | '))
+  check('展示用转义文本的 src 不被改写（保留原始内容根路径）', builtHtml.includes('&lt;script src="/assets/scripts/counter.mjs"&gt;') && !builtHtml.includes('<script type="module" src="/assets/scripts/counter.mjs"'))
+  check('示例块三形态在构建产物中均带 data-source（同行成对被捕获）', (builtHtml.match(/<oaspress-demo/g) ?? []).length === 3 && builtHtml.includes('title="同行成对示例" data-source='), String((builtHtml.match(/<oaspress-demo/g) ?? []).length))
 
   const port = await findFreePort()
   const preview = spawn(process.execPath, [CLI_PATH, 'preview', '--port', String(port)], {
@@ -558,6 +609,9 @@ test.describe('markdown 功能回归', () => {
     fs.symlinkSync(path.join(DOCS_DIR, 'node_modules'), path.join(TMP, 'node_modules'), 'junction')
     fs.writeFileSync(PAGE_PATH, PAGE_MD, 'utf8')
     fs.writeFileSync(path.join(CONTENT, 'index.md'), '---\ntitle: 首页\n---\n\n# 首页\n\n临时站点首页（供脚注示例链接与死链检查锚定）。\n', 'utf8')
+    // 页面级脚本 fixture：features.md 里的真实 script 标签引用它（构建期收集打包并改写 src）
+    fs.mkdirSync(path.join(CONTENT, 'assets', 'scripts'), { recursive: true })
+    fs.writeFileSync(path.join(CONTENT, 'assets', 'scripts', 'counter.mjs'), "document.documentElement.dataset.counterScriptRan = '1'\n", 'utf8')
     writeConfig('MARKER_A')
 
     let tmpGone = false
