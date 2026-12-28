@@ -24,7 +24,7 @@ oaspress is a native, framework-agnostic documentation site framework: you write
 | `@oas-ui/ui` | Shell and page Web Components | The sidebar uses `oas-sidenav`, which needs a version containing it (first published in **`2.7.3`**) |
 | `@oas-ui/theme` | Design token theme CSS (light / dark variables) | Matching generation (`dev` resolves theme CSS and optional skin layers from here) |
 | `@oas-ui/icons` | Built-in icon registry (sidebar icons, top-bar icons) | Matching generation |
-| `@oas-ui/i18n` | Locale sync for oas-ui built-in component strings | Required by the template's `assets/search.ts` (`@oas-ui/i18n/registry`) |
+| `@oas-ui/i18n` | Locale sync for oas-ui built-in component strings | Used by the framework client runtime for search palette and built-in component string language sync |
 | `typescript` | Type checking (`tsc --noEmit`) | Peer `>= 5.6` (optional but recommended) |
 
 
@@ -198,9 +198,50 @@ Content scanning collects only `.md` and `.html` files and skips `node_modules`,
 
 In `sidebar` and `nav`, write the route from the middle column (no `.md` suffix). Locale prefixes are added automatically for non-root locales in config links.
 
+## Development and testing in this repository (contributor view)
+
+The following is for contributors changing the framework's code inside this repository; readers who only build sites with oaspress can skip this section.
+
+Three test layers:
+
+- **`pnpm test:unit`**: Vitest pure-function unit tests (`tests/unit/`, Node environment, millisecond-scale) covering config normalization / frontmatter and the markdown pipeline / SEO output / slugs and locale strings / multi-version routing / plugin hooks / dead-link scanning / scaffolding, and more;
+- **`pnpm test:e2e`**: Playwright Test (configured at the repository root `playwright.config.ts`): the `webServer` automatically "builds the example site + starts preview", the `tests/e2e/*.spec.ts` suites run with suite-level parallelism, and CI retries failures once; run a single suite with `pnpm test:e2e -- tests/e2e/<name>`;
+- **`pnpm test:firefox`**: cross-browser smoke sampling on Firefox (about 19 assertions covering shell enhancement / SPA navigation / search highlighting / theme switching / the mobile drawer / a clean console, and more). Requires `playwright install firefox` on your machine first; it is not part of the default `test` — it runs via this command and a dedicated CI job.
+
+The main `test:*` subcommands map one-to-one onto specs under `tests/e2e/` and can run standalone: `test:hot` (dev hot reload), `test:config-reload` (config hot reload), `test:markdown` (markdown extension syntax), `test:page-meta` (page metadata), `test:dead-links` (dead links), `test:i18n` (multi-locale), `test:plugins` (lifecycle plugins), `test:versions` (multi-version), `test:pack` (npm pack install smoke), `test:node-compat` (Node compatibility), `test:perf` (performance budget), `test:image` (image preview), `test:host` (host binding), `test:a11y` (the accessibility gate, see [Accessibility](/en/guide/accessibility)), and more.
+
+CI (`.github/workflows/ci.yml`) has 4 jobs:
+
+| Job | Environment | Content |
+| --- | --- | --- |
+| `verify` | Ubuntu · Node 26.x | Full pass (build + typecheck + unit + the full Playwright e2e suite, including the axe accessibility gate) |
+| `windows-verify` | Windows Server · Node 24.x | Same full pass as `verify` (end-to-end Windows platform coverage) |
+| `firefox-smoke` | Ubuntu · Node 24.x | Firefox cross-browser smoke sampling (`pnpm test:firefox`) |
+| `node-compat` | Ubuntu · Node 22.18 / 24.21 | Node LTS line compatibility smoke (no browser dependency) |
+
+Repository layout (`packages/oaspress/` is the framework package, npm name `oaspress`):
+
+```text
+packages/oaspress/
+  src/cli.ts         CLI entry (dev / build / preview)
+  src/config.ts      Loads oaspress.config.ts (bundled and executed via Vite loadConfigFromFile)
+  src/markdown.ts    markdown-it + container plugins + heading anchors + Shiki build-time highlighting
+  src/toc.ts         Heading slugs and deduplication
+  src/layout.ts      HTML template (shell components + JSON attribute props)
+  src/ssg.ts         Scan content → render → Vite client assets → write dist
+  src/dev.ts         Vite dev server + markdown route middleware
+  src/preview.ts     Built-in static preview server
+  src/client/        In-package client runtime, distributed via the exports subpath oaspress/client
+  src/styles/base.css In-package baseline styles, distributed as ./styles.css after build
+docs/                Self-hosted example site and framework guide site (this directory)
+```
+
+
 ## Next steps
 
 - Read [Configuration reference](/en/guide/configuration) for every `DocsConfig` field, spacing, shell layouts, and locales.
 - Read [Writing pages](/en/guide/authoring) for frontmatter, containers, code block syntax, component demos, and page scripts.
 - Read [Build & deployment](/en/guide/deployment) for the output layout, SEO files, and static hosting recipes.
+- Read [i18n & RTL](/en/guide/i18n) and [Site search](/en/guide/search) for multi-locale routing, UI strings, and full-text search.
+- Read [Non-goals & roadmap](/en/guide/roadmap) for current non-goals, known limitations, and upcoming directions.
 - Open the [component demo](/en/components/demo) for live highlighter, container, and oas-ui component examples.

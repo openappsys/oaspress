@@ -665,10 +665,10 @@ test.describe('门面首页与三语介绍页域', () => {
           }
         })
         check(
-          '阿语介绍页：dir=rtl、侧栏可见且两项 href 解析为 /ar 与 /ar/guide/introduction（绝无 /）、مقدمة 项高亮、H1 مقدمة、原阿语代码块保留',
+          '阿语介绍页：dir=rtl、侧栏可见且 href 全部解析到 /ar 前缀（前两项为 /ar 与 /ar/guide/introduction，绝无裸 /）、مقدمة 项高亮、H1 مقدمة、原阿语代码块保留',
           arIntro.dir === 'rtl' && arIntro.sidebarColVisible &&
-            arIntro.sidePaths.length === 2 && arIntro.sidePaths[0] === '/ar' && arIntro.sidePaths[1] === '/ar/guide/introduction' &&
-            !arIntro.sidePaths.includes('/') &&
+            arIntro.sidePaths.length >= 2 && arIntro.sidePaths[0] === '/ar' && arIntro.sidePaths[1] === '/ar/guide/introduction' &&
+            arIntro.sidePaths.every((p) => p.startsWith('/ar')) &&
             arIntro.currentHref === '/ar/guide/introduction' && arIntro.currentText === 'مقدمة' &&
             arIntro.h1Text === 'مقدمة' && arIntro.hasCodeBlock,
           JSON.stringify(arIntro),

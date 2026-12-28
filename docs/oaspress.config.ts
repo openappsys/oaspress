@@ -50,7 +50,11 @@ export default {
         { text: '快速开始', link: '/guide/getting-started' },
         { text: '配置参考', link: '/guide/configuration' },
         { text: '页面编写', link: '/guide/authoring' },
+        { text: '多语言与 RTL', link: '/guide/i18n' },
+        { text: '站内搜索', link: '/guide/search' },
         { text: '构建与部署', link: '/guide/deployment' },
+        { text: '无障碍', link: '/guide/accessibility' },
+        { text: '路线图', link: '/guide/roadmap' },
       ],
     },
     {
@@ -109,7 +113,11 @@ export default {
             { text: 'Getting started', link: '/guide/getting-started' },
             { text: 'Configuration reference', link: '/guide/configuration' },
             { text: 'Writing pages', link: '/guide/authoring' },
+            { text: 'i18n & RTL', link: '/guide/i18n' },
+            { text: 'Site search', link: '/guide/search' },
             { text: 'Build & deployment', link: '/guide/deployment' },
+            { text: 'Accessibility', link: '/guide/accessibility' },
+            { text: 'Roadmap', link: '/guide/roadmap' },
           ],
         },
         { text: 'Examples', items: [{ text: 'Component demo', link: '/components/demo' }] },
@@ -123,7 +131,19 @@ export default {
       lang: 'ar',
       description: 'موقع توضيحي لإطار عمل مواقع التوثيق الأصيل المستقل عن الأطر',
       nav: [{ text: 'الرئيسية', link: '/' }],
-      sidebar: [{ text: 'الدليل', items: [{ text: 'الرئيسية', link: '/' }, { text: 'مقدمة', link: '/guide/introduction' }] }],
+      sidebar: [
+        {
+          text: 'الدليل',
+          items: [
+            { text: 'الرئيسية', link: '/' },
+            { text: 'مقدمة', link: '/guide/introduction' },
+            { text: 'تعدد اللغات و RTL', link: '/guide/i18n' },
+            { text: 'البحث في الموقع', link: '/guide/search' },
+            { text: 'إمكانية الوصول', link: '/guide/accessibility' },
+            { text: 'خارطة الطريق', link: '/guide/roadmap' },
+          ],
+        },
+      ],
       footer: 'موقع OASPress التوضيحي · بلا أطر عمل على العميل',
       // 界面文案覆写（ui）：内置词表（按 lang 回落英文）为底，此处键逐个覆盖，
       // 缺失键回退内置值。RTL 语言缺省回落英文壳层，覆写后壳层文案为阿拉伯语。

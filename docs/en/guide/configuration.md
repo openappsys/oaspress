@@ -252,6 +252,9 @@ nav: [
 
 - Links starting with `http://` or `https://` open in a new tab with `target="_blank" rel="noopener noreferrer"`.
 - Internal links use the client SPA router (same-origin, extensionless or `.html`, non-hash). Group dropdown items and triggers sync `aria-current="page"`.
+- Group dropdown interaction and accessibility are built into the `oas-dropdown` / `oas-menu` components: click to toggle, `↑` / `↓` / `Home` / `End` keyboard navigation, `Enter` to select, `Esc` to close and return focus to the trigger, click-outside to close, with `aria-haspopup` / `aria-expanded` synced automatically; menu items are `role="menuitem"` (in-site items render as real `<a>` elements), and the bubble arrow points precisely at the trigger button center.
+- At `≤768px` narrow widths, group dropdowns and single links hide together (navigation moves to the sidebar drawer) so the top bar never overflows.
+- Convention: group children must provide a `link` (children without `link` are dropped at render time); when both `link` and `items` are given, it is treated as a group.
 
 `footer` accepts a string or `{ text?: string, links?: { text: string, link: string }[] }`:
 
@@ -275,7 +278,11 @@ Each `SidebarGroup` is `{ text, items, icon? }` and each `SidebarLink` is `{ tex
 - **Optional icons**: `icon` takes a built-in `@oas-ui/icons` name, inlined as an SVG at build/runtime. Unknown names are silently omitted; omit `icon` for plain text labels.
 - **Order drives the pager**: prev/next links are computed from the flattened active-locale `sidebar`. Pages not in `sidebar` do not get adjacent-pager entries.
 - **Usable without JS**: the sidebar renders via `<oas-sidenav>` SSR as real `<a>` links at build time; the component enhances it in place after load (no `role="menu"`, links keep native Tab order).
-- **Shape**: one group level with links inside — not a multi-level tree.
+- **Shape**: one group level with link lists inside — not a multi-level tree (express deeper levels with multiple groups or child-group prefixes).
+- **The current-page highlight is not color-only**: the current page's `<a>` carries `aria-current="page"` (at most one), with heavier font weight, a soft capsule background, and a short indicator bar on the capsule's left edge.
+- **Groups expand and collapse independently**: each group toggles via its own header button (no global collapse-all switch); on desktop the group containing the current page starts expanded, and SPA navigations / language switches take the union of "previously expanded ∪ the new page's initial expansion" — groups you expanded manually survive across pages.
+- **Mobile moves into the drawer**: the same sidebar moves into an `oas-drawer` drawer on mobile (opened by the top-bar menu button, closed by Esc / the mask, auto-collapsed before SPA navigation); touch targets and font sizes inside are enlarged via the component's public CSS variables (`--oas-sidenav-link-min-height` / `--oas-sidenav-link-font-size` etc.) — site styles set the variables on the host instead of touching component-internal class names.
+- **Tree line customization**: with `sidebarTreeLines` enabled, the connector line color / gap can be customized with `--oas-sidenav-guide-color` / `--oas-sidenav-guide-pad` (pure style, works without JS too).
 
 ## Shell, spacing, and theme controls
 
@@ -287,6 +294,8 @@ Each `SidebarGroup` is `{ text, items, icon? }` and each `SidebarLink` is `{ tex
 | `'sidebar-first'` | Full-height left rail (brand on top, nav below), sticky top bar on the right above main + TOC | `1440px` |
 
 On mobile (`<=768px`) both layouts hide the desktop sidebar and use the top-bar menu button plus an `oas-drawer` drawer.
+
+Both shells share the same shell components and routing logic: the footer / pager / TOC / SPA navigation / language switching (including the brand link label and home address) behave identically; the top bar's bottom border is a constant 1px (it does not change with scrolling), and in `'sidebar-first'` the brand underline and the top-bar underline run through on the same horizontal line (a T junction, mirrored automatically in RTL). On wide screens the whole column group is centered inside the content shell, the inner gaps between columns do not stretch as the screen widens, and the outer whitespace stays left/right symmetric — the shell width is adjusted uniformly via `spacing.maxWidth` (see the next section).
 
 ### Brand logo `logo` (site-level)
 
@@ -333,14 +342,30 @@ spacing: {
 }
 ```
 
+You can also skip the config and override the table's public CSS variables directly (in site styles, an inline `<style>`, or `document.documentElement.style`); when config and variables stack, the cascade decides the order, and the variable channel needs no build artifacts. When the config takes effect, the page `<head>` emits a `<style data-docs-spacing>` tag (containing only configured, valid keys); the pure CSS variable channel does not need that tag.
+
+The framework keeps the top bar aligned: in `'topbar'` the logo aligns with the sidebar's left edge and the right-side controls align with the TOC's right edge; in `'sidebar-first'` the right top bar's first item aligns with the main content's left edge and the trailing area aligns with the TOC's right edge — spacing adjustments never break the alignment. Mobile honors `pageMargin` as well; the sidebar and TOC column widths are hidden on mobile, take no part in the layout, and cause no horizontal overflow.
+
 ### Language & theme controls (site-level)
 
 - `langSwitch` and `themeSwitch` are independent: `'dropdown'` uses a borderless `oas-select`; `'icon'` uses an icon button plus `oas-dropdown` (built-in `translate` glyph for language, sun/moon icon for theme with a three-state `auto` / `light` / `dark` menu).
 - `switchTrigger` applies only to `'icon'` language and theme dropdowns:
   - `'click'` (default): opens on click only.
-  - `'hover'`: sets `trigger="click hover"`. Hover opens after ~`150ms` and closes after leaving trigger + panel for ~`100ms`; clicking also toggles (the first click after hover-open absorbs the echo instead of closing). Coarse pointers (`pointer: coarse`) automatically switch to tap-to-toggle.
+  - `'hover'`: sets `trigger="click hover"`. Hover opens after ~`150ms` and closes after leaving trigger + panel for ~`100ms`; clicking also toggles (the first click after hover-open absorbs the echo instead of closing). Coarse pointers (`pointer: coarse`) automatically switch to tap-to-toggle; keyboard focus + Enter / Escape always work.
 - Icon dropdowns always include `arrow-point-at-center`, so the bubble arrow points precisely at the icon center.
 - The `version` badge accepts a string or `{ text, href? }` and renders after top nav links and before search. It hides at `<=768px` to keep the top bar compact.
+- The page `<body>` carries `data-lang-switch` / `data-theme-switch` markers for the current appearance mode, which site styles can key off.
+
+### Theme three-state and persistence
+
+The top-bar theme control cycles between three states — "auto / light / dark" — and the mode persists in localStorage under `oaspress:theme`:
+
+- **`auto` (default)**: follows the system `prefers-color-scheme` and reacts live when the system switches appearance;
+- **`light` / `dark`**: fixed light / dark.
+
+The theme is expressed as a `dark` class on the root element (following the oas-ui theme convention; component and site tokens all ship dark variants); the first frame applies it early via the layout's inline anti-flash script based on "stored value + system preference", so there is no white flash. Historical stored values `'dark'` / `'light'` match the three-state values — no migration needed on upgrade. Build-time page HTML cannot know the client's preference; the control's current value is filled in by the client at startup and after SPA navigations.
+
+Color overrides: reference the CSS variable tokens from `@oas-ui/theme` in site styles (including the `html.dark` dark variants); do not hardcode colors.
 
 ## Styling with Tailwind CSS
 
@@ -412,62 +437,23 @@ Import `@tailwind base; @tailwind components; @tailwind utilities;` in `assets/s
 
 ## Locales `locales`
 
-Each key in `locales` defines a URL prefix segment: `root` is the default locale (no prefix, content at the top level of `contentDir`); other keys such as `en` or `ar` serve `/<key>/...` from `contentDir/<key>/`.
+The overall mechanics of multi-locale sites — the content directory convention, the link prefix rules (automatic in config, manual in the Markdown body), the language switching logic, `ui` string overrides, and RTL direction derivation — live on the dedicated [i18n & RTL](/en/guide/i18n) page; read it first, then come back for the field reference. This section keeps only the field quick reference:
 
-Rules:
-
-- **An explicit `root` key enables multi-locale mode.** A legacy object like `{ 'zh-CN': { label: '简体中文' } }` without `root` stays in single-locale mode.
-- Keys must be URL-safe segments matching `/^[A-Za-z][A-Za-z0-9_-]*$/` (letter first, then letters/digits/underscore/hyphen); invalid keys throw an error.
-- `html lang`: `option.lang` first; root falls back to top-level `lang`; other locales default to the key itself (`'en'`).
-- `dir`: `option.dir` first; root falls back to top-level `dir` then `lang` derivation; other locales derive from `lang`. RTL primary tags: `ar / he / fa / ur / ps / sd / ug / yi / dv / ckb / ks`.
+Enable rule: **an explicit `root` key is required to enter multi-locale mode**; a legacy object like `{ 'zh-CN': { label: '简体中文' } }` without `root` stays single-locale. `locales` keys are URL prefix segments and must be URL-safe segments (starting with a letter, containing only letters, digits, underscores, or hyphens); invalid keys throw at config load time.
 
 Each `LocaleOption` supports:
 
 | Field | Type | Fallback |
 | --- | --- | --- |
 | `label` | `string` (required) | Display label in the language switcher |
-| `lang` | `string` | Fallback chain above |
-| `dir` | `'ltr' \| 'rtl'` | Fallback chain above |
+| `lang` | `string` | `option.lang` first; root falls back to top-level `lang`; other locales default to the key itself (e.g. `'en'`) |
+| `dir` | `'ltr' \| 'rtl'` | Explicit `option.dir` first; root falls back to top-level `dir`, then derives from `lang`; other locales derive directly from `lang` (the RTL language list is in [i18n & RTL](/en/guide/i18n)) |
 | `title` | `string` | Top-level `title` |
 | `description` | `string` | Top-level `description` |
 | `nav` | `NavItem[]` | Top-level `nav` (explicit per-locale config recommended) |
-| `sidebar` | `SidebarGroup[]` | Top-level `sidebar` (links get locale prefix added) |
+| `sidebar` | `SidebarGroup[]` | Top-level `sidebar` (links get the locale prefix) |
 | `footer` | `string \| FooterConfig` | Top-level `footer` |
-| `ui` | `Partial<UiStrings>` | Overrides keys on the built-in strings (17 built-in languages following the component library; uncovered languages fall back to English) |
-
-::: warning Link prefixes: automatic in config, manual in Markdown body
-- Links in `nav`, `sidebar`, and `footer` config are locale-relative (`/guide/getting-started`), and non-root locales automatically prepend the prefix (e.g. `/en/guide/getting-started`, and `'/'` becomes `'/en'`). Links already carrying that prefix, `http(s):`, protocol-relative `//` URLs, `#` hashes, `mailto:`, and `tel:` stay unchanged.
-- **Links inside Markdown body are emitted by markdown-it as written and do NOT get the locale prefix added.** In `docs/en/guide/...` body text, write `/en/guide/getting-started` (or an explicit English route) to link to an English page.
-- **Avoid dead sidebar links**: if a locale only translates some pages, list only pages that actually exist in that locale's `sidebar` and `nav`. Falling back to the root sidebar prefixes untranslated routes into dead links. When switching language from a page without a translation, the switcher lands on the target locale's home page.
-:::
-
-`ui` override example (`UiStrings` common keys):
-
-```ts
-locales: {
-  root: { label: '简体中文', lang: 'zh-CN' },
-  en: {
-    label: 'English',
-    lang: 'en',
-    ui: {
-      tocHeading: 'Table of contents',
-      searchNoResults: 'No results for "{query}"', // supports {query}
-      backHome: 'Back to home',
-    },
-  },
-}
-```
-
-All 34 built-in `UiStrings` keys:
-
-```text
-tocHeading, pagerPrev, pagerNext, themeLabel, themeAuto, themeLight, themeDark,
-versionRelease, headingAnchorLabel, backTop, notFoundTitle, notFoundText, backHome,
-home, breadcrumbLabel, footerLinksLabel, skipToContent, sidebarNavLabel, pagerNavLabel,
-copy, copyCodeLabel, langSwitchLabel, searchLabel, searchTooltip, searchPrompt,
-searchNoResults, searchPreparing, searchUnavailable, searchLoadFailed, otherGroup,
-taskCompletedLabel, taskIncompleteLabel, editLink, lastUpdated
-```
+| `ui` | `Partial<UiStrings>` | Overrides the built-in strings key by key (the built-ins follow the component library's 17 languages; uncovered languages fall back to English; the common keys with their zh / en built-in values are in [i18n & RTL](/en/guide/i18n)) |
 
 ## Multi-version docs `versions`
 
@@ -595,6 +581,19 @@ Behavior:
   paths or prefix in-site references yourself.
 - **Custom-domain root deployment**: leave `base` unset when binding a dedicated
   domain.
+
+## Build-time dead-link check
+
+After `build` finishes writing all artifacts (page HTML, 404, static assets, the search index, etc.), a built-in internal dead-link check runs over the rendered output by default (a millisecond-level pure Node scan): a dead link fails the build and lists `[source route] href → reason` line by line (up to 100 lines), with process exit code 1 — catching broken links before they ship, in CI or before deployment.
+
+- **Scan scope**: `<a href>` in every `.html` inside `outDir` (`pagefind/` and `.vite/` directories are skipped); text inside `<script>` / `<style>` / HTML comments never false-positives (fake links in code examples and tags inside script strings are not treated as links).
+- **Validation rules**:
+  - the target page route must really exist (including the 404 route and the `/x/index`, `/x.html` alias forms); relative paths (`./b`, `../c`) and root-absolute paths are resolved with browser URL semantics;
+  - in-page `#anchors` must exist in the target page (URL-encoded anchors and HTML entities such as `&amp;` are supported);
+  - links to static files (`/favicon.svg` copied from `public/`, `.md` mirrors, PDFs, etc.) must really exist;
+  - external links (`https:` / `mailto:` / `tel:` or any other protocol) and protocol-relative `//` links are skipped.
+- **dev is unaffected**: the dead-link check runs only at `build` time — write and preview freely in dev.
+- **Exemptions (`ignoreDeadLinks`)**: `true` skips the check entirely; a string array is an exemption list — each pattern matches the link's full `href` or its path part (without hash / query) exactly, and a trailing `*` makes it a prefix match (e.g. `'/archive/*'` exempts every link under `/archive/`); empty-string patterns are filtered out. Multi-locale sites should give each locale a sidebar whose links all really exist, use precise list exemptions for genuine exceptions, and avoid blanket-skipping with `true`.
 
 ## Complete configuration example
 

@@ -62,6 +62,8 @@ docs/dist/
 
 `public/` 目录（位于 `contentDir` 下）里的文件在构建时按原目录结构复制进 `outDir`（先于页面与生成文件写入；若与生成文件同名，如 `sitemap.xml`、`llms.txt`，以框架生成物为准）。`public/` 里的 `.md` 和 `.html` 不会被扫描成内容页，也不要往 `public/` 里放 `index.html`（会覆盖首页）。
 
+dev 下 `public/` 同样直接可用：`/xxx.svg` 这类带扩展名的请求由 dev 服务器直接从 `public/` 读取返回（页面路由中间件不拦截资源请求）；preview 阶段产物已在 `outDir` 内，自然可访问。favicon 与品牌 logo 也放这里，用 `favicon` / `logo` 配置写入每页（字段细节见[配置参考](/guide/configuration)）。
+
 ### 多版本目录的部署注意（`versions`）
 
 配置 `versions` 时，全部本地历史版本页**一次性随当前版本构建输出**：产物里的
@@ -79,7 +81,7 @@ docs/dist/
 - 每页 `<head>` 输出 `<link rel="canonical" href="...">` 与 `og:url`；
 - 生成 `sitemap.xml`（包含全部 `.md` 与 `.html` 页面，不含 404；根路由规范为 `{siteUrl}/`）；
 - `robots.txt` 在 `User-agent: *` 与 `Allow: /` 之后追加 `Sitemap: {siteUrl}/sitemap.xml`；
-- `llms.txt` 中的页面链接使用绝对 URL；多语言且配置 `siteUrl` 时还输出 `hreflang` alternate 链接。
+- `llms.txt` 中的页面链接使用绝对 URL；多语言且配置 `siteUrl` 时还输出 `hreflang` alternate 链接（各语言互指，并带 `x-default` 指向默认语言）。
 
 不配 `siteUrl` 时仍会生成 `robots.txt`、`llms.txt` 与 `.md` 镜像，但跳过 canonical、`og:url` 与 `sitemap.xml`，llms 链接退化为站点相对路由。
 
@@ -117,7 +119,7 @@ llms: {
 
 - **必须通过 HTTP 服务访问**：构建资源引用使用页面相对路径或带 base 的根绝对路径，而页面内链接是站点绝对路径（`/guide/...`，配置 `base` 后为 `/<base>/guide/...`）。直接双击 HTML 文件用 `file://` 打开时静态文字能看到，但浏览器会因 `file://` 下模块脚本 CORS 限制而阻止脚本执行和 SPA 跳转。
 - **域名根路径与子路径都支持**：部署到 `https://oaspress.dev/` 这类根路径无需额外设置；挂到 `https://example.com/oaspress/` 子路径时配置 `base: '/oaspress/'`（见下方「部署到子路径（`base`）」），全部站内链接与 SEO 输出会自动带前缀。
-- **404 回退**：访问未知路由时应返回 `404.html` 并保持 HTTP 状态码 `404`（内置 `preview` 服务器与 Nginx 标准配置均如此）。
+- **404 回退**：访问未知路由时应返回 `404.html` 并保持 HTTP 状态码 `404`（内置 `preview` 服务器与 Nginx 标准配置均如此）；dev 对未知路由同样返回同构 404 页。
 
 ### 方式一：内置 preview 服务器（验证首选）
 
@@ -247,6 +249,48 @@ export default {
 - **写坏配置不挂服务也不刷新页面**：重读失败时保留当前运行中的 server 与页面不动，仅在终端输出告警，修正保存后自动恢复；
 - **无需再为配置项手动重启进程**：全部配置字段在 dev 下都随重建自动应用（`preview` 预览的是固定构建产物，修改配置后需重新 `build` 并重启 preview 查看）；
 - **内容文件新增高亮语言同样免重启**：dev 在内容热更新推送前自动检测变更文件里新增的围栏语言，动态 `loadLanguage` 补载后立即推送（此前按纯文本兜底显示的语言即刻着色，客户端拉到的新 HTML 直接带高亮）；不在 Shiki 内置语言表内的语言保持纯文本降级、不报错。dev 热更新机制（`import.meta.hot`）会在生产构建时被静态消除，不影响产物体积。
+
+### 内容热更新的行为细节
+
+dev 下 markdown / 自定义 HTML 内容变更**不整页刷新**，机制如下：
+
+- dev watcher 把内容变更合并（120ms）后，通过 Vite HMR 自定义事件 `oaspress:content-changed` 推送给浏览器（`import.meta.hot` 监听，仅 dev 生效，构建产物中该代码被静态消除）；
+- 客户端对当前路由重新 fetch（带 cache-bust 查询串）并**原地替换**内容区 / TOC / 上下页 / 壳层文案——不滚动、不移动焦点、不写 history，阅读位置完整保留；内容里的内联脚本与页面级模块脚本照常重新执行（页内计数器等状态会复位）；
+- 当前路由已不存在（文件被删除）或加载失败 → 回退整页刷新兜底；
+- 站点样式（`assets/site.css`）变更仍走整页刷新；
+- TOC / 侧栏 active / title / head SEO 元信息随热更新一并同步（复用 SPA 换页的同一套替换逻辑）。
+
+## 局域网访问（`host` / `--host`）
+
+dev 与 preview 默认只监听本机 `localhost`（Vite 默认，安全默认）：其他机器或手机用本机局域网 IP（如 `http://<本机局域网IP>:4180/`）访问会连不上——因为该地址不在监听范围内，并非防火墙或路由问题（若本机 `localhost` 解析到 IPv6 回环 `::1`，连 `127.0.0.1` 也可能访问不通，见下方对照表）。
+
+两种开启方式（CLI 优先级高于配置）：
+
+```bash
+# 方式一：配置文件（oaspress.config.ts）
+export default {
+  // ...
+  host: '0.0.0.0', // 监听全部网卡，局域网可访问；默认仅本机时可删去此行
+}
+
+# 方式二：CLI（临时覆盖配置）
+oaspress dev --port 4180 --host 0.0.0.0
+oaspress dev --port 4180 --host          # 裸 --host 等价于 0.0.0.0
+oaspress preview --port 4181 --host 0.0.0.0
+```
+
+- `'0.0.0.0'`（或 `'::'`）为通配监听：dev 会额外打印 Vite 的 Local + Network 地址列表（含 `Network: http://<本机局域网IP>:4180/`），preview 会打印本机局域网 IPv4 地址提示；也可指定具体 IP（如 `'127.0.0.1'`）只绑该网卡。
+- **dev 下改 `host` 自动重建监听**：dev 下修改配置文件 `host` 会自动关闭旧 server 并按新监听地址重建（CLI `--host` 显式传入时始终优先）；若监听地址变化导致原浏览器地址不可达，请打开终端打印的最新地址。preview 修改配置后需重启，影响构建的配置还需先重新 `build`。
+- 其他机器访问不通时，除确认已开放 `host` 外，还需检查**系统防火墙**是否放行对应端口（如 4180 / 4181）的入站连接。
+- 默认行为不变：不写 `host`、不传 `--host` 时仍是仅本机监听。
+
+监听地址与可访问地址对照：
+
+| 监听地址（`host`） | `http://localhost:<p>/` | `http://127.0.0.1:<p>/` | `http://<本机局域网IP>:<p>/` |
+| --- | --- | --- | --- |
+| 缺省（`'localhost'`） | 可访问 | 视本机 `localhost` 解析而定（解析到 `::1` 时不通） | 不通 |
+| `'127.0.0.1'` | 视本机 `localhost` 解析而定 | 可访问 | 不通 |
+| `'0.0.0.0'` / `'::'` | 可访问 | 可访问 | 可访问 |
 
 ## 上线前自检清单
 

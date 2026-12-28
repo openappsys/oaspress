@@ -45,11 +45,13 @@ Markdown is rendered by `markdown-it` with `html: true` (raw HTML allowed in con
 - **Content image preview**: plain Markdown images (`![alt](/image.png)`, files under `public/`)
   automatically get click-to-zoom preview (an `oas-image` fullscreen overlay with zoom /
   rotate / flip / download, closed by Esc or clicking the mask); body `<img>` tags on custom
-  HTML pages work the same way, no configuration needed. The built HTML keeps a native
-  `<img>` (visible without JavaScript, no blank first frame); the client loads the component
-  on demand and swaps it in place. **Images wrapped in links** (`[![alt](img)](link)`) keep
-  their link behavior without preview, and images inside **demo blocks** keep the demo's own
-  interactions.
+  HTML pages work the same way, no configuration needed. Progressive enhancement details:
+  the built HTML keeps a native `<img>` (visible without JavaScript, no blank first frame)
+  and the client loads the component on demand and swaps it in place — the component never
+  enters the first-frame static dependency graph, so pages without images download zero
+  extra JS. **Images wrapped in links** (`[![alt](img)](link)`) keep their link behavior
+  without preview, images inside **demo blocks** keep the demo's own interactions, and the
+  home page hero image is not taken over either.
 
 ## Content containers
 
@@ -309,6 +311,12 @@ At build time (in `dev` Vite serves them directly as modules), the framework:
 1. Scans rendered `<script ... src="...">` tags in body HTML and collects only those with a `/` start (not `//`), an extension of `.ts` / `.mts` / `.js` / `.mjs`, and a real file inside `contentDir` (path-traversal safe);
 2. Bundles them as additional Vite entry points alongside the client entry (built-in runtime or a site-provided `assets/client.ts`), merging any extracted CSS into that page's `<head>` (deduplicated);
 3. Rewrites the page's `src` to the hashed asset's page-relative URL (matching exact `src="..."` / `src='...'` text; unmatched absolute paths are left untouched).
+
+Runtime behavior notes:
+
+- **Entry deduplication**: a script referenced by multiple pages is bundled only once;
+- **dev**: scripts are served directly by Vite (native ESM with live transpilation) — the page HTML can keep the original `src`; script changes trigger a full page reload automatically through Vite's module graph;
+- **SPA revival**: after navigation the script re-executes as the content area is rebuilt — external module scripts get a `?oas-revive=N` query string to bypass the browser's "top-level module code runs only once per document" cache (classic external scripts already run on every insertion).
 
 ::: tip Showing script tags as text in HTML body
 Inside fenced code blocks `<script src="...">` is escaped to `&lt;script` and never triggers script collection. If you write literal `<script src="...">` text directly in an HTML body (outside code), write quotes as `&quot;` (for example `<script src=&quot;/assets/scripts/x.ts&quot;>`) so the exact-text `src` rewrite at build time doesn't mistake it for a real script tag.

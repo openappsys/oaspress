@@ -62,6 +62,8 @@ docs/dist/
 
 Files in `public/` (inside `contentDir`) are copied verbatim into `outDir` before pages and generated files are written (generated files win on name collisions such as `sitemap.xml` or `llms.txt`). `.md` and `.html` files inside `public/` are never scanned as content pages, and you must not put an `index.html` in `public/` because it would overwrite the generated home page.
 
+`public/` works directly in `dev` as well: requests with an extension such as `/xxx.svg` are read straight from `public/` and returned by the dev server (the page-route middleware does not intercept asset requests); during `preview` the artifacts already live inside `outDir`, so they are naturally reachable. The favicon and the brand logo also live here, written into every page via the `favicon` / `logo` options (field details in the [Configuration reference](/en/guide/configuration)).
+
 ### Deploying multi-version directories (`versions`)
 
 With `versions` configured, every local archived version is built and emitted
@@ -82,7 +84,7 @@ Setting `siteUrl` (for example `https://oaspress.dev`, trailing slashes stripped
 - Adds `<link rel="canonical" href="...">` and `og:url` to every page `<head>`;
 - Writes `sitemap.xml` covering all `.md` and `.html` pages (never 404; the root route is `{siteUrl}/`);
 - Appends `Sitemap: {siteUrl}/sitemap.xml` to `robots.txt` after `User-agent: *` and `Allow: /`;
-- Uses absolute URLs in `llms.txt` and emits `hreflang` alternate links on multi-locale sites.
+- Uses absolute URLs in `llms.txt`; on multi-locale sites with `siteUrl` set, also emits `hreflang` alternate links (each locale points at the others, with `x-default` pointing at the default language).
 
 Without `siteUrl`, `robots.txt`, `llms.txt`, and `.md` mirrors are still generated, while canonical, `og:url`, and `sitemap.xml` are omitted and llms links fall back to site-relative routes.
 
@@ -120,7 +122,7 @@ llms: {
 
 - **Serve over HTTP**: built asset references use page-relative URLs or base-prefixed root-absolute URLs, while internal page links use site-absolute paths (`/guide/...`, or `/<base>/guide/...` when `base` is set). Double-clicking HTML over `file://` shows static text, but browsers block module scripts and SPA navigation due to CORS.
 - **Domain root and sub-path hosting both work**: deploying at `https://oaspress.dev/` needs no prefix handling; hosting under `https://example.com/oaspress/` takes `base: '/oaspress/'` (see "Deploying to a sub-path (`base`)" below) so every internal link and SEO output gets the prefix automatically.
-- **Serve `404.html` with status 404**: unknown routes should return `404.html` with HTTP status `404` (built into `oaspress preview` and standard Nginx configs).
+- **Serve `404.html` with status 404**: unknown routes should return `404.html` with HTTP status `404` (built into `oaspress preview` and standard Nginx configs); `dev` returns the same structured 404 page for unknown routes too.
 
 ### Option 1: Built-in preview server
 
@@ -261,6 +263,48 @@ How config and highlighting updates apply in `dev`:
 - **Broken config never crashes or reloads dev**: if reloading fails, the running server and open page are left untouched and a terminal warning is printed; fixing and saving recovers automatically.
 - **No config setting needs a manual process restart in dev**: every config field applies via the close-and-recreate cycle (`preview` serves fixed build output and requires a rebuild + preview restart after config changes).
 - **New highlight languages in content files also apply without a restart**: before pushing a content hot reload, dev detects fence languages newly introduced by the changed files, loads them dynamically (`loadLanguage`), and only then pushes the update — pages render highlighted immediately (languages that previously fell back to plain text get colorized right away). Languages outside Shiki's bundled list keep the plain-text fallback without errors. Dev hot-reload code (`import.meta.hot`) is statically eliminated from production bundles.
+
+### Content hot reload behavior details
+
+In `dev`, markdown / custom HTML content changes do **not** trigger a full page reload. The mechanics:
+
+- The dev watcher coalesces content changes (120ms) and pushes them to the browser via the `oaspress:content-changed` Vite HMR custom event (listened for with `import.meta.hot`, dev-only; the code is statically eliminated from build output);
+- The client re-fetches the current route (with a cache-bust query string) and swaps the content area / TOC / pager / shell strings **in place** — no scrolling, no focus moves, no history writes; the reading position is fully preserved. Inline scripts and page-level module scripts in the content re-run as usual (in-page counters and similar state reset);
+- If the current route no longer exists (file deleted) or the fetch fails → falls back to a full page reload;
+- Site stylesheet (`assets/site.css`) changes still trigger a full page reload;
+- TOC / sidebar active state / title / head SEO metadata are synced along with the hot update (reusing the same replacement logic as SPA navigation).
+
+## LAN access (`host` / `--host`)
+
+`dev` and `preview` listen on `localhost` only by default (the Vite default, a safe default): other machines or phones using your machine's LAN IP (e.g. `http://<your-LAN-IP>:4180/`) cannot connect — because that address is not within the listening range, not a firewall or routing problem (if your machine resolves `localhost` to the IPv6 loopback `::1`, even `127.0.0.1` may fail; see the table below).
+
+Two ways to enable (CLI wins over config):
+
+```bash
+# Option 1: config file (oaspress.config.ts)
+export default {
+  // ...
+  host: '0.0.0.0', // listen on all interfaces, LAN-reachable; remove this line for loopback-only default
+}
+
+# Option 2: CLI (temporary override)
+oaspress dev --port 4180 --host 0.0.0.0
+oaspress dev --port 4180 --host          # bare --host equals 0.0.0.0
+oaspress preview --port 4181 --host 0.0.0.0
+```
+
+- `'0.0.0.0'` (or `'::'`) is a wildcard listen: `dev` additionally prints Vite's Local + Network address list (including `Network: http://<your-LAN-IP>:4180/`), and `preview` prints your machine's LAN IPv4 address as a hint; you can also bind a specific IP (e.g. `'127.0.0.1'`) to that interface only.
+- **Changing `host` in dev rebuilds the listener**: editing `host` in the config file in dev automatically closes the old server and recreates it on the new bind address (an explicit CLI `--host` always wins); if the changed bind address makes the original browser URL unreachable, open the latest address printed in the terminal. `preview` requires a restart after config changes, and config affecting the build also requires a fresh `build` first.
+- When other machines cannot connect, besides confirming `host` is opened, check the **OS firewall** allows inbound connections on the corresponding port (e.g. 4180 / 4181).
+- Default behavior is unchanged: with no `host` and no `--host`, listening stays loopback-only.
+
+Bind address vs reachable addresses:
+
+| Bind address (`host`) | `http://localhost:<p>/` | `http://127.0.0.1:<p>/` | `http://<your-LAN-IP>:<p>/` |
+| --- | --- | --- | --- |
+| Default (`'localhost'`) | Reachable | Depends on how `localhost` resolves (unreachable when it resolves to `::1`) | Unreachable |
+| `'127.0.0.1'` | Depends on how `localhost` resolves | Reachable | Unreachable |
+| `'0.0.0.0'` / `'::'` | Reachable | Reachable | Reachable |
 
 ## Pre-launch checklist
 

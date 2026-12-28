@@ -238,6 +238,9 @@ nav: [
 
 - 链接以 `http://` 或 `https://` 开头时视为外链，渲染 `target="_blank" rel="noopener noreferrer"`。
 - 站内链接自动走客户端 SPA 路由（同源、无扩展名或 `.html`、非 hash 链接）；点击分组下拉里的子项会同步顶栏与菜单项的 `aria-current="page"`。
+- 分组下拉的交互与无障碍由 `oas-dropdown` / `oas-menu` 组件内置：点击开合、`↑` / `↓` / `Home` / `End` 键盘导航、`Enter` 选中、`Esc` 关闭并把焦点还给触发器、点击外部关闭，`aria-haspopup` / `aria-expanded` 自动同步；菜单子项为 `role="menuitem"`（站内项渲染为真实 `<a>`），气泡箭头精确指向触发按钮中心。
+- `≤768px` 窄屏下分组下拉与单链接一并隐藏（导航由侧栏抽屉承担），保证顶栏不溢出。
+- 约定：分组子项必须提供 `link`（缺 `link` 的子项在渲染期丢弃）；`link` 与 `items` 同时给出时按分组处理。
 
 `footer` 可以是字符串，或 `{ text?: string, links?: { text: string, link: string }[] }`：
 
@@ -262,6 +265,10 @@ footer: {
 - **顺序即翻页顺序**：上一页 / 下一页（pager）按当前语言生效的 `sidebar` 扁平展开后推导，当前页不在 `sidebar` 中时不生成对应邻页链接。
 - **无 JS 可用**：侧栏由 `<oas-sidenav>` 在构建期 SSR 直出全部真实 `<a>` 链接，浏览器升级后原位接管折叠增强（无 `role="menu"`，链接保持原生 Tab 顺序）。
 - **层级**：一层分组 + 分组内链接列表，不做多级树嵌套（更深层级可用多个分组或子分组前缀表达）。
+- **当前页高亮不只靠颜色**：当前页 `<a>` 带 `aria-current="page"`（至多一个），并配合字重加重 + 淡底胶囊与胶囊内左侧短指示条。
+- **分组独立开合**：每个分组由各自标题按钮独立开合（无全收起总开关）；桌面端当前页所在分组初始展开，SPA 换页 / 语言切换时取「旧展开 ∪ 新页初始展开」的并集——你手动展开的分组跨页保留。
+- **移动端进抽屉**：同一棵侧栏在移动端进入 `oas-drawer` 抽屉（顶栏汉堡钮开合，Esc / 遮罩关闭，SPA 换页前自动收起）；抽屉内触控目标与字号经组件公开 CSS 变量加大（`--oas-sidenav-link-min-height` / `--oas-sidenav-link-font-size` 等），站点样式只给宿主设变量、不写组件内部类名。
+- **竖向连接线定制**：开启 `sidebarTreeLines` 后，连接线颜色 / 间隙可用 `--oas-sidenav-guide-color` / `--oas-sidenav-guide-pad` 定制（纯样式驱动、无 JS 时同样生效）。
 
 ## 骨架、间距与主题控件
 
@@ -273,6 +280,8 @@ footer: {
 | `'sidebar-first'` | 左栏通高（上品牌链接、下导航树），右栏上层吸顶顶栏、下层正文与右目录 | `1440px` |
 
 移动端（`<=768px`）两种骨架都隐藏桌面侧栏，统一走顶栏汉堡钮与 `oas-drawer` 抽屉导航。
+
+两种骨架共用同一套壳层组件与路由逻辑：页脚 / 上下页 / 页内目录 / SPA 换页 / 语言切换（含品牌链接文案与首页地址）行为完全一致；顶栏底线恒定 1px（不随滚动变化），`'sidebar-first'` 下品牌底线与顶栏底线在同一水平线贯通（T 形接头，RTL 自动镜像）。宽屏下整组列放进版心整体居中，列间内部间距不随屏幕变宽拉大，外侧留白左右对称——版心宽度可用 `spacing.maxWidth` 统一调整（见下节）。
 
 ### 品牌图标 `logo`（站点级）
 
@@ -321,14 +330,30 @@ spacing: {
 }
 ```
 
+也可以不写配置、直接覆写上表的公开 CSS 变量（写在站点样式 / 内联 `<style>` / `document.documentElement.style` 均可）；配置与变量叠加时由 cascade 决定先后，变量通道不依赖构建期产物。配置生效时页面 `<head>` 会输出 `<style data-docs-spacing>`（只含已配置且合法的键），纯 CSS 变量通道不需要该标签。
+
+顶栏对齐由框架保持：`'topbar'` 的 Logo 与侧栏左缘、右侧控件与目录右缘对齐；`'sidebar-first'` 的右顶栏首项与正文左缘、trailing 与目录右缘对齐——调整间距不会破坏对齐关系。移动端 `pageMargin` 同样生效；侧栏与目录列宽在移动端隐藏、不参与布局，无横向溢出。
+
 ### 语言与主题控件外观（站点级）
 
 - `langSwitch` 与 `themeSwitch` 互相独立：`'dropdown'` 为无边框文字下拉（`oas-select`），`'icon'` 为图标按钮加下拉菜单（语言用内置 `translate` 字形，主题用太阳/月亮图标并在菜单里保留「跟随系统 / 浅色 / 深色」三态）。
 - `switchTrigger` 仅对 `'icon'` 外观的语言与主题下拉生效：
   - `'click'`（默认）：仅点击展开。
-  - `'hover'`：输出 `trigger="click hover"`，鼠标悬停约 `150ms` 后自动展开、移出后约 `100ms` 关闭，点击同样可开合（悬停展开后的首次点击吸收回声不反手关闭）；触屏（`pointer: coarse`）下自动改为点按切换。
+  - `'hover'`：输出 `trigger="click hover"`，鼠标悬停约 `150ms` 后自动展开、移出后约 `100ms` 关闭，点击同样可开合（悬停展开后的首次点击吸收回声不反手关闭）；触屏（`pointer: coarse`）下自动改为点按切换；键盘聚焦 + Enter / Escape 始终可达。
 - 图标下拉恒带 `arrow-point-at-center`，气泡箭头中心精确指向触发图标中心。
 - 版本徽标 `version` 支持字符串或 `{ text, href? }`，位于顶栏导航后、搜索入口前；`<=768px` 时自动隐藏，避免顶栏拥挤。
+- 页面 `<body>` 带 `data-lang-switch` / `data-theme-switch` 标记当前外观模式，站点样式可按此定制。
+
+### 主题三态与持久化
+
+顶栏的主题控件在「跟随系统 / 浅色 / 深色」三态间切换，模式持久化在 localStorage `oaspress:theme`：
+
+- **`auto`（缺省）**：跟随系统偏好 `prefers-color-scheme`，系统切换深浅色时实时响应；
+- **`light` / `dark`**：固定浅色 / 深色。
+
+主题以根元素 `dark` 类表达（遵循 oas-ui 主题约定，组件与站点 token 均带暗色变体）；首帧由 layout 内联防闪烁脚本按「存储值 + 系统偏好」提前应用，无闪白。历史存储值 `'dark'` / `'light'` 与三态值一致，升级无需迁移。构建期页面 HTML 不预知客户端偏好，控件当前值由客户端启动与 SPA 换页后回填。
+
+颜色覆写：站点样式引用 `@oas-ui/theme` 的 CSS 变量 token（含 `html.dark` 暗色变体），不要写死色值。
 
 ## 使用 Tailwind CSS 定制样式
 
@@ -400,62 +425,23 @@ export default {
 
 ## 多语言 `locales`
 
-多语言通过 `locales` 对象的键定义 URL 前缀段：`root` 是默认语言（无前缀，内容直接取 `contentDir` 顶层），其余键（如 `en`、`ar`）对应 `/<key>/...` 路由，内容取 `contentDir/<key>/` 同名目录。
+多语言的整体工作机理——内容目录约定、链接前缀规则（配置里自动加、Markdown 正文里不自动加）、语言切换逻辑、界面词表 `ui` 覆写与 RTL 方向推导——统一写在[多语言与 RTL](/guide/i18n)专页，建议先读它再回来查字段。本节只保留字段速查：
 
-启用规则：
-
-- **必须显式声明 `root` 键才进入多语言模式**；只写 `{ 'zh-CN': { label: '简体中文' } }` 这种不含 `root` 的旧格式会按单语言处理。
-- 键必须是 URL 安全段：字母开头，只含字母、数字、下划线或连字符（`/^[A-Za-z][A-Za-z0-9_-]*$/`），非法键会抛出错误。
-- 页面 `html lang`：`option.lang` 优先；root 缺省回退顶层 `lang`，其他语言缺省取键名本身（如 `'en'`）。
-- 文字方向 `dir`：`option.dir` 显式指定优先；root 缺省回退顶层 `dir` 再按 `lang` 推导，其余语言直接按 `lang` 推导。RTL 语言主标签为 `ar / he / fa / ur / ps / sd / ug / yi / dv / ckb / ks`（其余为 `ltr`）。
+启用规则：**必须显式声明 `root` 键才进入多语言模式**；只写 `{ 'zh-CN': { label: '简体中文' } }` 这种不含 `root` 的旧格式按单语言处理。`locales` 的键是 URL 前缀段，必须是 URL 安全段（字母开头，只含字母、数字、下划线或连字符），非法键配置加载期抛错。
 
 每个 `LocaleOption` 可配置：
 
 | 字段 | 类型 | 回退规则 |
 | --- | --- | --- |
 | `label` | `string`（必填） | 语言切换控件中显示的名称 |
-| `lang` | `string` | 见上面的回退链 |
-| `dir` | `'ltr' \| 'rtl'` | 见上面的回退链 |
+| `lang` | `string` | `option.lang` 优先；root 缺省回退顶层 `lang`，其他语言缺省取键名本身（如 `'en'`） |
+| `dir` | `'ltr' \| 'rtl'` | `option.dir` 显式指定优先；root 缺省回退顶层 `dir` 再按 `lang` 推导，其余语言直接按 `lang` 推导（RTL 语言清单见[多语言与 RTL](/guide/i18n)） |
 | `title` | `string` | 缺省回退顶层 `title` |
 | `description` | `string` | 缺省回退顶层 `description` |
 | `nav` | `NavItem[]` | 缺省回退顶层 `nav`（建议各语言显式配置） |
 | `sidebar` | `SidebarGroup[]` | 缺省回退顶层 `sidebar`（链接加语言前缀） |
 | `footer` | `string \| FooterConfig` | 缺省回退顶层 `footer` |
-| `ui` | `Partial<UiStrings>` | 在内置词表上逐键覆盖（内置跟随组件库支持 17 个语种，未覆盖语言回退英文） |
-
-::: warning 链接前缀：配置里自动加，Markdown 正文里不自动加
-- 在 `nav`、`sidebar`、`footer` 配置里写内部相对路由（如 `/guide/getting-started`），非 root 语言会自动补上语言前缀（例如英文站补成 `/en/guide/getting-started`；`'/'` 补成 `'/en'`）。已带该语言前缀的链接、`http(s):`、`//` 外链、`#` 锚点、`mailto:`、`tel:` 保持不变。
-- **Markdown 正文里的链接由 markdown-it 原样渲染，不会自动加语言前缀**。因此英文页面 `docs/en/guide/...` 正文里要链到英文页时，应写 `/en/guide/getting-started`（或显式使用英文路由），避免链回中文页面。
-- **侧栏避免死链**：如果某个语言只翻译了部分页面，请在该语言的 `sidebar` 和 `nav` 中只列出**真实存在翻译的页面**；若省略 `sidebar` 而回退顶层，未翻译的路由加上前缀后会变成死链。语言切换时若目标语言没有当前页的翻译，会跳转到目标语言首页。
-:::
-
-`ui` 覆写示例（`UiStrings` 的常用键）：
-
-```ts
-locales: {
-  root: { label: '简体中文', lang: 'zh-CN' },
-  en: {
-    label: 'English',
-    lang: 'en',
-    ui: {
-      tocHeading: 'Table of contents',
-      searchNoResults: 'No results for "{query}"', // 支持 {query} 占位符
-      backHome: 'Back to home',
-    },
-  },
-}
-```
-
-内置词表共 34 个键，完整清单（`keyof UiStrings`）：
-
-```text
-tocHeading, pagerPrev, pagerNext, themeLabel, themeAuto, themeLight, themeDark,
-versionRelease, headingAnchorLabel, backTop, notFoundTitle, notFoundText, backHome,
-home, breadcrumbLabel, footerLinksLabel, skipToContent, sidebarNavLabel, pagerNavLabel,
-copy, copyCodeLabel, langSwitchLabel, searchLabel, searchTooltip, searchPrompt,
-searchNoResults, searchPreparing, searchUnavailable, searchLoadFailed, otherGroup,
-taskCompletedLabel, taskIncompleteLabel, editLink, lastUpdated
-```
+| `ui` | `Partial<UiStrings>` | 在内置词表上逐键覆盖（内置跟随组件库支持 17 个语种，未覆盖语言回退英文；常用键与 zh / en 内置值对照见[多语言与 RTL](/guide/i18n)） |
 
 ## 多版本文档 `versions`
 
@@ -558,6 +544,19 @@ export default {
   协议相对 `//`、相对路径 `./x` / `x`、`#hash` 锚点原样不变。自定义 `.html`
   页为原样输出 HTML，站内引用请写相对路径或自行带前缀。
 - **自定义域名根路径部署**：绑定独立域名时 `base` 留空即可。
+
+## 构建期死链检查
+
+`build` 在全部产物（页面 HTML、404、静态资源、搜索索引等）写完后，默认对渲染产物执行一次内部死链检查（毫秒级纯 Node 扫描）：发现死链时构建失败并逐条列出 `[源页路由] href → 原因`（最多列 100 条），进程退出码 1——在 CI / 部署前拦住坏链上线。
+
+- **扫描范围**：`outDir` 内全部 `.html`（跳过 `pagefind/` 与 `.vite/` 目录）中的 `<a href>`；`<script>` / `<style>` / HTML 注释内的文本不会误报（代码示例里的假链接、脚本字符串里的标签都不会被当成链接）。
+- **校验规则**：
+  - 目标页面路由真实存在（含 404 页对应路由与 `/x/index`、`/x.html` 别名形态），相对路径（`./b`、`../c`）与根绝对路径按浏览器 URL 语义解析；
+  - 页内 `#锚点` 在目标页真实存在（支持 URL 编码锚点与 `&amp;` 等 HTML 实体）；
+  - 指向静态文件的链接（`public/` 拷贝的 `/favicon.svg`、`.md` 镜像、PDF 等）真实存在；
+  - 外链（`https:` / `mailto:` / `tel:` 等任何协议）与协议相对 `//` 链接跳过。
+- **dev 服务不受影响**：死链检查只在 `build` 期执行，dev 下自由编写与预览。
+- **豁免（`ignoreDeadLinks`）**：`true` 完全跳过检查；字符串数组为豁免名单——每个模式与链接完整 `href` 或其去掉 hash / query 的路径部分精确相等，以 `*` 结尾则做前缀匹配（如 `'/archive/*'` 豁免 `/archive/` 下全部链接），空字符串模式被过滤。多语言站建议每个 locale 配齐真实存在的 sidebar 链接，确需保留的例外用名单精确豁免，不建议直接 `true` 全关。
 
 ## 完整配置示例（含多语言与站点级外观）
 

@@ -212,9 +212,50 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 
 写入的侧边栏与导航链接使用上面「生成的路由」（如 `/guide/getting-started`，不带 `.md` 后缀）。非默认语言的路由由语言前缀段（如 `/en`）加上内部相对路由组成。
 
+## 本仓库开发与测试（贡献者视角）
+
+以下内容面向要在本仓库里改框架代码的贡献者；只用 oaspress 搭站点的读者可以跳过本节。
+
+三层测试：
+
+- **`pnpm test:unit`**：Vitest 纯函数单测（`tests/unit/`，Node 环境、毫秒级），覆盖配置归一 / frontmatter 与 markdown 管线 / SEO 产出 / slug 与多语言词表 / 多版本路由 / 插件钩子 / 死链扫描 / 脚手架等；
+- **`pnpm test:e2e`**：Playwright Test（配置在仓库根 `playwright.config.ts`）：`webServer` 自动「构建示例站 + 起 preview」，`tests/e2e/*.spec.ts` 套件按套件级并行执行，CI 下失败自动重试 1 次；单跑某个套件用 `pnpm test:e2e -- tests/e2e/<name>`；
+- **`pnpm test:firefox`**：Firefox 跨浏览器抽样冒烟（壳层增强 / SPA 换页 / 搜索高亮 / 主题切换 / 移动抽屉 / console 零告警等约 19 条断言）。需本机先 `playwright install firefox`；不并入默认 `test`，由本命令与独立 CI job 跑。
+
+主要 `test:*` 子命令与 `tests/e2e/` 下 spec 一一对应、可单独跑：`test:hot`（dev 热更新）、`test:config-reload`（配置热重载）、`test:markdown`（markdown 扩展语法）、`test:page-meta`（页面元信息）、`test:dead-links`（死链）、`test:i18n`（多语言）、`test:plugins`（生命周期插件）、`test:versions`（多版本）、`test:pack`（npm pack 安装冒烟）、`test:node-compat`（Node 兼容）、`test:perf`（性能预算）、`test:image`（图片预览）、`test:host`（host 绑定）、`test:a11y`（无障碍门禁，见[无障碍](/guide/accessibility)）等。
+
+CI（`.github/workflows/ci.yml`）共 4 个 job：
+
+| Job | 运行环境 | 内容 |
+| --- | --- | --- |
+| `verify` | Ubuntu · Node 26.x | 全量（build + typecheck + unit + Playwright 全量 e2e，含 axe 无障碍门禁） |
+| `windows-verify` | Windows Server · Node 24.x | 同 verify 全量（Windows 平台全链路验证） |
+| `firefox-smoke` | Ubuntu · Node 24.x | Firefox 跨浏览器抽样冒烟（`pnpm test:firefox`） |
+| `node-compat` | Ubuntu · Node 22.18 / 24.21 | Node LTS 线兼容冒烟（无浏览器依赖） |
+
+仓库结构（`packages/oaspress/` 为框架包，npm 包名 `oaspress`）：
+
+```text
+packages/oaspress/
+  src/cli.ts         CLI 入口（dev / build / preview）
+  src/config.ts      加载 oaspress.config.ts（Vite loadConfigFromFile 打包执行）
+  src/markdown.ts    markdown-it + 容器插件 + 标题锚点 + Shiki 构建期高亮
+  src/toc.ts         标题 slug 与去重
+  src/layout.ts      HTML 模板（壳层组件 + JSON 属性传参）
+  src/ssg.ts         扫描内容 → 渲染 → Vite 产出客户端资源 → 写 dist
+  src/dev.ts         Vite dev server + markdown 路由中间件
+  src/preview.ts     内置静态 preview 服务器
+  src/client/        包内客户端运行时，经 exports 子路径 oaspress/client 分发
+  src/styles/base.css 包内基线样式，构建后经 exports 子路径 ./styles.css 分发
+docs/                自托管示例站与框架指南站（本目录）
+```
+
+
 ## 下一步
 
 - 阅读 [配置参考](/guide/configuration)，了解全部 `DocsConfig` 字段、间距、骨架与多语言配置。
 - 阅读 [页面编写](/guide/authoring)，查看 frontmatter、容器、代码块增强、组件示例与页面脚本写法。
 - 阅读 [构建与部署](/guide/deployment)，了解产物清单、SEO 与静态托管配置。
+- 阅读 [多语言与 RTL](/guide/i18n) 与 [站内搜索](/guide/search)，了解多语言路由、界面词表与全文搜索用法。
+- 阅读 [非目标与路线图](/guide/roadmap)，了解当前不做项、已知限制与后续方向。
 - 打开 [组件演示](/components/demo)，查看高亮、容器与 oas-ui 组件的真实效果。
