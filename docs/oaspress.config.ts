@@ -74,8 +74,9 @@ export default {
   // 想单独用下拉把对应项改回 'dropdown' 即可（两项互相独立，可自由组合）
   langSwitch: 'icon',
   themeSwitch: 'icon',
-  // 图标下拉菜单展开方式（只对上面 'icon' 外观生效）：'click' 仅点击（框架默认）；
-  // 'hover' 悬停展开 + 点击混合（触屏自动改为点按切换）。示例站启用 'hover' 便于体验。
+  // 顶栏下拉菜单展开方式（顶栏导航分组与 'icon' 外观语言 / 主题下拉共用）：
+  // 'click' 仅点击（框架默认）；'hover' 悬停展开 + 点击混合（触屏自动改为点按切换）。
+  // 示例站启用 'hover' 便于体验。
   switchTrigger: 'hover',
   // 页脚完全可选：省略 footer（或页面 frontmatter `footer: false`）即不渲染页脚；
   // 示例站只放站点级文案，避免把“组件演示”这类导航项重复到每页页脚

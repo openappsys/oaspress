@@ -253,6 +253,38 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
         EXPECT_LAYOUT,
       )
 
+      // 导航分组下拉与语言 / 主题图标下拉共用 switchTrigger（示例站 hover）：
+      // 悬停即展开、移出自动关闭；点击开合与键盘可达由下方用例继续覆盖
+      const navDropdownTrigger = await page.getAttribute('.docs-nav-dropdown', 'trigger')
+      check(
+        '导航分组下拉 trigger 跟随 switchTrigger（hover → "click hover"）',
+        navDropdownTrigger === 'click hover',
+        String(navDropdownTrigger),
+      )
+      const navBox = await page.locator('.docs-nav-dropdown button.docs-nav-trigger').boundingBox()
+      if (navBox) {
+        await page.mouse.move(navBox.x + navBox.width / 2, navBox.y + navBox.height / 2, { steps: 4 })
+        const navHoverOpened = await page
+          .waitForFunction(() => document.querySelector('.docs-nav-dropdown')?.hasAttribute('open') === true, null, { polling: 50, timeout: 3000 })
+          .then(() => true)
+          .catch(() => false)
+        check('悬停导航分组触发器（未点击）→ 自动展开子菜单', navHoverOpened)
+        await page.mouse.move(10, 400, { steps: 4 })
+        const navHoverClosed = await page
+          .waitForFunction(
+            () =>
+              document.querySelector('.docs-nav-dropdown')?.hasAttribute('open') === false &&
+              document.querySelectorAll('[data-oas-dropdown-portal]').length === 0,
+            null,
+            { polling: 50, timeout: 3000 },
+          )
+          .then(() => true)
+          .catch(() => false)
+        check('移出导航分组触发器与面板 → 自动关闭且 portal 无残留', navHoverClosed)
+      } else {
+        check('导航分组触发器可见', false)
+      }
+
       // 鼠标打开
       await page.click('.docs-nav-dropdown button.docs-nav-trigger')
       await page.waitForFunction(() => document.querySelector('.docs-nav-dropdown')?.hasAttribute('open') === true, { timeout: 5000 })

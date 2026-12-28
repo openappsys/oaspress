@@ -21,8 +21,8 @@
  * 加前缀）与界面文案词表；多语言时顶栏渲染语言切换控件（外观由 `langSwitch`
  * 配置：'dropdown' 无边框文字下拉 oas-select，'icon' 图标按钮 + oas-dropdown
  * 菜单，气泡箭头带 arrow-point-at-center 精确指向触发图标中心，展开方式由
- * switchTrigger 控制：'click' 仅点击（默认），'hover' 悬停 + 点击混合；
- * data-routes 携带各语言路由清单供客户端做 SPA 换页存在性判定）。
+ * switchTrigger 控制：'click' 仅点击（默认），'hover' 悬停 + 点击混合（顶栏
+ * 导航分组下拉共用该配置）；data-routes 携带各语言路由清单供客户端做 SPA 换页存在性判定）。
  *
  * 主题三态：顶栏渲染主题模式控件（外观由 `themeSwitch` 配置：'dropdown'
  * 无边框文字下拉，'icon' 太阳/月亮图标按钮 + oas-dropdown 三态菜单，同样带
@@ -938,6 +938,11 @@ export function renderLayout(input: LayoutInput): string {
   const sidebar = effectiveSidebar(locale, config)
   const footer = effectiveFooter(locale, config)
 
+  // 顶栏下拉展开触发方式（switchTrigger）：顶栏导航分组与 'icon' 外观语言 / 主题下拉共用，
+  // 非法值回退 'click'；'hover' 输出 trigger="click hover"（悬停展开 + 点击开合，触屏自动改 tap）
+  const switchTrigger: 'click' | 'hover' = config.switchTrigger === 'hover' ? 'hover' : 'click'
+  const dropdownTriggerAttr = switchTrigger === 'hover' ? ' trigger="click hover"' : ''
+
   const navHtml = nav
     .map((item) => {
       // 分组项（items 非空）：oas-dropdown（oas-ui 真实组件）+ 原生按钮触发器。
@@ -946,6 +951,7 @@ export function renderLayout(input: LayoutInput): string {
       // oas-select 处理器 window.open（键盘 Enter 也能触发，且避免双开标签）。
       // 菜单 JSON 里的 value/href 输出为带 base 的完整可导航地址（客户端
       // navigateTo / aria-current 同步都以浏览器真实路径比较）；勾选判定仍用核心值。
+      // 展开触发跟随 switchTrigger（与语言 / 主题图标下拉一致，支持 hover + click）。
       if (item.items !== undefined && item.items.length > 0) {
         const menuItems = item.items.map((child) => {
           const link = child.link ?? ''
@@ -961,7 +967,7 @@ export function renderLayout(input: LayoutInput): string {
           : ''
         return (
           `<oas-dropdown class="docs-nav-dropdown" slot="trailing" placement="bottom-end"` +
-          ` arrow-point-at-center items='${jsonAttr(menuItems)}'>` +
+          ` arrow-point-at-center${dropdownTriggerAttr} items='${jsonAttr(menuItems)}'>` +
           `<button type="button" class="docs-nav-link docs-nav-trigger"${current}>${escapeHtml(item.text)}</button>` +
           `</oas-dropdown>`
         )
@@ -1098,8 +1104,6 @@ export function renderLayout(input: LayoutInput): string {
   // 顶栏切换控件外观（langSwitch / themeSwitch）：站点级配置，非法值静默回退 'dropdown'
   const langSwitchMode: 'dropdown' | 'icon' = config.langSwitch === 'icon' ? 'icon' : 'dropdown'
   const themeSwitchMode: 'dropdown' | 'icon' = config.themeSwitch === 'icon' ? 'icon' : 'dropdown'
-  // 图标下拉展开触发方式（switchTrigger）：只作用于 'icon' 外观下拉，非法值回退 'click'
-  const switchTrigger: 'click' | 'hover' = config.switchTrigger === 'hover' ? 'hover' : 'click'
   const langSwitchHtml = renderLangSwitch(
     locales,
     locale.key,

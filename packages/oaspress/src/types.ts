@@ -523,18 +523,18 @@ export interface DocsConfig {
    */
   themeSwitch?: 'dropdown' | 'icon'
   /**
-   * 顶栏图标下拉菜单的展开触发方式，默认 `'click'`：
+   * 顶栏下拉菜单的展开触发方式，默认 `'click'`：
    * - `'click'`：仅点击开合（`oas-dropdown` 不设 `trigger` 属性，保持组件缺省的点击语义）；
    * - `'hover'`：悬停 + 点击混合（`oas-dropdown` 设 `trigger="click hover"`）——鼠标移入
-   *   触发图标按组件内置 `hover-delay`（默认 150ms）自动展开，移出触发区与面板后按
+   *   触发器按组件内置 `hover-delay`（默认 150ms）自动展开，移出触发区与面板后按
    *   `hover-hide-delay`（默认 100ms）关闭；点击同样可开合（悬停展开后首次点击被组件
    *   吸收回声、不反手关闭）；触屏（`pointer: coarse`）下组件自动停用悬停、改为 tap
    *   切换开合；键盘聚焦 + Enter / Escape 可达。
    *
-   * 仅作用于 `'icon'` 外观的 `langSwitch` / `themeSwitch` 下拉菜单（`oas-dropdown`）；
-   * 文字 `'dropdown'` 外观的 `oas-select` 下拉不受影响（始终点击展开）。站点级配置，
-   * 不按语言分别覆写；非法值构建期静默回退 `'click'`；dev 下修改自动热重载并刷新页面，
-   * build / preview 产物需重新 build 后查看。
+   * 作用于顶栏导航分组下拉与 `'icon'` 外观的 `langSwitch` / `themeSwitch` 下拉菜单
+   * （均为 `oas-dropdown`）；文字 `'dropdown'` 外观的 `oas-select` 下拉不受影响
+   * （始终点击展开）。站点级配置，不按语言分别覆写；非法值构建期静默回退 `'click'`；
+   * dev 下修改自动热重载并刷新页面，build / preview 产物需重新 build 后查看。
    */
   switchTrigger?: 'click' | 'hover'
   /** 页脚：字符串或 { text, links }。渲染为每页底部的静态页脚。 */
