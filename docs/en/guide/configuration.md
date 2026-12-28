@@ -27,7 +27,7 @@ This table covers all 36 `DocsConfig` fields. Fields marked "site-level" are set
 | `langSwitch` | `'dropdown' \| 'icon'` | `'dropdown'` | Language switch appearance (site-level); rendered on multi-locale sites only |
 | `themeSwitch` | `'dropdown' \| 'icon'` | `'dropdown'` | Theme mode switch appearance (site-level) |
 | `switchTrigger` | `'click' \| 'hover'` | `'click'` | Trigger mode for `'icon'` dropdowns (site-level); invalid falls back to `'click'` |
-| `footer` | `string \| FooterConfig` | — | Footer text and links; a string equals `{ text }` |
+| `footer` | `string \| FooterConfig` | — | Optional footer; omitted = not rendered; a string equals `{ text }`; hide on a page with frontmatter `footer: false` |
 | `locales` | `Record<string, LocaleOption>` | — | Multi-locale config; multi-locale mode requires an explicit `root` key |
 | `contentDir` | `string` | `'.'` | Content directory relative to the config file directory |
 | `outDir` | `string` | `'dist'` | Output directory relative to the config file directory |
@@ -264,6 +264,9 @@ footer: {
   ],
 }
 ```
+
+- **Fully optional**: omit `footer` to render no footer; for text only, pass a string (or `{ text }`) and omit `links` as well.
+- **Per-page hide**: add frontmatter `footer: false` on a page to hide its footer (restored automatically on SPA navigation); with no `footer` config, the whole site has no footer.
 
 ### Sidebar `sidebar`
 

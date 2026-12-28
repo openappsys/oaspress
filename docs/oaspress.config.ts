@@ -77,10 +77,9 @@ export default {
   // 图标下拉菜单展开方式（只对上面 'icon' 外观生效）：'click' 仅点击（框架默认）；
   // 'hover' 悬停展开 + 点击混合（触屏自动改为点按切换）。示例站启用 'hover' 便于体验。
   switchTrigger: 'hover',
-  footer: {
-    text: 'oaspress 示例站 · 客户端零框架',
-    links: [{ text: '组件演示', link: '/components/demo' }],
-  },
+  // 页脚完全可选：省略 footer（或页面 frontmatter `footer: false`）即不渲染页脚；
+  // 示例站只放站点级文案，避免把“组件演示”这类导航项重复到每页页脚
+  footer: 'oaspress 示例站 · 客户端零框架',
   // 多语言：key 是 URL 前缀段——root 为默认语言（无前缀，内容取本目录顶层），
   // en 对应 /en/...（内容取 en/ 目录）；每语言可覆盖 title / description /
   // nav / sidebar / footer，缺省回退顶层配置。sidebar / nav 里的链接写相对
@@ -114,10 +113,7 @@ export default {
         },
         { text: 'Examples', items: [{ text: 'Component demo', link: '/components/demo' }] },
       ],
-      footer: {
-        text: 'OASPress example · zero framework runtime',
-        links: [{ text: 'Component demo', link: '/components/demo' }],
-      },
+      footer: 'OASPress example · zero framework runtime',
     },
     // RTL 演示：不写 dir，html dir 由 lang 'ar' 自动推导为 rtl
     //（链接只指向该语言真实存在的页面，避免死链）
@@ -127,9 +123,7 @@ export default {
       description: 'موقع توضيحي لإطار عمل مواقع التوثيق الأصيل المستقل عن الأطر',
       nav: [{ text: 'الرئيسية', link: '/' }],
       sidebar: [{ text: 'الدليل', items: [{ text: 'الرئيسية', link: '/' }, { text: 'مقدمة', link: '/guide/introduction' }] }],
-      footer: {
-        text: 'موقع OASPress التوضيحي · بلا أطر عمل على العميل',
-      },
+      footer: 'موقع OASPress التوضيحي · بلا أطر عمل على العميل',
       // 界面文案覆写（ui）：内置词表（按 lang 回落英文）为底，此处键逐个覆盖，
       // 缺失键回退内置值。RTL 语言缺省回落英文壳层，覆写后壳层文案为阿拉伯语。
       ui: {

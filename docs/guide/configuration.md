@@ -27,7 +27,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `langSwitch` | `'dropdown' \| 'icon'` | `'dropdown'` | 语言切换控件外观（站点级）；仅多语言站点渲染 |
 | `themeSwitch` | `'dropdown' \| 'icon'` | `'dropdown'` | 主题模式控件外观（站点级） |
 | `switchTrigger` | `'click' \| 'hover'` | `'click'` | `'icon'` 外观下拉的展开方式（站点级）；非法回退 `'click'` |
-| `footer` | `string \| FooterConfig` | — | 页脚文案与链接；字符串等价于 `{ text }` |
+| `footer` | `string \| FooterConfig` | — | 可选页脚；未配置则不渲染，字符串等价于 `{ text }`；单页可用 frontmatter `footer: false` 隐藏 |
 | `locales` | `Record<string, LocaleOption>` | — | 多语言配置；显式含 `root` 键才启用多语言 |
 | `contentDir` | `string` | `'.'` | 内容目录，相对配置文件所在目录 |
 | `outDir` | `string` | `'dist'` | 输出目录，相对配置文件所在目录 |
@@ -250,6 +250,9 @@ footer: {
   ],
 }
 ```
+
+- **完全可选**：省略 `footer` 即不渲染页脚；只需要文案时可写成字符串（或 `{ text }`），`links` 也可省略。
+- **单页隐藏**：某页 frontmatter 写 `footer: false` 可隐藏该页页脚，SPA 换页自动恢复；不配置 `footer` 时整站都没有页脚。
 
 ### 左侧边栏 `sidebar`
 

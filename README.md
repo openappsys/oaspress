@@ -255,7 +255,7 @@ export default {
 | `langSwitch` | `'dropdown' \| 'icon'` | 顶栏语言切换控件外观，默认 `'dropdown'`（无边框文字下拉 `oas-select`）；`'icon'` 为语言图标按钮 + 下拉菜单（`oas-dropdown`）。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；与 `themeSwitch` 独立配置。多语言站点才渲染该控件。详见「顶栏切换控件外观（langSwitch / themeSwitch）」。 |
 | `themeSwitch` | `'dropdown' \| 'icon'` | 顶栏主题模式控件外观，默认 `'dropdown'`（无边框文字下拉 `oas-select`）；`'icon'` 为太阳 / 月亮图标按钮 + 下拉菜单（`oas-dropdown`），点开仍是「跟随系统 / 浅色 / 深色」三态菜单。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；与 `langSwitch` 独立配置。示例站设为 `'icon'`。详见「顶栏切换控件外观（langSwitch / themeSwitch）」。 |
 | `switchTrigger` | `'click' \| 'hover'` | 顶栏图标下拉菜单的展开触发方式，默认 `'click'`（仅点击开合）。`'hover'` 为悬停 + 点击混合：鼠标移入触发图标按内置 `hover-delay`（默认 150ms）自动展开，移出触发区与面板后按 `hover-hide-delay`（默认 100ms）关闭，点击同样可开合（悬停展开后首次点击被组件吸收回声、不反手关闭）；触屏（`pointer: coarse`）下自动改为点按切换，键盘聚焦 + Enter / Escape 可达。仅作用于 `'icon'` 外观的 `langSwitch` / `themeSwitch` 下拉菜单，文字 `'dropdown'` 外观的 `oas-select` 下拉不受影响（始终点击展开）。站点级配置、不按语言分别覆写；非法值构建期静默回退 `'click'`；dev 下修改自动热重载并刷新页面，build / preview 产物需重新 build 后查看。详见「顶栏切换控件外观（langSwitch / themeSwitch）」。 |
-| `footer` | `string \| FooterConfig` | 页脚文案与链接（渲染为每页底部静态页脚）。 |
+| `footer` | `string \| FooterConfig` | 可选页脚（渲染为每页底部静态页脚）：**不配置则不渲染**；字符串等价于 `{ text }`，`{ text?, links? }` 可同时配置文案与链接；单页可用 frontmatter `footer: false` 隐藏。 |
 | `locales` | `Record<string, LocaleOption>` | 多语言：key 是 URL 前缀段，`root` = 默认语言（无前缀），其余 key 对应 `/{key}/...`；每 locale 可覆盖 `label` / `lang` / `dir` / `title` / `description` / `nav` / `sidebar` / `footer` / `ui`（界面文案覆写），缺省回退顶层配置。显式声明 `root` 才启用多语言；不声明（含旧格式 `{ 'zh-CN': { label } }`）为单语言站点，行为不变。详见「多语言」。 |
 | `contentDir` | `string` | 内容目录（相对配置文件目录），默认 `.`。 |
 | `outDir` | `string` | 输出目录（相对配置文件目录），默认 `dist`。 |
