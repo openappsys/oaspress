@@ -200,11 +200,33 @@ export interface LoadedConfig {
 }
 
 /**
+ * 枚举字段白名单校验（dir / shellLayout / langSwitch / themeSwitch / switchTrigger）：
+ * 合法字面量原样收下；undefined / null 视为未配置、按缺省回退（不告警）；
+ * 其余非法值回退缺省并记入 violations（同一次归一聚合为一条 console.warn，
+ * 注明字段、收到值与合法值清单——把「拼写错误静默失效」升为可见告警，
+ * 不崩、不硬错，与 spacing 告警同口径）。
+ */
+function enumField<K extends string>(
+  value: unknown,
+  field: string,
+  allowed: readonly K[],
+  fallback: K | undefined,
+  violations: string[],
+): K | undefined {
+  if (value === undefined || value === null) return fallback
+  if (typeof value === 'string' && (allowed as readonly string[]).includes(value)) return value as K
+  violations.push(
+    `${field} 收到 ${safeDescribe(value)}，已回退 ${fallback === undefined ? '未配置（视为缺省）' : `'${fallback}'`}（合法值：${allowed.join(' / ')}）`,
+  )
+  return fallback
+}
+
+/**
  * 顶层字段轻量类型校验（不做全 schema）：仅覆盖「原始值未经归一直接透传、写错
  * 类型会在下游零上下文崩溃或静默反向生效」的最常见字段——字符串（title 等）、
  * 布尔（search）、数组（nav）、字符串或对象（footer）、布尔或对象（llms）。
- * 已有专门归一与文档化静默回退口径的字段（logo / favicon / host / 枚举类等）
- * 不在此列，行为保持不变。undefined / null 一律跳过（视为未配置）。
+ * 已有专门归一与回退口径的字段（logo / favicon / host / 枚举类——枚举类见
+ * enumField 的告警回退）不在此列，行为保持不变。undefined / null 一律跳过（视为未配置）。
  */
 function validateFieldTypes(user: Record<string, unknown>): void {
   const problems: string[] = []
@@ -249,25 +271,28 @@ export function normalizeUserConfig(raw: unknown): DocsConfig & { title: string 
   if (user.locales !== undefined && (typeof user.locales !== 'object' || Array.isArray(user.locales) || user.locales === null)) {
     throw new Error('locales 必须是对象（key 为 URL 前缀段，`root` 表示默认语言）')
   }
+  // 枚举字段告警收集：同一次归一至多输出一条 console.warn（见 enumField）
+  const enumViolations: string[] = []
   const config: DocsConfig & { title: string } = {
     title: user.title ?? '文档站',
     description: user.description,
     lang: user.lang ?? 'zh-CN',
-    // 只接受合法字面量（配置未经编译期检查时的运行期兜底）；非法值视为缺省（按 lang 推导）
-    dir: user.dir === 'ltr' || user.dir === 'rtl' ? user.dir : undefined,
+    // 只接受 'ltr' / 'rtl' 字面量（配置未经编译期检查时的运行期兜底）；
+    // 非法值告警并回退未配置（按 lang 推导方向）
+    dir: enumField(user.dir, 'dir', ['ltr', 'rtl'] as const, undefined, enumViolations),
     nav: user.nav,
     sidebar: user.sidebar,
-    // 只接受合法字面量；非法值构建期静默回退默认骨架 'topbar'
-    shellLayout: user.shellLayout === 'sidebar-first' ? 'sidebar-first' : 'topbar',
+    // 只接受合法字面量；非法值告警并回退默认骨架 'topbar'
+    shellLayout: enumField(user.shellLayout, 'shellLayout', ['topbar', 'sidebar-first'] as const, 'topbar', enumViolations),
     // 仅接受 true 显式开启（缺省 / 其他 truthy 一律视为 false）
     sidebarTreeLines: user.sidebarTreeLines === true,
     // 页面边距与栏间距：白名单键 + CSS 长度校验，非法值忽略并告警；全非法 / 未提供为 undefined
     spacing: normalizeSpacing(user.spacing),
-    // 顶栏切换控件外观：只接受 'icon'，其余（含缺省 / 非法值）静默回退 'dropdown'
-    langSwitch: user.langSwitch === 'icon' ? 'icon' : 'dropdown',
-    themeSwitch: user.themeSwitch === 'icon' ? 'icon' : 'dropdown',
-    // 图标下拉展开触发方式：只接受 'hover'，其余（含缺省 / 非法值）静默回退 'click'
-    switchTrigger: user.switchTrigger === 'hover' ? 'hover' : 'click',
+    // 顶栏切换控件外观：只接受 'icon'，其余（含缺省）回退 'dropdown'，非法值告警
+    langSwitch: enumField(user.langSwitch, 'langSwitch', ['dropdown', 'icon'] as const, 'dropdown', enumViolations),
+    themeSwitch: enumField(user.themeSwitch, 'themeSwitch', ['dropdown', 'icon'] as const, 'dropdown', enumViolations),
+    // 图标下拉展开触发方式：只接受 'hover'，其余（含缺省）回退 'click'，非法值告警
+    switchTrigger: enumField(user.switchTrigger, 'switchTrigger', ['click', 'hover'] as const, 'click', enumViolations),
     footer: user.footer,
     locales: user.locales,
     contentDir: user.contentDir ?? '.',
@@ -322,6 +347,9 @@ export function normalizeUserConfig(raw: unknown): DocsConfig & { title: string 
         : [],
     ),
   }
+  if (enumViolations.length > 0) {
+    console.warn(`[oaspress] 配置枚举字段值不合法，已按缺省回退：${enumViolations.join('；')}`)
+  }
   return config
 }
 
@@ -349,7 +377,8 @@ export async function loadConfig(
     }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
-    throw new Error(`加载配置失败：${resolved}\n原因：${detail}`)
+    // cause 保留原始错误对象（含原始栈）：用户侧排错时 console 展开可见完整链路
+    throw new Error(`加载配置失败：${resolved}\n原因：${detail}`, { cause: error })
   }
   // 归一校验失败（缺 sidebar / 字段类型错误等）：带上配置文件绝对路径，
   // --config 多站点场景可直接定位到具体文件
@@ -358,7 +387,8 @@ export async function loadConfig(
     config = normalizeUserConfig(raw)
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
-    throw new Error(`配置校验失败：${resolved}\n${detail}`)
+    // 同上：cause 保留归一化阶段的原始错误（含栈）
+    throw new Error(`配置校验失败：${resolved}\n${detail}`, { cause: error })
   }
   return { config, configDir: path.dirname(resolved), dependencies }
 }

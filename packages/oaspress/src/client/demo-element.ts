@@ -135,8 +135,6 @@ function triggerDownload(html: string, filename: string): void {
 
 /** tab / panel 唯一 id 自增序号（页面可能有多份双源码示例）。 */
 let demoTabSeq = 0
-/** 源码容器唯一 id 自增序号（源码开关 aria-controls 指向用）。 */
-let demoSourceSeq = 0
 
 export function defineDocsDemoElement(): void {
   if (customElements.get('oaspress-demo')) return
@@ -169,12 +167,11 @@ export function defineDocsDemoElement(): void {
       const sourceWrap = document.createElement('div')
       sourceWrap.className = 'demo-source'
       sourceWrap.hidden = true
-      // 源码开关为 disclosure 控件：aria-expanded 反映展开态、aria-controls 指向
-      // 源码容器（无源码 demo 的开关文本为空，同样挂属性无副作用）
-      const sourceWrapId = `oas-demo-source-${++demoSourceSeq}`
-      sourceWrap.id = sourceWrapId
+      // 源码开关为 disclosure 控件：aria-expanded 反映展开态。不挂 aria-controls：
+      // 开关（oas-button shadow）与源码容器（本元素 shadow）分属不同 shadow 树，
+      // 跨树 IDREF 任何阅读器都解析不到（axe 判 aria-valid-attr-value）；WAI-APG
+      // disclosure 模式中 aria-controls 本就是可选项。
       toggle.setAttribute('aria-expanded', 'false')
-      toggle.setAttribute('aria-controls', sourceWrapId)
 
       // 源码块构建：首次展开时按需加载 oas-code 组件后再创建插入（保证渲染即
       // 升级态，无「未升级裸文本」窗口）；构建结果缓存，收起再展开不重复创建。
