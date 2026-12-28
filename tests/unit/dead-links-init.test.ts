@@ -121,6 +121,62 @@ describe('collectDeadLinks', () => {
     expect(result.issues).toHaveLength(1)
     expect(result.issues[0]).toMatchObject({ kind: 'route', target: '/missing-target' })
   })
+
+  /** 写入任意原始 HTML（裸值 href 等非引号形态用）。 */
+  function writeRawHtml(outDir: string, rel: string, html: string): void {
+    const file = path.join(outDir, rel)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, html, 'utf8')
+  }
+
+  it('未加引号裸值 href 与引号形态同一套校验：裸死链计数并报 route，裸活链不误报', () => {
+    const outDir = makeScratch()
+    writeRawHtml(
+      outDir,
+      'index.html',
+      '<!doctype html><html><body>' +
+        '<a href=/gone-unquoted>裸死链</a>' +
+        '<a href=missing/unquoted>审计原样形态</a>' +
+        '<a href=/guide/ok>裸活链</a>' +
+        '<a href="/guide/ok">引号活链</a>' +
+        '</body></html>',
+    )
+    writeRawHtml(outDir, 'guide/ok.html', '<html><body><p>ok</p></body></html>')
+    const result = collectDeadLinks({ outDir })
+    expect(result.issues).toHaveLength(2)
+    expect(result.issues.every((issue) => issue.kind === 'route')).toBe(true)
+    expect(result.issues.some((issue) => issue.target === '/gone-unquoted')).toBe(true)
+    expect(result.issues.some((issue) => issue.target === '/missing/unquoted')).toBe(true)
+    // 扫描计数含裸值形态（修复前盲区：裸 href 完全不计数）
+    expect(result.checkedLinks).toBe(4)
+  })
+
+  it('Windows 大小写守卫：磁盘命中但大小写不一致补报，精确大小写不误报（平台守卫）', () => {
+    const outDir = makeScratch()
+    writeRawHtml(
+      outDir,
+      'index.html',
+      '<!doctype html><html><body>' +
+        '<a href="/Guide/X">目录路由大小写不一致</a>' +
+        '<a href="/LOGO.SVG">静态资产大小写不一致</a>' +
+        '<a href="/guide/x">精确大小写链接</a>' +
+        '</body></html>',
+    )
+    // 目录式路由产物（与 buildSite 一致）：guide/x/index.html
+    writeRawHtml(outDir, 'guide/x/index.html', '<html><body><p>x</p></body></html>')
+    writeRawHtml(outDir, 'logo.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+    const result = collectDeadLinks({ outDir })
+    expect(result.issues).toHaveLength(2)
+    expect(result.issues.every((issue) => issue.kind === 'route')).toBe(true)
+    if (process.platform === 'win32') {
+      // 大小写不敏感卷上 stat 跨大小写命中，但逐段精确比对不一致 → 补报大小写问题
+      expect(result.issues.map((issue) => issue.target).sort()).toEqual(['/Guide/X', '/LOGO.SVG'])
+      expect(result.issues.every((issue) => issue.reason.includes('大小写'))).toBe(true)
+    } else {
+      // 非 Windows 保持 statSync 精确匹配语义：按标准死链（不存在）报告
+      expect(result.issues.every((issue) => issue.reason.includes('不存在'))).toBe(true)
+    }
+  })
 })
 
 /* ── init.ts：包名清洗与脚手架 ───────────────────────────────── */

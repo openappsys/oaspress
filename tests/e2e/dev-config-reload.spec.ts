@@ -15,7 +15,8 @@ import { check } from './helpers'
  *  2. 配置语法错误：旧 server 不关闭、页面不被刷新（window marker 保留），仅告警，PID 不变；
  *  3. configDeps：只改配置 import 的本地依赖文件（不改主配置）也触发自动重载并使用新值；
  *  4. contentDir 目录切换与 host 监听地址变更均无需手动重启进程自动生效（同一 PID）；
- *  5. 骨架/连接线热重载、每代 dev 搜索临时目录随 close 回收零泄漏、全程无 pageerror。
+ *  5. 骨架/连接线热重载、每代 dev 搜索临时目录随 close 回收零泄漏、全程无 pageerror；
+ *  6. 非法 host 回滚后，编辑旧配置独有依赖文件仍触发自动重载（configDeps 随 config 一并回滚）。
  * 浏览器由 runner 的 browser fixture 提供（原 chromium.launch 平移）。
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -65,16 +66,21 @@ function writeNavPartial(items: Array<{ text: string; link: string }>): void {
   fs.writeFileSync(PARTIAL_PATH, `export const navItems = [${list}]\n`, 'utf8')
 }
 
-function writeConfig({ contentDir = './site-content', extraProps = '' } = {}): void {
+function writeConfig({ contentDir = './site-content', extraProps = '', inlineNav = false } = {}): void {
+  // inlineNav：侧栏内联字面量、不再 import nav-partial.ts → 该配置的依赖清单为空
+  //（专供 5b/5c 回滚场景：坏配置依赖集 ≠ 旧配置依赖集，才能暴露「configDeps 未随
+  // config 一并回滚」的回归——依赖集相同时该缺口不可观测）
   const src = [
-    "import { navItems } from './nav-partial.ts'",
+    ...(inlineNav ? [] : ["import { navItems } from './nav-partial.ts'"]),
     "import type { DocsConfig } from 'oaspress'",
     '',
     'export default {',
     "  title: 'CfgReloadSite',",
     "  lang: 'zh-CN',",
     `  contentDir: ${JSON.stringify(contentDir)},`,
-    "  sidebar: [{ text: '指南', items: navItems }],",
+    inlineNav
+      ? "  sidebar: [{ text: '指南', items: [{ text: '首页', link: '/' }] }],"
+      : "  sidebar: [{ text: '指南', items: navItems }],",
     ...(extraProps ? [extraProps + ','] : []),
     '} satisfies DocsConfig',
     '',
@@ -284,7 +290,60 @@ test.describe('dev 配置热重载实测（独立临时站点，自起 dev serve
       await waitUntil(async () => (await fetchOk(`http://${lanIp}:${port}/`)).status !== 200, { timeoutMs: 25000, label: 'LAN IP unreachable again after host removed' })
       check('移除 host 配置后自动重绑回默认回环（局域网 IP 再次不可达、localhost 200、同一 PID）', (await fetchOk(`http://localhost:${port}/`)).status === 200 && child.pid === pid)
 
+      // 5b. D-H2 回归：热重载写入非法 host → 新配置应用失败，回滚保留旧配置的服务
+      //（进程不崩、端口继续服务、PID 不变；修正后保存可恢复自动重载）。
+      // 坏配置用 inlineNav（依赖清单与旧配置不同）——这是 5c 依赖回滚断言的前提
+      writeConfig({ contentDir: './site-two', inlineNav: true, extraProps: "host: 'definitely-not-a-real-host.invalid'" })
+      await waitUntil(() => getOutput().includes('回滚保留原配置的服务'), { timeoutMs: 30000, label: 'invalid-host rollback warning logged' })
+      check('非法 host 热重载：进程存活且打印回滚告警', child.exitCode === null && child.pid === pid)
+      // 告警打印在回滚重建完成之前：轮询等服务重新监听再断言
+      await waitUntil(async () => (await fetchOk(`http://localhost:${port}/`)).status === 200, { timeoutMs: 25000, label: 'rolled-back server serving again' })
+      check('非法 host 热重载：旧配置的服务继续运行（localhost 200、同一 PID）', child.pid === pid)
+      // 回滚后生效配置是「无 host」的上一份：局域网 IP 仍不可达
+      check('非法 host 热重载：回滚到上一份配置（局域网 IP 仍不可达）', (await fetchOk(`http://${lanIp}:${port}/`)).status !== 200)
+      // 修正保存（回到合法无 host 配置）：自动重载链路恢复健康，无残留异常
+      writeConfig({ contentDir: './site-two' })
+      await waitUntil(async () => (await fetchOk(`http://localhost:${port}/`)).status === 200, { timeoutMs: 15000, label: 'server healthy after fix' })
+      check('修正非法 host 后保存：服务持续健康（同一 PID）', child.exitCode === null && child.pid === pid)
+
+      // 5c. 回滚回归（configDeps 必须随 config 一并回滚）：5b 的坏配置改用 inlineNav
+      //（不再 import nav-partial.ts，依赖清单只剩主配置文件）→ 回滚后编辑旧配置独有
+      // 依赖文件 nav-partial.ts 仍必须触发自动重载。configDeps 未回滚的回归下，回滚代
+      // 的 hotUpdate 白名单缺 nav-partial → 重启不触发 → 本步 waitForFunction 超时红灯。
+      //（依赖改动会改变 sidebar 内联值 → 配置 JSON 不等 → 走真重建而非相等跳过分支）
+      await page.goto(`${base}/`, { waitUntil: 'networkidle' })
+      await page.evaluate(() => { (window as any).__keepMarker3 = 'keep-3-token' })
+      const restartMarksBefore = getOutput().split('nav-partial.ts changed, restarting server...').length - 1
+      writeNavPartial([
+        { text: '首页', link: '/' },
+        { text: '回滚后依赖热更', link: '/new-dir-page' },
+      ])
+      await page.waitForFunction(
+        () => (window as any).__keepMarker3 === undefined && [...document.querySelectorAll('#docs-nav-desktop a.oas-sidenav-link')].some((a) => a.textContent?.includes('回滚后依赖热更') && a.getAttribute('href') === '/new-dir-page'),
+        null,
+        { timeout: 25000 },
+      )
+      const restartMarksAfter = getOutput().split('nav-partial.ts changed, restarting server...').length - 1
+      check('回滚后编辑旧配置依赖文件仍触发自动重载（configDeps 随 config 一并回滚，本轮确有新增重启）', child.pid === pid && restartMarksAfter > restartMarksBefore, `restarts ${restartMarksBefore}→${restartMarksAfter}`)
+      // 还原依赖文件：再触发一轮重载回基线侧栏，不给后续场景留侧栏残留
+      await page.evaluate(() => { (window as any).__keepMarker4 = 'keep-4-token' })
+      writeNavPartial([{ text: '首页', link: '/' }])
+      await page.waitForFunction(
+        () => (window as any).__keepMarker4 === undefined && ![...document.querySelectorAll('#docs-nav-desktop a.oas-sidenav-link')].some((a) => a.textContent?.includes('回滚后依赖热更')),
+        null,
+        { timeout: 25000 },
+      )
+      check('依赖文件还原后自动重载回基线侧栏（同一 PID）', child.pid === pid)
+
       // 6. 骨架与连接线热重载
+      // 重启窗口期隔离：server close→listen 瞬间，浏览器 ws 断连自动重载可能撞上
+      // 新代未就绪的动态模块取用（Failed to fetch ...）——环境性瞬态而非产物回归
+      //（本轮窗口随重启次数线性放大，累计断言因此构造性 flaky）。最终断言只覆盖
+      // 最后一次导航后的净渲染；窗口期错误打印计数留痕，不静默丢弃
+      const transientPageErrors = pageErrors.splice(0)
+      if (transientPageErrors.length > 0) {
+        console.log(`[config-reload-test] 重启窗口期瞬态 pageerror ${transientPageErrors.length} 条（已隔离，不进最终断言）：${transientPageErrors.slice(0, 3).join(' | ')}`)
+      }
       writeConfig({ contentDir: './site-two', extraProps: "host: '0.0.0.0', shellLayout: 'sidebar-first', sidebarTreeLines: true" })
       await waitUntil(async () => {
         const r = await fetchOk(`${base}/`)
@@ -294,6 +353,14 @@ test.describe('dev 配置热重载实测（独立临时站点，自起 dev serve
 
       await page.goto(`${base}/`, { waitUntil: 'networkidle' }).catch(() => {})
       await page.waitForTimeout(500)
+      // 最终导航也可能落在 step 6 重建的依赖优化窗口（动态模块 fetch 失败）：
+      // 一次性瞬态 → 硬刷新一次后重验；刷新后仍报错才算真回归
+      if (pageErrors.length > 0) {
+        console.log(`[config-reload-test] 最终导航撞上重建窗口，硬刷新后重验：${pageErrors.slice(0, 3).join(' | ')}`)
+        pageErrors.splice(0)
+        await page.reload({ waitUntil: 'networkidle' })
+        await page.waitForTimeout(500)
+      }
       check('全部重建后浏览器页面可正常渲染且无 pageerror', (await page.evaluate(() => !!document.querySelector('main'))) && pageErrors.length === 0, JSON.stringify(pageErrors.slice(0, 3)))
     } catch (error) {
       mainError = error

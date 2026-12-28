@@ -530,8 +530,65 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
             out.includes(`oaspress preview → http://localhost:${port}/`) &&
               !out.includes('局域网地址'),
           )
+          // D-H1：默认只绑本机回环，局域网 IP 不可达（历史上未配 host 实测绑 0.0.0.0，
+          // 与文档「仅本机」相悖；连接被拒 / 超时均视为不可达）
+          let lanReachable = true
+          try {
+            const lan = await fetchText(`http://${lanIp}:${port}/`, 3000)
+            lanReachable = lan.status === 200
+          } catch {
+            lanReachable = false
+          }
+          check('preview 缺省不传 host：局域网 IP 不可达（默认绑回环，安全默认）', !lanReachable)
         },
       )
+
+      /* ── 9. 端口占用 / 非法 host：友好中文报错 + 非零码退出（不裸崩） ── */
+      {
+        const port = await findFreePort()
+        // 占位要拦住 dev（'localhost' 在不同机器解析到 ::1 或 127.0.0.1）与 preview
+        // （显式 127.0.0.1）：Windows 上 libuv 设 SO_REUSEADDR，:: 通配不拦具体地址
+        // 绑定，因此对 127.0.0.1 与 ::1 各挂一个占位 listener
+        const holders = await Promise.all(['127.0.0.1', '::1'].map((address) => new Promise<http.Server>((resolve, reject) => {
+          const holder = http.createServer((_req, res) => { res.end('occupied') })
+          holder.once('error', reject)
+          holder.listen(port, address, () => resolve(holder))
+        })))
+        try {
+          const previewEntry = track(startCli(['preview', '--config', writeTempConfig({ outDir: DIST_DIR.replace(/\\/g, '/') }), '--port', String(port)]))
+          await pollUntil('preview 端口占用退出', async () => ({ ok: previewEntry.child.exitCode !== null, reason: `exitCode=${previewEntry.child.exitCode}` }), { timeoutMs: 30_000 })
+          const previewOut = stripAnsi(previewEntry.getOutput())
+          check('preview 端口占用：输出「端口 X 已被占用」中文提示', /端口 \d+ 已被占用/.test(previewOut), previewOut.split('\n').slice(-3).join(' | '))
+          check('preview 端口占用：以非零码退出', previewEntry.child.exitCode === 1, `exitCode=${previewEntry.child.exitCode}`)
+          check('preview 端口占用：不出现 EADDRINUSE 英文裸栈', !previewOut.includes('EADDRINUSE'), '')
+
+          const devEntry = track(startCli(['dev', '--config', writeTempConfig({ outDir: path.join(tempRoot, 'out-busy-port') }), '--port', String(port)]))
+          // dev 冷启动（内容扫描 + 高亮器 + 搜索索引）本身就需数十秒，监听失败
+          // 发生在启动链路末尾：轮询窗口给足 120s
+          await pollUntil('dev 端口占用退出', async () => ({ ok: devEntry.child.exitCode !== null, reason: `exitCode=${devEntry.child.exitCode}` }), { timeoutMs: 120_000 })
+          const devOut = stripAnsi(devEntry.getOutput())
+          check('dev 端口占用：输出「端口 X 已被占用」中文提示', /端口 \d+ 已被占用/.test(devOut), devOut.split('\n').slice(-3).join(' | '))
+          check('dev 端口占用：以非零码退出', devEntry.child.exitCode === 1, `exitCode=${devEntry.child.exitCode}`)
+          check('dev 端口占用：不出现 EADDRINUSE / already in use 英文原文', !devOut.includes('EADDRINUSE') && !devOut.includes('already in use'), '')
+        } finally {
+          for (const holder of holders) holder.close()
+        }
+      }
+      {
+        // 非法 host：preview 与 dev 都给「监听地址无效」友好报错并以非零码退出
+        const port = await findFreePort()
+        const previewEntry = track(startCli(['preview', '--config', writeTempConfig({ outDir: DIST_DIR.replace(/\\/g, '/') }), '--port', String(port), '--host', 'definitely-not-a-real-host.invalid']))
+        await pollUntil('preview 非法 host 退出', async () => ({ ok: previewEntry.child.exitCode !== null, reason: `exitCode=${previewEntry.child.exitCode}` }), { timeoutMs: 30_000 })
+        const previewOut = stripAnsi(previewEntry.getOutput())
+        check('preview 非法 host：输出「监听地址无效」中文提示', previewOut.includes('监听地址无效'), previewOut.split('\n').slice(-3).join(' | '))
+        check('preview 非法 host：以非零码退出', previewEntry.child.exitCode === 1, `exitCode=${previewEntry.child.exitCode}`)
+
+        const devEntry = track(startCli(['dev', '--config', writeTempConfig({ outDir: path.join(tempRoot, 'out-bad-host') }), '--port', String(port), '--host', 'definitely-not-a-real-host.invalid']))
+        await pollUntil('dev 非法 host 退出', async () => ({ ok: devEntry.child.exitCode !== null, reason: `exitCode=${devEntry.child.exitCode}` }), { timeoutMs: 120_000 })
+        const devOut = stripAnsi(devEntry.getOutput())
+        check('dev 非法 host：输出「监听地址无效」中文提示', devOut.includes('监听地址无效'), devOut.split('\n').slice(-3).join(' | '))
+        check('dev 非法 host：以非零码退出', devEntry.child.exitCode === 1, `exitCode=${devEntry.child.exitCode}`)
+      }
     } catch (error) {
       check('流程完成', false, error instanceof Error ? error.message.split('\n')[0] : String(error))
     } finally {

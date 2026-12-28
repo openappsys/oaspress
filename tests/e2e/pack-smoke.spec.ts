@@ -50,6 +50,30 @@ function runShell(command: string, options: { timeoutMs?: number; cwd?: string }
   return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
 }
 
+/**
+ * corepack pnpm 版本 pin 类环境错误识别（范围刻意收窄到两类）：机器运行期 nvm/Node
+ * 翻转、corepack shim 失效等会让项目声明的 pnpm 版本（packageManager / devEngines）
+ * 与运行期 pnpm 不匹配，pnpm pack / install 以 ERR_PNPM_BAD_PM_VERSION（或 corepack
+ * 的「configured to use」拒绝提示）秒败——这是环境问题而非被测代码缺陷。
+ * 注意 ERR_PNPM_UNSUPPORTED_ENGINE 与「Invalid package manager specification」
+ * 不纳入：它们可能是被打包产物自身 package.json（engines / packageManager 写错）
+ * 的真实回归，跳过等于假绿，必须让用例真实失败暴露。
+ */
+function isPackageManagerEnvError(text: string): boolean {
+  return (
+    /ERR_PNPM_BAD_PM_VERSION/.test(text) ||
+    /This project is configured to use \S+ of pnpm/.test(text)
+  )
+}
+
+/** 环境错误 → 显式跳过套件（打印警告 + skip 注明原因，不静默绿）。 */
+function skipOnPackageManagerEnvError(output: string, where: string): void {
+  if (!isPackageManagerEnvError(output)) return
+  const reason = `环境自检（${where}）：运行期 pnpm 与项目声明的 packageManager/devEngines 版本不匹配（nvm/Node 翻转或 corepack shim 失效），pnpm pack/install 会秒败——本套件显式跳过。输出：${output.replace(/\s+/g, ' ').slice(0, 240)}`
+  console.warn(`  [pack-smoke] SKIP：${reason}`)
+  test.skip(true, reason)
+}
+
 function spawnNode(args: string[], cwd: string, label: string) {
   const child = spawn(process.execPath, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
@@ -99,7 +123,10 @@ function readTgzPackageJson(tgzPath: string) {
 
 function packOne(pkgDir: string, packDestination: string, label: string): string[] {
   const r = runShell('pnpm pack --ignore-scripts --pack-destination ' + JSON.stringify(packDestination), { cwd: pkgDir, timeoutMs: 120_000 })
-  if (r.status !== 0) throw new Error(`pnpm pack（${label}）失败：${(r.stderr || r.stdout).slice(0, 400)}`)
+  if (r.status !== 0) {
+    skipOnPackageManagerEnvError(`${r.stderr}\n${r.stdout}`, `pnpm pack ${label}`)
+    throw new Error(`pnpm pack（${label}）失败：${(r.stderr || r.stdout).slice(0, 400)}`)
+  }
   const tgz = fs.readdirSync(packDestination).filter((f) => f.endsWith('.tgz'))
   return tgz
 }
@@ -120,6 +147,11 @@ test.describe('pack 后外部干净目录安装冒烟', () => {
           throw new Error(`相邻仓库缺少 ${pkg} 包：${path.join(OAS_UI_PACKAGES, pkg)}`)
         }
       }
+
+      // ── 0.5 环境自检：pnpm exec 会触发 packageManager/devEngines 版本 pin 检查
+      // （pnpm --version 不触发），检测到 pin 不匹配即显式跳过（不静默绿）──
+      const pmProbe = runShell('pnpm exec node -p "process.version"', { cwd: ROOT, timeoutMs: 60_000 })
+      skipOnPackageManagerEnvError(`${pmProbe.stderr}\n${pmProbe.stdout}`, '前置探针 pnpm exec')
 
       fs.mkdirSync(TGZ_DIR, { recursive: true })
 
@@ -234,6 +266,7 @@ test.describe('pack 后外部干净目录安装冒烟', () => {
 
       // ── 4. 外部干净安装 ──
       const install = runShell('pnpm install --no-frozen-lockfile', { cwd: SITE, timeoutMs: 240_000 })
+      if (install.status !== 0) skipOnPackageManagerEnvError(`${install.stderr}\n${install.stdout}`, '外部目录 pnpm install')
       check('外部目录 pnpm install exit 0', install.status === 0, (install.stderr || install.stdout).slice(-400))
       if (install.status !== 0) throw new Error('install 失败，后续断言无意义')
 

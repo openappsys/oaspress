@@ -120,6 +120,61 @@ describe('normalizeUserConfig 抛错路径', () => {
   })
 })
 
+describe('normalizeUserConfig 字段类型校验（轻量，透传字段）', () => {
+  it('title 非字符串：抛带字段名 / 期望类型 / 收到类型的中文错误', () => {
+    const raw = baseConfig({ title: 123 })
+    expect(() => normalizeUserConfig(raw)).toThrowError(/配置字段类型错误/)
+    expect(() => normalizeUserConfig(raw)).toThrowError(/字段 title 期望字符串（string），收到 number/)
+  })
+
+  it('siteUrl 非字符串（此前 .replace 零上下文崩溃）同样被前置拦截', () => {
+    expect(() => normalizeUserConfig(baseConfig({ siteUrl: 456 }))).toThrowError(/字段 siteUrl 期望字符串/)
+  })
+
+  it('contentDir / outDir / lang / description / author 非字符串抛错', () => {
+    expect(() => normalizeUserConfig(baseConfig({ contentDir: [] }))).toThrowError(/字段 contentDir 期望字符串/)
+    expect(() => normalizeUserConfig(baseConfig({ outDir: true }))).toThrowError(/字段 outDir 期望字符串/)
+    expect(() => normalizeUserConfig(baseConfig({ lang: 7 }))).toThrowError(/字段 lang 期望字符串/)
+    expect(() => normalizeUserConfig(baseConfig({ description: {} }))).toThrowError(/字段 description 期望字符串/)
+    expect(() => normalizeUserConfig(baseConfig({ author: [] }))).toThrowError(/字段 author 期望字符串/)
+  })
+
+  it('search 非布尔抛错（拦截字符串 truthy 静默反向生效）', () => {
+    expect(() => normalizeUserConfig(baseConfig({ search: 'false' }))).toThrowError(/字段 search 期望布尔值（boolean），收到 string/)
+    expect(() => normalizeUserConfig(baseConfig({ search: 0 }))).toThrowError(/字段 search 期望布尔值/)
+  })
+
+  it('nav 非数组 / footer 非字符串或对象 / llms 非布尔或对象抛错', () => {
+    expect(() => normalizeUserConfig(baseConfig({ nav: {} }))).toThrowError(/字段 nav 期望数组/)
+    expect(() => normalizeUserConfig(baseConfig({ footer: 42 }))).toThrowError(/字段 footer 期望字符串或对象/)
+    expect(() => normalizeUserConfig(baseConfig({ llms: 'yes' }))).toThrowError(/字段 llms 期望布尔值或对象/)
+  })
+
+  it('多个字段同时写错：一条错误逐个列出', () => {
+    const raw = baseConfig({ title: 123, search: 'off' })
+    let message = ''
+    try {
+      normalizeUserConfig(raw)
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error)
+    }
+    expect(message).toContain('title')
+    expect(message).toContain('search')
+  })
+
+  it('null 视为未配置不抛错；union 字段两种合法形态都放行', () => {
+    expect(normalizeUserConfig(baseConfig({ title: null })).title).toBe('文档站')
+    expect(normalizeUserConfig(baseConfig({ footer: '文本' })).footer).toBe('文本')
+    expect(normalizeUserConfig(baseConfig({ footer: { text: 'T', links: [] } })).footer).toEqual({ text: 'T', links: [] })
+    expect(normalizeUserConfig(baseConfig({ llms: false })).llms).toBe(false)
+    expect(normalizeUserConfig(baseConfig({ llms: { title: 'T' } })).llms).toEqual({ title: 'T' })
+  })
+
+  it('文档化静默回退字段不受影响：logo 非字符串仍视为未配置', () => {
+    expect(normalizeUserConfig(baseConfig({ logo: 42 })).logo).toBeUndefined()
+  })
+})
+
 describe('函数引用保留（不做深拷贝抹函数）', () => {
   it('markdown.config 原函数引用保留（toBe 同一函数）', () => {
     const fn = (md: unknown): void => {

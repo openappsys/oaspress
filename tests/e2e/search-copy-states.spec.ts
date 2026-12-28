@@ -97,6 +97,10 @@ test.describe('搜索空态与复制失败反馈（示例站共享 preview）', 
       JSON.stringify({ got: promptText, expected: strings.prompt }),
     )
 
+    // 空态通道 live 语义（客户端启动补挂）：文案变化（无结果/加载失败等）对读屏播报
+    const live = await page.evaluate(() => document.querySelector('.docs-search-empty')?.getAttribute('aria-live') ?? '')
+    check('空态插槽 aria-live=polite（无结果/加载失败等变化有读屏播报通道）', live === 'polite', `aria-live=${live}`)
+
     // 纯 ASCII 乱码（保证不命中任何索引词；含真实汉字会被 Pagefind 命中出结果）
     const query = 'zzxxqqwwvvkk99'
     await fillSearch(page, query)

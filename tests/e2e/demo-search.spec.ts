@@ -440,6 +440,20 @@ test.describe('示例块源码面板 + 搜索选中行高亮对比', () => {
       check('两个示例均有标题栏 .demo-header', headerCount === 2, `headers=${headerCount}`)
       check('源码区 .demo-source 初始全部隐藏', hiddenState.length === 2 && hiddenState.every(Boolean), JSON.stringify(hiddenState))
 
+      // 源码开关 disclosure 语义：初始 aria-expanded=false 且 aria-controls 指向源码容器
+      const toggleInit = await page.evaluate(() =>
+        [...document.querySelectorAll('oaspress-demo oas-button')].map((el) => ({
+          expanded: el.getAttribute('aria-expanded'),
+          controls: el.getAttribute('aria-controls'),
+          targetExists: el.getAttribute('aria-controls') !== null && document.getElementById(el.getAttribute('aria-controls')!) !== null,
+        })),
+      )
+      check(
+        '源码开关初始 aria-expanded=false 且 aria-controls 指向存在的源码容器',
+        toggleInit.length === 2 && toggleInit.every((t) => t.expanded === 'false' && t.controls !== null && t.targetExists),
+        JSON.stringify(toggleInit),
+      )
+
       // 展开第一个示例（双源码）：懒加载 oas-code 后出现工具条与 tab
       await page.locator('oaspress-demo').first().locator('oas-button').click()
       await page.waitForFunction(
@@ -468,6 +482,22 @@ test.describe('示例块源码面板 + 搜索选中行高亮对比', () => {
       )
       const sourceShown = await page.evaluate(() => (document.querySelector('oaspress-demo .demo-source') as HTMLElement | null)?.hidden === false)
       check('展开后 .demo-source 可见', sourceShown)
+
+      // 展开后 aria-expanded=true 且 aria-controls 指向可见容器（展开态对读屏可感知）
+      const toggleAfterExpand = await page.evaluate(() => {
+        const toggle = document.querySelector('oaspress-demo oas-button')
+        const source = document.querySelector('oaspress-demo .demo-source') as HTMLElement | null
+        return {
+          expanded: toggle?.getAttribute('aria-expanded') ?? null,
+          controlsMatch: toggle?.getAttribute('aria-controls') !== null && toggle?.getAttribute('aria-controls') === source?.id,
+          visible: source?.hidden === false,
+        }
+      })
+      check(
+        '展开后源码开关 aria-expanded=true 且 aria-controls 指向可见源码容器',
+        toggleAfterExpand.expanded === 'true' && toggleAfterExpand.controlsMatch && toggleAfterExpand.visible,
+        JSON.stringify(toggleAfterExpand),
+      )
 
       const tabData = await page.evaluate(() => {
         const demo = document.querySelector('oaspress-demo')!
@@ -623,6 +653,10 @@ test.describe('示例块源码面板 + 搜索选中行高亮对比', () => {
         null,
         { timeout: 5000 },
       )
+      const toggleAfterCollapse = await page.evaluate(
+        () => document.querySelector('oaspress-demo oas-button')?.getAttribute('aria-expanded') ?? null,
+      )
+      check('收起后源码开关 aria-expanded=false（两态随展开/收起同步）', toggleAfterCollapse === 'false', String(toggleAfterCollapse))
       await page.locator('oaspress-demo').nth(1).locator('oas-button').click()
       await page.waitForFunction(
         () => {
