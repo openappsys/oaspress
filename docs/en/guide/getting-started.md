@@ -180,6 +180,9 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 | `--port <n>` | `dev` / `preview` | Integer `1`–`65535` (invalid ports throw); default `4180` for `dev`, `4181` for `preview` |
 | `--host <addr>` | `dev` / `preview` | Bind address, loopback-only by default (`dev` uses `'localhost'`, `preview` uses `'127.0.0.1'`); **bare `--host` (no value, or followed by another `--option`) is equivalent to `--host 0.0.0.0`** |
 | `--help` / `-h` | Global | Prints usage when passed as the first argument |
+| `--version` / `-v` | Global | Prints the package version (e.g. `0.1.0`) and exits; like `--help`, passed as the first argument |
+
+Unknown commands and unknown options fail fast with a non-zero exit code (listing the available commands/options plus a `--help` hint) instead of being silently ignored — `oaspress foobar` and `oaspress dev --nope` both exit immediately; `build` does not accept `--port` / `--host`.
 
 CLI `--port` and `--host` override the config `host` value. On a LAN or phone, use `host: '0.0.0.0'` or `--host` and make sure the OS firewall allows inbound TCP connections on that port (use documentation ranges like `192.0.2.10` when testing address examples).
 

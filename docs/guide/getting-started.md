@@ -194,6 +194,9 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 | `--port <n>` | `dev` / `preview` | 监听端口，`1`–`65535` 整数，非法端口抛错；`dev` 默认 `4180`，`preview` 默认 `4181` |
 | `--host <addr>` | `dev` / `preview` | 监听地址，缺省仅本机回环（`dev` 为 `'localhost'`，`preview` 为 `'127.0.0.1'`）；**裸 `--host`（后无值或下一个参数是另一个 `--选项`）等价 `--host 0.0.0.0`** |
 | `--help` / `-h` | 全局 | 打印用法说明（在子命令位置以外作为首个参数传入） |
+| `--version` / `-v` | 全局 | 打印包版本号（如 `0.1.0`）后退出；与 `--help` 一样作为首个参数传入 |
+
+未知命令与未知选项会直接报错并以非零退出码退出（列出可用命令 / 选项清单并提示 `--help`），不会静默忽略——`oaspress foobar` 与 `oaspress dev --nope` 都会立即失败；`build` 不接受 `--port` / `--host`。
 
 优先级：`--port` 与 `--host` CLI 参数优先于配置文件中的 `host`；`build` 不使用端口。`dev` 与 `preview` 都支持通过 `host` 配置或 `--host` 开放局域网访问——局域网其他设备打不开时，检查操作系统防火墙是否放行对应 TCP 端口入站（示例地址可写 `192.0.2.10` 这类文档保留地址进行配置演练）。
 
