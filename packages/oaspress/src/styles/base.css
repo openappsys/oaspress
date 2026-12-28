@@ -1374,12 +1374,13 @@ body[data-shell-layout='sidebar-first'] .docs-brand {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: color 0.15s, background-color 0.15s;
+  transition: color 0.15s;
 }
 
+/* 悬停只做文字色反馈：品牌区是通高侧栏的常驻导航块，整块灰底 hover 视觉过重；
+   可点击性由指针 pointer + 文字变色承担，键盘聚焦仍有内描边（见 focus-visible） */
 body[data-shell-layout='sidebar-first'] .docs-brand:hover {
   color: var(--oas-color-primary-text);
-  background: var(--oas-color-bg-hover);
 }
 
 body[data-shell-layout='sidebar-first'] .docs-brand:focus-visible {
