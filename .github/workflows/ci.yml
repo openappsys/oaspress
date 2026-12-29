@@ -22,10 +22,7 @@ jobs:
     steps:
       - name: Checkout oaspress
         uses: actions/checkout@v4
-        with:
-          path: oaspress
 
-      # 将 oas-ui 检出到同级 oas-ui 目录并先构建，摘除 link 改正式版本后可移除本步骤及下一步 oas-ui 构建
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
@@ -37,19 +34,15 @@ jobs:
           node-version: '26.x'
 
       - name: Install oaspress deps
-        working-directory: oaspress
         run: pnpm install --frozen-lockfile
 
       - name: Install Playwright Chromium
-        working-directory: oaspress
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Build, typecheck & interaction tests
-        working-directory: oaspress
         run: pnpm test
 
       - name: Accessibility gate (axe)
-        working-directory: oaspress
         run: pnpm test:a11y
 
   # Windows 全量验证（步骤同 verify；不加 --with-deps——Windows runner 自带运行库）
@@ -61,8 +54,6 @@ jobs:
     steps:
       - name: Checkout oaspress
         uses: actions/checkout@v4
-        with:
-          path: oaspress
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -75,31 +66,24 @@ jobs:
           node-version: '24.x'
 
       - name: Install oaspress deps
-        working-directory: oaspress
         run: pnpm install --frozen-lockfile
 
       - name: Install Playwright Chromium
-        working-directory: oaspress
         run: pnpm exec playwright install chromium
 
       - name: Build framework package & example site
-        working-directory: oaspress
         run: pnpm build
 
       - name: Typecheck
-        working-directory: oaspress
         run: pnpm typecheck
 
       - name: Unit tests (Vitest)
-        working-directory: oaspress
         run: pnpm test:unit
 
       - name: E2E suites (aggregated runner)
-        working-directory: oaspress
         run: pnpm test:e2e
 
       - name: Accessibility gate (axe)
-        working-directory: oaspress
         run: pnpm test:a11y
 
   # Firefox 跨浏览器抽样冒烟（独立 job 独立脚本，不并入默认 test 套件——
@@ -112,8 +96,6 @@ jobs:
     steps:
       - name: Checkout oaspress
         uses: actions/checkout@v4
-        with:
-          path: oaspress
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -126,23 +108,18 @@ jobs:
           node-version: '24.x'
 
       - name: Install oaspress deps
-        working-directory: oaspress
         run: pnpm install --frozen-lockfile
 
       - name: Install Playwright Firefox
-        working-directory: oaspress
         run: pnpm exec playwright install --with-deps firefox
 
       - name: Build framework package & example site
-        working-directory: oaspress
         run: pnpm build
 
       - name: Firefox smoke test
-        working-directory: oaspress
         run: pnpm test:firefox
 
-  # Node LTS 线兼容冒烟（无浏览器依赖，纯 Node API + 框架产物实测）：
-  # 不装 Playwright
+  # Node LTS 线兼容冒烟（无浏览器依赖，纯 Node API + 框架产物实测）；不装 Playwright
   node-compat:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -153,8 +130,6 @@ jobs:
     steps:
       - name: Checkout oaspress
         uses: actions/checkout@v4
-        with:
-          path: oaspress
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -167,13 +142,10 @@ jobs:
           node-version: ${{ matrix.node }}
 
       - name: Install oaspress deps
-        working-directory: oaspress
         run: pnpm install --frozen-lockfile
 
       - name: Build framework package
-        working-directory: oaspress
         run: pnpm --filter oaspress build
 
       - name: Node compatibility smoke
-        working-directory: oaspress
         run: pnpm test:node-compat

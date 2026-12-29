@@ -39,8 +39,7 @@ jobs:
     steps:
       - name: Checkout oaspress
         uses: actions/checkout@v4
-        with:
-          path: oaspress
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
@@ -60,14 +59,12 @@ jobs:
           npm --version
 
       - name: Install, build & typecheck oaspress
-        working-directory: oaspress
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter oaspress build
           pnpm typecheck
 
       - name: Verify package version & tag consistency
-        working-directory: oaspress
         run: |
           node --input-type=module <<'EOF'
           import { readFileSync } from 'node:fs';
@@ -94,16 +91,14 @@ jobs:
           RELEASE_MODE: ${{ inputs.mode || 'dry-run' }}
 
       - name: Unit tests
-        working-directory: oaspress
         run: pnpm test:unit
 
       - name: Example site build smoke
-        working-directory: oaspress
         run: pnpm --filter oaspress-example build
 
       - name: Pack tarball (dry run, no registry write)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run' }}
-        working-directory: oaspress/packages/oaspress
+        working-directory: packages/oaspress
         run: |
           npm pack --dry-run
 
@@ -111,7 +106,7 @@ jobs:
       # 若 Secret NPM_TOKEN 未配置而包已配好允许 stage 的 OIDC trust，npm CLI 也会自动尝试 OIDC stage
       - name: Stage package for 2FA approval (npm stage publish)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'stage' }}
-        working-directory: oaspress/packages/oaspress
+        working-directory: packages/oaspress
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm stage publish
@@ -119,5 +114,5 @@ jobs:
       # OIDC 模式不传 NODE_AUTH_TOKEN：npm CLI 自动检测 GitHub Actions OIDC 身份并交换短效发布 token
       - name: Publish via OIDC Trusted Publisher (npm publish)
         if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'oidc') }}
-        working-directory: oaspress/packages/oaspress
+        working-directory: packages/oaspress
         run: npm publish --access public
