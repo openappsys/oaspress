@@ -56,17 +56,30 @@ async function findFreePort(): Promise<number> {
   throw new Error('找不到可绑定的空闲端口')
 }
 
-/** 本机局域网 IPv4：取非链路本地的非回环地址，避免虚拟网桥 / 容器网卡干扰。 */
-function pickLanIp(): { ip: string; all: string[] } {
+/** 本机局域网 IPv4：取非回环、非链路本地（169.254.x 为 RFC 标准排除）的候选，
+ *  逐个做真实绑定探测（listen 成功 = 本机可绑接口），第一个可绑者胜出——
+ *  不做任何网段前缀假设，物理网卡与虚拟适配器一视同仁。 */
+async function pickLanIp(): Promise<{ ip: string; all: string[] }> {
   const all: string[] = []
   for (const entries of Object.values(os.networkInterfaces())) {
     for (const entry of entries ?? []) {
-      if (entry.family === 'IPv4' && !entry.internal) all.push(entry.address)
+      if (entry.family === 'IPv4' && !entry.internal && !entry.address.startsWith('169.254.')) {
+        all.push(entry.address)
+      }
     }
   }
   if (all.length === 0) throw new Error('未找到任何非回环 IPv4 地址，无法测试局域网访问')
-  const preferred = all.find((address) => !address.startsWith('169.254.'))
-  return { ip: preferred ?? all[0], all }
+  for (const candidate of all) {
+    const server = net.createServer()
+    const bindable = await new Promise<boolean>((resolve) => {
+      server.once('error', () => resolve(false))
+      server.listen(0, candidate, () => {
+        server.close(() => resolve(true))
+      })
+    })
+    if (bindable) return { ip: candidate, all }
+  }
+  throw new Error('未找到可绑定的非回环 IPv4 地址，无法测试局域网访问')
 }
 
 function startCli(args: string[], options: { cwd?: string } = {}): CliEntry {
@@ -221,7 +234,7 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
   test('host 归一 / CLI 与 config host / 裸 --host / 优先级 / preview 兼容 / 穿越加固 / 局域网真浏览器', async ({ browser }) => {
     test.setTimeout(900_000)
     tempRoot = mkdtempSync(path.join(os.tmpdir(), 'oaspress-host-test-'))
-    const { ip: lanIp, all: allLanIps } = pickLanIp()
+    const { ip: lanIp, all: allLanIps } = await pickLanIp()
     console.log(`[host-test] 局域网 IPv4（实际使用）：${lanIp}（全部候选：${allLanIps.join(', ')}）`)
 
     try {
