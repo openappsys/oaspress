@@ -78,6 +78,7 @@ const SCAN_PAGES = [
   '/en/guide/accessibility',
   '/en/guide/roadmap',
   '/en/components/demo',
+  '/en/custom-page',
   '/ar',
   '/ar/guide/introduction',
   '/ar/guide/i18n',

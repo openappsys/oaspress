@@ -99,9 +99,12 @@ export default {
         { text: 'Home', link: '/' },
         { text: 'Guide', link: '/guide/getting-started' },
         {
-          // 仅列该语言真实存在的翻译页面（自定义页暂无 en 译文，分组里不列），避免死链
+          // en 树与 zh 全镜像：分组列出全部真实存在的示例页，避免死链
           text: 'Examples',
-          items: [{ text: 'Component demo', link: '/components/demo' }],
+          items: [
+            { text: 'Component demo', link: '/components/demo' },
+            { text: 'Custom page', link: '/custom-page' },
+          ],
         },
         { text: 'GitHub', link: 'https://github.com/openappsys/oaspress' },
       ],
@@ -120,7 +123,13 @@ export default {
             { text: 'Roadmap', link: '/guide/roadmap' },
           ],
         },
-        { text: 'Examples', items: [{ text: 'Component demo', link: '/components/demo' }] },
+        {
+          text: 'Examples',
+          items: [
+            { text: 'Component demo', link: '/components/demo' },
+            { text: 'Custom page', link: '/custom-page' },
+          ],
+        },
       ],
       footer: 'OASPress example · zero framework runtime',
     },

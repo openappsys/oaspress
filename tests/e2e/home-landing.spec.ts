@@ -496,7 +496,7 @@ test.describe('门面首页与三语介绍页域', () => {
         check(
           '介绍页正文：H1「介绍」、原首页 7 条特性与提示/折叠块正文一字不丢（块标题在组件 title/header 属性上）、侧栏首项「介绍」aria-current 唯一、pager 下一页指向快速开始、顶栏标题隐藏',
           introState.h1Text === '介绍' && introState.missingPhrases.length === 0 &&
-            introState.alertTitle.includes('本仓库本地预览') && introState.collapsibleHeader.includes('它是怎么工作的') &&
+            introState.alertTitle.includes('本地预览与多语言') && introState.collapsibleHeader.includes('它是怎么工作的') &&
             introState.currentCount === 1 && introState.currentHref === '/guide/introduction' && introState.currentText === '介绍' &&
             introState.pagerNextHref === '/guide/getting-started' && introState.titlePartDisplay === 'none',
           JSON.stringify({ h1Text: introState.h1Text, missingPhrases: introState.missingPhrases, alertTitle: introState.alertTitle, collapsibleHeader: introState.collapsibleHeader, current: [introState.currentHref, introState.currentText], pagerNextHref: introState.pagerNextHref, titlePartDisplay: introState.titlePartDisplay }),

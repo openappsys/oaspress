@@ -1,0 +1,59 @@
+---
+title: Custom page
+description: 'Customize a page with a single .html file: native HTML + native scripts, wrapped in the same shell'
+---
+
+<div class="custom-page-demo">
+  <h2>This is a custom HTML page</h2>
+  <p>
+    This page is rendered from the <code>custom-page.html</code> file under the content
+    directory: not markdown, but a native HTML file. The build-time framework places its
+    content verbatim into <code>.docs-content</code>, applies the same shell as markdown
+    pages (top bar / sidebar / TOC / pager / breadcrumbs / footer), and participates in
+    sidebar highlighting, pager derivation, and SPA routing — just add it by link in the
+    sidebar config.
+  </p>
+  <p>You can write native elements and <code>&lt;script&gt;</code> directly in the page (scripts re-execute after SPA page changes):</p>
+  <p><oas-button id="custom-page-btn" type="primary">Click me</oas-button>
+  <span id="custom-page-count">Clicked 0 times</span></p>
+  <p>You can also reference a <strong>page-level module script</strong> —
+    <code>&lt;script type="module" src=&quot;/assets/scripts/counter.ts&quot;&gt;</code>:
+    the source lives under the content directory and can <code>import</code> dependencies
+    on demand; at build time it is bundled alongside client scripts into a hashed asset,
+    and it runs on dev / build / SPA page changes (independent of the inline script):</p>
+  <p><oas-button id="module-counter-btn" type="primary">Module script button</oas-button>
+  <span id="module-counter-count">Module script count: 0</span></p>
+</div>
+
+<script type="module" src="/assets/scripts/counter.ts"></script>
+
+<style>
+  .custom-page-demo {
+    border: 1px dashed var(--oas-color-border-strong);
+    border-radius: 12px;
+    padding: 20px;
+    background: var(--oas-color-bg-elevated);
+  }
+  .custom-page-demo h2 {
+    margin-top: 0;
+  }
+  #custom-page-count,
+  #module-counter-count {
+    margin-inline-start: 12px;
+    color: var(--oas-color-text-secondary);
+  }
+</style>
+
+<script>
+  (function () {
+    var btn = document.getElementById('custom-page-btn')
+    var label = document.getElementById('custom-page-count')
+    var count = 0
+    if (btn && label) {
+      btn.addEventListener('click', function () {
+        count += 1
+        label.textContent = 'Clicked ' + count + ' times'
+      })
+    }
+  })()
+</script>
