@@ -758,6 +758,9 @@ main.docs-content:focus {
   padding: 1px 6px;
   /* 行内长 URL / 无连字符长 token（如 oaspress 类无连字符标识拼接的链接）在窄屏可断词，防撑出全页横向滚动条 */
   overflow-wrap: anywhere;
+  /* RTL 页内联代码（<> 标签、URL、路径等）强制 LTR 隔离排位，防阿语行文中的双向乱序 */
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 /* ── 代码块（Shiki 双主题：颜色取自构建期注入的 CSS 变量） ── */

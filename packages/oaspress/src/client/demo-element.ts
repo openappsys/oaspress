@@ -43,6 +43,12 @@ const DEMO_STRINGS: Record<string, DemoStrings> = {
     downloadHtml: 'Download HTML',
     sourceTabsLabel: 'Source files',
   },
+  ar: {
+    viewSource: 'اعرض الشيفرة',
+    hideSource: 'إخفِ الشيفرة',
+    downloadHtml: 'تنزيل HTML',
+    sourceTabsLabel: 'ملفات الشيفرة',
+  },
 }
 
 function demoStrings(): DemoStrings {

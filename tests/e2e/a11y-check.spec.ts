@@ -109,6 +109,8 @@ const MOBILE_PAGES = [
   '/guide/accessibility',
   '/guide/roadmap',
   '/components/demo',
+  '/ar/guide/introduction',
+  '/ar/components/demo',
 ]
 
 /** 移动端视口（390×844，iPhone 12/13/14 尺寸）。 */

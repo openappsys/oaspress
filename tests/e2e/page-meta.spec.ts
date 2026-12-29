@@ -852,8 +852,8 @@ test.describe('示例站 SEO 产物（og:image · hreflang · JSON-LD · SPA 换
     )
 
     /* ── SPA 换页：canonical / og:url / hreflang / JSON-LD 随新页同步、无旧页残留 ──
-     * introduction 页 hreflang = {en, ar}，components/demo 页 = {en}（ar 无此页）——
-     * 换页后集合必须精确重建：旧页 ar 条目不得残留。 */
+     * introduction 页 hreflang = {en, ar}，components/demo 页 = {en, ar}（ar 已补齐镜像页）——
+     * 换页后集合必须精确重建：旧页 zh-CN 条目不得残留。 */
     await page.goto('/guide/introduction', { waitUntil: 'networkidle' })
     await page.evaluate(() => {
       ;(window as any).__seoSpaKeep = '1'
@@ -879,9 +879,12 @@ test.describe('示例站 SEO 产物（og:image · hreflang · JSON-LD · SPA 换
       `canonical=${demo.canonical} og:url=${demo.ogUrl} keep=${spaKeep}`,
     )
     check(
-      'SPA introduction→demo：hreflang 随新页重建（恰 1 条 en，旧页 ar 条目移除无残留）',
+      'SPA introduction→demo：hreflang 随新页重建（en + ar 两条，旧页 zh-CN 条目移除无残留）',
       hreflangSet(demo.hreflangs) ===
-        hreflangSet([{ lang: 'en', href: `${SITE_ORIGIN}/en/components/demo` }]),
+        hreflangSet([
+          { lang: 'en', href: `${SITE_ORIGIN}/en/components/demo` },
+          { lang: 'ar', href: `${SITE_ORIGIN}/ar/components/demo` },
+        ]),
       JSON.stringify(demo.hreflangs),
     )
     const demoWebpage = ldNodes(demo, 'WebPage')
