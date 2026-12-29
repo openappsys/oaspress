@@ -134,12 +134,24 @@ export default {
       footer: 'OASPress example · zero framework runtime',
     },
     // RTL 演示：不写 dir，html dir 由 lang 'ar' 自动推导为 rtl
-    //（链接只指向该语言真实存在的页面，避免死链）
+    //（ar 树与 zh / en 全镜像：nav / sidebar 列出该语言真实存在的全部页面）
     ar: {
       label: 'العربية',
       lang: 'ar',
       description: 'موقع توضيحي لإطار عمل مواقع التوثيق الأصيل المستقل عن الأطر',
-      nav: [{ text: 'الرئيسية', link: '/' }],
+      nav: [
+        { text: 'الرئيسية', link: '/' },
+        { text: 'الدليل', link: '/guide/getting-started' },
+        {
+          // 分组导航（一层）：与 zh / en 树同构，子链接写相对路由即自动加 ar 前缀
+          text: 'أمثلة',
+          items: [
+            { text: 'عرض المكوّنات', link: '/components/demo' },
+            { text: 'صفحة مخصصة', link: '/custom-page' },
+          ],
+        },
+        { text: 'GitHub', link: 'https://github.com/openappsys/oaspress' },
+      ],
       sidebar: [
         {
           text: 'الدليل',
@@ -153,6 +165,13 @@ export default {
             { text: 'البناء والنشر', link: '/guide/deployment' },
             { text: 'إمكانية الوصول', link: '/guide/accessibility' },
             { text: 'خارطة الطريق', link: '/guide/roadmap' },
+          ],
+        },
+        {
+          text: 'أمثلة',
+          items: [
+            { text: 'عرض المكوّنات', link: '/components/demo' },
+            { text: 'صفحة مخصصة', link: '/custom-page' },
           ],
         },
       ],

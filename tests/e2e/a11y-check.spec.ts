@@ -85,6 +85,8 @@ const SCAN_PAGES = [
   '/ar/guide/search',
   '/ar/guide/accessibility',
   '/ar/guide/roadmap',
+  '/ar/components/demo',
+  '/ar/custom-page',
   '/no-such-page',
 ]
 

@@ -25,9 +25,21 @@ function resolveElements(): CounterElements | null {
   return null
 }
 
+/**
+ * 计数标签按页面语言取值：zh 系（zh-CN / zh-Hant 等）用中文，`ar` 用阿语，
+ * 其余（含 `en`）回落英文。`<html lang>` 由构建期写入，SPA 换页时同步，
+ * 因此读 `document.documentElement.lang` 即可跟随当前页语言。
+ */
+function countLabel(): string {
+  const lang = (document.documentElement.lang || '').toLowerCase()
+  if (lang.startsWith('zh')) return '模块脚本计数：'
+  if (lang.startsWith('ar')) return 'عداد الوحدة: '
+  return 'Module script count: '
+}
+
 /** 计数文案（导出以便复用 / 测试）。 */
 export function formatCount(value: number): string {
-  return `模块脚本计数：${value}`
+  return `${countLabel()}${value}`
 }
 
 /** 绑定按钮点击：每点一次计数 +1 并更新文案。 */

@@ -769,12 +769,18 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           currentCount: nav?.querySelectorAll('a.oas-sidenav-link[aria-current="page"]').length ?? -1,
           groupLabel: nav?.querySelector('.oas-sidenav-group-label')?.textContent?.trim() ?? '',
+          groupLabels: [...(nav?.querySelectorAll('.oas-sidenav-group-label') ?? [])].map((el) => el.textContent?.trim()),
+          exampleLinks: [...(nav?.querySelectorAll('a.oas-sidenav-link') ?? [])]
+            .map((a) => new URL(a.getAttribute('href') ?? '', location.origin).pathname),
         }
       })
       check(
-        '/ar：dir=rtl、无横向溢出、侧栏 aria-current 至多一项（ar 侧栏与 zh/en 同构不列首页，/ar 无当前项属正常）、分组名为阿语文案',
+        '/ar：dir=rtl、无横向溢出、侧栏 aria-current 至多一项（ar 侧栏与 zh/en 同构不列首页，/ar 无当前项属正常）、分组名为阿语文案（الدليل + أمثلة）、示例组两项带 /ar 前缀',
         arNav.dir === 'rtl' && arNav.overflow === 0 && arNav.currentCount <= 1 &&
-          arNav.groupLabel === 'الدليل',
+          arNav.groupLabel === 'الدليل' &&
+          arNav.groupLabels.includes('أمثلة') &&
+          arNav.exampleLinks.includes('/ar/components/demo') &&
+          arNav.exampleLinks.includes('/ar/custom-page'),
         JSON.stringify(arNav),
       )
 

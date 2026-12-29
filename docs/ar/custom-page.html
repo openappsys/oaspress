@@ -1,0 +1,60 @@
+---
+title: 'صفحة مخصصة'
+description: 'صفحة مخصصة بملف .html واحد: HTML أصلي وسكربتات أصلية داخل الغلاف نفسه'
+---
+
+<div class="custom-page-demo">
+  <h2>هذه صفحة HTML مخصصة</h2>
+  <p>
+    تُصيَّر هذه الصفحة من ملف <code>custom-page.html</code> تحت مجلد المحتوى:
+    إنه ليس Markdown، بل ملف HTML أصلي. يضع إطار العمل وقت البناء محتواه كما هو
+    في <code>.docs-content</code>، ويطبّق الغلاف نفسه لصفحات Markdown (الشريط
+    العلوي / القائمة الجانبية / محتويات الصفحة / السابق والتالي / مسار التنقل /
+    التذييل)، ويشارك في إبراز القائمة الجانبية واستنباط السابق / التالي والتوجيه
+    عبر SPA — يكفي ضبطه برابط في تكوين sidebar.
+  </p>
+  <p>يمكن كتابة عناصر أصلية ووسم <code>&lt;script&gt;</code> مباشرة داخل الصفحة،
+  ويُعاد تنفيذ السكربتات عند الانتقال بين الصفحات عبر SPA:</p>
+  <p><oas-button id="custom-page-btn" type="primary">انقر هنا</oas-button>
+  <span id="custom-page-count">عدد النقرات: 0</span></p>
+  <p>يمكن أيضًا الإشارة إلى <strong>سكربت وحدة على مستوى الصفحة</strong> —
+    <code>&lt;script type="module" src=&quot;/assets/scripts/counter.ts&quot;&gt;</code>:
+    يقع المصدر تحت مجلد المحتوى ويجوز أن <code>import</code> منه تبعًا للحاجة،
+    ويُحزم وقت البناء مع سكربتات العميل في منتج يحمل hash، وينفَّذ في dev وفي
+    البناء وعند التنقل بين الصفحات عبر SPA (بلا تأثير على السكربت المضمّن):</p>
+  <p><oas-button id="module-counter-btn" type="primary">زر سكربت الوحدة</oas-button>
+  <span id="module-counter-count">عداد الوحدة: 0</span></p>
+</div>
+
+<script type="module" src="/assets/scripts/counter.ts"></script>
+
+<style>
+  .custom-page-demo {
+    border: 1px dashed var(--oas-color-border-strong);
+    border-radius: 12px;
+    padding: 20px;
+    background: var(--oas-color-bg-elevated);
+  }
+  .custom-page-demo h2 {
+    margin-top: 0;
+  }
+  #custom-page-count,
+  #module-counter-count {
+    margin-inline-start: 12px;
+    color: var(--oas-color-text-secondary);
+  }
+</style>
+
+<script>
+  (function () {
+    var btn = document.getElementById('custom-page-btn')
+    var label = document.getElementById('custom-page-count')
+    var count = 0
+    if (btn && label) {
+      btn.addEventListener('click', function () {
+        count += 1
+        label.textContent = 'عدد النقرات: ' + count
+      })
+    }
+  })()
+</script>
