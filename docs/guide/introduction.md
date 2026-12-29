@@ -22,10 +22,12 @@ Web Components（壳层由 [oas-ui](https://oas-ui.dev/) 组件构成），客�
   JSON-LD（WebPage + WebSite + BreadcrumbList 面包屑），产出 `sitemap.xml`、`robots.txt`
   与 `llms.txt` / `llms-full.txt` / 每页 markdown 镜像（见[配置参考](/guide/configuration)与[构建与部署](/guide/deployment)）。
 
-::: tip 本仓库本地预览
-在仓库根目录运行 `pnpm dev`，浏览器打开 `http://localhost:4180` 即可预览本站；
-改任何 `.md` 文件，当前页面会原地热更新（保留滚动位置，不整页刷新），
-dev 下站内搜索同样可用（索引在后台自动重建）。从零搭自己的站点见[快速开始](/guide/getting-started)。
+::: tip 本地预览与多语言
+- 本仓库本地预览：在仓库根目录运行 `pnpm dev`，浏览器打开 `http://localhost:4180`
+  即可预览本站；改任何 `.md` 文件，当前页面会原地热更新（保留滚动位置，不整页刷新），
+  dev 下站内搜索同样可用（索引在后台自动重建）。从零搭自己的站点见[快速开始](/guide/getting-started)。
+- 多语言：`/` 为简体中文，`/en` 为英文，`/ar` 为阿拉伯语（RTL），
+  顶栏语言切换器通过 SPA 路由在译文间跳转。
 :::
 
 ::: details 它是怎么工作的

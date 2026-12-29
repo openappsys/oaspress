@@ -96,7 +96,7 @@ Generated at build time per page (and synced by the SPA router on client navigat
 - Open Graph (`og:type=website`, `og:site_name`, `og:title`, `og:description`, `og:url`, optional `og:image`);
 - Twitter card (`summary` without `ogImage`, `summary_large_image` with `ogImage`);
 - `<meta name="generator" content="oaspress">`;
-- JSON-LD (`application/ld+json`): `WebSite` + `WebPage` (`author` when configured), plus `BreadcrumbList` when the page has a breadcrumb trail in sidebar/nav (omitted on locale home pages). JSON is escaped against `</script>` breakout;
+- JSON-LD (`application/ld+json`): `WebSite` + `WebPage` (`author` when configured), plus `BreadcrumbList` when the page has a breadcrumb trail in sidebar/nav (omitted on locale home pages). JSON escapes `<`/`>`/`&` and U+2028/U+2029 as `\uXXXX` to prevent `</script>` from closing the script tag early;
 - With `llms` enabled, `<link rel="alternate" type="text/markdown" href="...">` pointing to the page's `.md` mirror.
 
 ### `llms` option (for LLM consumption)

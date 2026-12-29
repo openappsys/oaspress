@@ -184,7 +184,7 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 
 Unknown commands and unknown options fail fast with a non-zero exit code (listing the available commands/options plus a `--help` hint) instead of being silently ignored — `oaspress foobar` and `oaspress dev --nope` both exit immediately; `build` does not accept `--port` / `--host`.
 
-CLI `--port` and `--host` override the config `host` value. On a LAN or phone, use `host: '0.0.0.0'` or `--host` and make sure the OS firewall allows inbound TCP connections on that port (use documentation ranges like `192.0.2.10` when testing address examples).
+CLI `--port` and `--host` override the config `host` value, and `build` does not use ports. On a LAN or phone, use `host: '0.0.0.0'` or `--host` and make sure the OS firewall allows inbound TCP connections on that port (use documentation ranges like `192.0.2.10` when testing address examples).
 
 ## Files to routes
 

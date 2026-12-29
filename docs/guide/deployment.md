@@ -93,7 +93,7 @@ dev 下 `public/` 同样直接可用：`/xxx.svg` 这类带扩展名的请求由
 - Open Graph（`og:type=website`、`og:site_name`、`og:title`、`og:description`、`og:url`、可选 `og:image`）；
 - Twitter card（未配 `ogImage` 时为 `summary`，配了 `ogImage` 时为 `summary_large_image`）；
 - `<meta name="generator" content="oaspress">`；
-- JSON-LD（`application/ld+json`）：`WebSite` + `WebPage`（配了 `author` 时含作者），非首页且能在 sidebar/nav 定位层级时附带 `BreadcrumbList`；JSON 内容做了 `<`/`>`/`&` 安全转义；
+- JSON-LD（`application/ld+json`）：`WebSite` + `WebPage`（配了 `author` 时含作者），非首页且能在 sidebar/nav 定位层级时附带 `BreadcrumbList`；JSON 内容把 `<`/`>`/`&` 与 U+2028/U+2029 转义为 `\uXXXX`，防止 `</script>` 提前闭合脚本标签；
 - llms 开启时输出 `<link rel="alternate" type="text/markdown" href="...">` 指向当前页的 `.md` 原文镜像。
 
 ### `llms` 配置（面向 LLM 读取）

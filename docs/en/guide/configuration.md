@@ -630,7 +630,7 @@ export default {
       ],
     },
   ],
-  footer: { text: 'oaspress', links: [{ text: '快速开始', link: '/guide/getting-started' }] },
+  footer: { text: 'oaspress', links: [{ text: 'Getting started', link: '/guide/getting-started' }] },
   locales: {
     root: { label: '简体中文', lang: 'zh-CN' },
     en: {

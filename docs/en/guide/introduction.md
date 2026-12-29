@@ -33,11 +33,23 @@ static HTML + native Web Components out (the shell is built from
   [configuration reference](/en/guide/configuration) and
   [build & deployment](/en/guide/deployment)).
 
-::: tip Multi-language
-This site serves Simplified Chinese at `/`, English under `/en`, and Arabic
-(RTL) under `/ar`.
-The language switcher in the top bar navigates between translations via the
-SPA router.
+::: tip Local preview and multi-language
+- Local preview of this repo: run `pnpm dev` in the repository root and open
+  `http://localhost:4180`; editing any `.md` file hot-updates the current page
+  in place (scroll position preserved, no full reload), and site search works
+  in dev too (the index rebuilds automatically in the background). To build
+  your own site from scratch, see [Getting started](/en/guide/getting-started).
+- Multi-language: Simplified Chinese at `/`, English under `/en`, and Arabic
+  (RTL) under `/ar`; the language switcher in the top bar navigates between
+  translations via the SPA router.
+:::
+
+::: details How it works
+The build runs in three steps: scan the content directory for markdown →
+render it with markdown-it (heading anchors, containers, build-time
+highlighting) → apply the layout template and write out `dist`. Client assets
+are bundled by Vite, and the output is only static HTML / CSS / a few native
+TS modules.
 :::
 
 ## Next steps

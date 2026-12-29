@@ -527,9 +527,9 @@ export default {
 - **生成侧统一加前缀**：导航 / 侧栏 / 上下页 / 面包屑 / Hero / favicon / 版本
   徽标 / 社交链接 / 页脚、客户端脚本与 CSS、搜索索引入口、canonical / og:url /
   og:image / hreflang / markdown 镜像 alternate、sitemap `<loc>`、robots Sitemap
-  行、llms 链接、自定义 head 标签里 `/` 开头的站内地址，全部输出带 base 前缀
-  （外链 / 锚点原样）。内部核心路由（语言与版本前缀、pager 推导、面包屑定位、
-  `aria-current` 匹配）不带 base，与根路径部署行为一致。
+  行、llms 链接、自定义 head 标签里 `link[href]` / `script[src]` 以 `/` 开头的
+  站内地址，全部输出带 base 前缀（外链 / 锚点原样）。内部核心路由（语言与版本前缀、
+  pager 推导、面包屑定位、`aria-current` 匹配）不带 base，与根路径部署行为一致。
 - **服务侧自动剥前缀**：dev / preview 把带前缀请求剥回核心路由后走原有逻辑；
   访问 `/` 或 base 无尾斜杠形态 302 到 `<base>/`；base 之外的页面类请求 302
   归位到带前缀路径；Vite 内部路径与 `/pagefind/*` 不受影响。
