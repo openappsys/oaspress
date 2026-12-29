@@ -11,7 +11,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 
 ## 全字段速查
 
-下表覆盖 `DocsConfig` 的全部 36 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
+下表覆盖 `DocsConfig` 的全部 37 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -37,6 +37,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `llms` | `boolean \| LlmsOptions` | `true` | 是否产出 llms 文件与每页 `.md` 镜像；`false` 全关 |
 | `author` | `string` | — | 作者名，写入页面 JSON-LD 的 `author` |
 | `search` | `boolean` | `true` | Pagefind 站内搜索开关；`false` 跳过索引并隐藏入口 |
+| `flatHtml` | `boolean` | `false` | 扁平 HTML 产物开关（站点级）：开启后 `build` 为每个路由在目录式 `index.html` 之外**额外**写一份 `<route>.html` 物理文件（内容与目录式逐字节一致；根路由 `/` 本就是 `index.html`、`404.html` 天然扁平，均不重复写）；默认关闭，产物布局一字不变 |
 | `allowBarrelImport` | `boolean` | `false` | 是否允许客户端脚本全量导入 `'@oas-ui/ui'`（站点级） |
 | `favicon` | `string` | — | 站点图标地址，写入 `<link rel="icon">` |
 | `logo` | `string` | — | 品牌图标（站点级），品牌区升级为「图标 + 站点标题」（两种骨架均生效）；地址自动带 base 前缀，`alt=""` 由旁侧品牌文字提供可读名 |

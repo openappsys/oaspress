@@ -50,6 +50,18 @@ export function resolvePaths(config: DocsConfig, configDir: string): SitePaths {
   }
 }
 
+/**
+ * flatHtml 扁平产物路径推导（`flatHtml` 开启时 writePage 双写用；导出供单测
+ * 直接验证）：开启且路由非根时返回 `<outDir>/<route>.html` 绝对路径；根路由
+ * `/` 的产物本就是 `index.html`（扁平形态）不重复写 → null；开关关闭（缺省
+ * / `false`）恒返回 null——产物布局与历史版本一字不变。404 页不走本函数
+ * （其产物 `404.html` 天然扁平，在 buildSite 里单独直写）。
+ */
+export function flatHtmlArtifactFor(config: DocsConfig, route: string, outDir: string): string | null {
+  if (config.flatHtml !== true || route === '/') return null
+  return path.join(outDir, `${route.replace(/^\/+/, '')}.html`)
+}
+
 // public 是 Vite 静态资源目录约定（原样进产物，不参与页面扫描，
 // 其中的 .md / .html 也不会被当成内容页）
 const SKIP_DIR_NAMES = new Set(['node_modules', '.git', 'dist', 'public'])
@@ -533,6 +545,14 @@ export async function buildSite(options: {
       page.route === '/' ? path.join(outDir, 'index.html') : path.join(outDir, page.route, 'index.html')
     await mkdir(path.dirname(outFile), { recursive: true })
     await writeFile(outFile, html, 'utf8')
+    // flatHtml 开启：同一 HTML 额外写一份扁平 `<route>.html`（目录式产物保持
+    // 不变；内容逐字节一致且与目录式同级深度，页面相对资源地址同样成立）。
+    // 根路由与 404 页不双写（见 flatHtmlArtifactFor）
+    const flatFile = flatHtmlArtifactFor(config, page.route, outDir)
+    if (flatFile !== null) {
+      await mkdir(path.dirname(flatFile), { recursive: true })
+      await writeFile(flatFile, html, 'utf8')
+    }
   }
   for (const page of pages) {
     await writePage(page)

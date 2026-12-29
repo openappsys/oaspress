@@ -252,6 +252,7 @@ function validateFieldTypes(user: Record<string, unknown>): void {
     expect(field, '字符串（string）', (value) => typeof value === 'string')
   }
   expect('search', '布尔值（boolean）', (value) => typeof value === 'boolean')
+  expect('flatHtml', '布尔值（boolean）', (value) => typeof value === 'boolean')
   expect('nav', '数组（array）', (value) => Array.isArray(value))
   expect('footer', '字符串或对象（string | object）', (value) => typeof value === 'string' || plainObject(value))
   expect('llms', '布尔值或对象（boolean | object）', (value) => typeof value === 'boolean' || plainObject(value))
@@ -309,6 +310,10 @@ export function normalizeUserConfig(raw: unknown): DocsConfig & { title: string 
     llms: user.llms,
     author: user.author,
     search: user.search,
+    // 扁平 HTML 产物开关：布尔透传（缺省 undefined = 关闭；非布尔已在
+    // validateFieldTypes 前置抛错；null 视为未配置），关闭时产物布局与
+    // 历史版本一字不变
+    flatHtml: user.flatHtml ?? undefined,
     // 仅接受 true 显式开启（缺省 / 其他 truthy 一律视为 false，门禁默认严格）
     allowBarrelImport: user.allowBarrelImport === true,
     favicon: typeof user.favicon === 'string' && user.favicon !== '' ? user.favicon : undefined,

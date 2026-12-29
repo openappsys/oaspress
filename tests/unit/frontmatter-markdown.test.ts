@@ -298,3 +298,110 @@ describe('MarkdownPipeline：代码块回退', () => {
     expect(html).not.toContain('class="line"')
   })
 })
+
+describe('MarkdownPipeline：标题自定义锚点 {#custom-id}', () => {
+  it('基本：行尾 {#custom-id} 剥壳并直接用该 id（不再自动 slug），TOC 文本不含后缀', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    const page = pipeline.render('## 安装 {#install}\n\n正文', '/demo')
+    const html = page.bodyHtml
+    expect(html).toContain('<h2 id="install">')
+    expect(html).toContain('安装')
+    expect(html).not.toContain('{#install}')
+    expect(page.headings).toEqual([{ level: 2, text: '安装', slug: 'install' }])
+    // 标题锚点链接指向自定义 id
+    expect(html).toContain('href="#install"')
+  })
+
+  it('中文 id：剥壳后原样使用（不做 slugify 变形）', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    const page = pipeline.render('## 快速上手 {#快速开始-guide}\n\n正文', '/demo')
+    expect(page.bodyHtml).toContain('<h2 id="快速开始-guide">')
+    expect(page.headings[0]?.slug).toBe('快速开始-guide')
+  })
+
+  it('与普通花括号共存：只有行尾 {#...} 形态生效，行中 {x} 原样保留', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    const page = pipeline.render('## 配置 {a} 与 {b} 尾部 {#cfg}\n\n正文', '/demo')
+    const html = page.bodyHtml
+    expect(html).toContain('<h2 id="cfg">')
+    expect(html).toContain('{a}')
+    expect(html).toContain('{b}')
+    expect(html).not.toContain('{#cfg}')
+    expect(page.headings[0]?.text).toBe('配置 {a} 与 {b} 尾部')
+  })
+
+  it('正文段落行尾 {#x} 不受影响（只认标题行）', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    const page = pipeline.render('普通段落 {#not-a-heading}\n', '/demo')
+    expect(page.bodyHtml).toContain('{#not-a-heading}')
+    expect(page.headings).toEqual([])
+  })
+
+  it('重复自定义 id 沿用既有去重后缀语义：第二个得 dup-1', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    const page = pipeline.render('## 一 {#dup}\n\n## 二 {#dup}\n', '/demo')
+    const html = page.bodyHtml
+    expect(html).toContain('<h2 id="dup">')
+    expect(html).toContain('<h2 id="dup-1">')
+  })
+
+  it('自定义 id 与自动 slug 同名冲突同样去重', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    // 前一标题自动 slug 为「指南」，后一标题自定义 id 与之冲突
+    const page = pipeline.render('## 指南\n\n## 其他 {#指南}\n', '/demo')
+    const html = page.bodyHtml
+    expect(html).toContain('<h2 id="指南">')
+    expect(html).toContain('<h2 id="指南-1">')
+  })
+
+  it('无后缀行为零变化：普通标题仍自动 slug', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    const page = pipeline.render('## 安装指南\n', '/demo')
+    expect(page.bodyHtml).toContain('<h2 id="安装指南">')
+  })
+
+  it('空 id（{#}）不生效：整段原样保留，不剥壳不吞文本', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    const page = pipeline.render('## 标题 {#}\n', '/demo')
+    expect(page.bodyHtml).toContain('{#}')
+    expect(page.bodyHtml).toContain('标题')
+  })
+
+  it('frontmatter title 缺省时仍取剥壳后的首个 h1 文本', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    const page = pipeline.render('# 使用手册 {#manual}\n\n正文', '/demo')
+    expect(page.title).toBe('使用手册')
+  })
+})
+
+describe('MarkdownPipeline：表格 th scope 语义', () => {
+  const TABLE = '| A | B |\n| --- | --- |\n| 1 | 2 |\n'
+
+  it('th_open 统一输出 scope="col"（读屏列语义增强）', () => {
+    const pipeline = new MarkdownPipeline(highlighter, siteConfig)
+    const page = pipeline.render(TABLE, '/demo')
+    const html = page.bodyHtml
+    expect(html).toContain('<th scope="col">A</th>')
+    expect(html).toContain('<th scope="col">B</th>')
+    expect((html.match(/scope="col"/g) ?? []).length).toBe(2)
+  })
+
+  it('已有 scope 属性不覆盖（内置规则先查后写，用户钩子仍可覆写）', () => {
+    const pipeline = new MarkdownPipeline(highlighter, {
+      ...siteConfig,
+      markdown: {
+        config(md) {
+          md.core.ruler.push('custom_th_scope', (state) => {
+            for (const token of state.tokens) {
+              if (token.type === 'th_open') token.attrSet('scope', 'row')
+            }
+          })
+        },
+      },
+    })
+    const page = pipeline.render(TABLE, '/demo')
+    const html = page.bodyHtml
+    expect((html.match(/scope="row"/g) ?? []).length).toBe(2)
+    expect(html).not.toContain('scope="col"')
+  })
+})

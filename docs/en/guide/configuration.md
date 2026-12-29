@@ -11,7 +11,7 @@ In `dev`, editing the config file (or a local file it imports) automatically rel
 
 ## Field reference
 
-This table covers all 36 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
+This table covers all 37 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -37,6 +37,7 @@ This table covers all 36 `DocsConfig` fields. Fields marked "site-level" are set
 | `llms` | `boolean \| LlmsOptions` | `true` | Emit llms files and per-page `.md` mirrors; `false` disables all |
 | `author` | `string` | — | Author written into page JSON-LD `author` |
 | `search` | `boolean` | `true` | Pagefind site search; `false` skips indexing and hides the search entry |
+| `flatHtml` | `boolean` | `false` | Flat HTML output switch (site-level): when enabled, `build` additionally writes a `<route>.html` file next to each directory-style `index.html` (byte-identical content; the root route `/` already is `index.html` and `404.html` is flat by nature, so neither is duplicated); off by default, the output layout stays exactly as before |
 | `allowBarrelImport` | `boolean` | `false` | Allow full `'@oas-ui/ui'` imports in client scripts (site-level) |
 | `favicon` | `string` | — | Favicon URL written to `<link rel="icon">` |
 | `logo` | `string` | — | Brand logo (site-level); upgrades the brand area to "icon + site title" in both shells; the URL automatically gets the `base` prefix, and `alt=""` keeps the readable name on the adjacent brand text |

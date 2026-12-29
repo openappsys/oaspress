@@ -19,7 +19,7 @@ import {
   transformerNotationHighlight,
 } from '@shikijs/transformers'
 import { extractDemoBlocks, restoreDemoBlocks } from './demo-source.js'
-import { SlugAllocator } from './toc.js'
+import { slugify } from './toc.js'
 import { withBase } from './base.js'
 import { uiStrings, effectiveUiStrings, type ResolvedLocale, type UiStrings } from './i18n.js'
 import type { DocsConfig, Heading, RenderedPage } from './types.js'
@@ -254,6 +254,9 @@ const ALERT_MARKER_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:[ \t]+([^\
 
 /** 任务列表前缀：`[x]` / `[X]` 已完成，`[ ]` 未完成（后接至少一个空白）。 */
 const TASK_PREFIX_RE = /^\[([ xX])\][ \t]+/
+
+/** 标题行尾自定义锚点后缀：`{#custom-id}`（只认行尾形态，行中花括号内容不受影响）。 */
+const HEADING_CUSTOM_ID_RE = /\s*\{#([^}]*)\}$/
 
 /** 容器开标记：≤3 空格缩进 + `:{3,}` + 空白 + 容器名（字母开头可含连字符）+ 可选标题。 */
 const CONTAINER_OPEN_RE = /^(:{3,})[ \t]+([A-Za-z][A-Za-z-]*)(?:[ \t]+(.*?))?[ \t]*$/
@@ -738,6 +741,15 @@ export class MarkdownPipeline {
     this.md.core.ruler.push('oaspress_heading_anchor', (state: StateCore) => {
       this.collectHeadings(state)
     })
+    // 表头单元格统一补 scope="col"（简单表格读屏列语义增强）：已有 scope 属性
+    // 不覆盖；block token 流为扁平结构，列表 / 容器 / 引用内的嵌套表格一并覆盖
+    this.md.core.ruler.push('oaspress_table_th_scope', (state: StateCore) => {
+      for (const token of state.tokens) {
+        if (token.type === 'th_open' && token.attrGet('scope') === null) {
+          token.attrSet('scope', 'col')
+        }
+      }
+    })
     this.md.renderer.rules.fence = (tokens: Token[], idx: number) => this.renderFence(tokens[idx])
     // markdown 正文里的站内根绝对链接与图片 src 自动补子路径部署前缀（config.base）：
     // 只改写以 / 开头且不以 // 开头的 href / src——外链 https(s):、协议相对 //、
@@ -775,21 +787,51 @@ export class MarkdownPipeline {
     this.siteConfig.markdown?.config?.(this.md)
   }
 
+  /**
+   * 剥除标题行尾 `{#custom-id}` 自定义锚点后缀并按剩余内容重建 inline
+   * children，返回自定义 id。只认「行尾」形态——行中花括号内容一律不受影响；
+   * 剥壳后 id 为空（如 `{#}`）或无该后缀时原样不动并返回 null（标题行为零
+   * 变化）。id trim 后原样使用（不做 slugify，中文 id 等保持原样），页内冲突
+   * 由统一分配表按既有语义追加 `-1` / `-2`。
+   */
+  private stripHeadingCustomId(state: StateCore, inline: Token | null | undefined): string | null {
+    if (inline?.type !== 'inline') return null
+    const match = HEADING_CUSTOM_ID_RE.exec(inline.content)
+    if (!match) return null
+    const id = match[1]!.trim()
+    if (id === '') return null
+    inline.content = inline.content.slice(0, match.index)
+    inline.children = []
+    state.md.inline.parse(inline.content, state.md, state.env, inline.children)
+    return id
+  }
+
   /** 标题加 id 锚点、h2/h3 追加可点击锚点链接并收集目录。 */
   private collectHeadings(state: StateCore): void {
-    const allocator = new SlugAllocator()
+    // 页内 slug 统一分配：自动 slug（slugify 语义，空回落 'section'）与自定义
+    // 锚点 id（原样使用）共用同一计数表，互相同步去重；重名追加 `-1` / `-2`
+    // （与 SlugAllocator 既有去重语义一致）
+    const counts = new Map<string, number>()
+    const allocate = (base: string): string => {
+      const seen = counts.get(base) ?? 0
+      counts.set(base, seen + 1)
+      return seen === 0 ? base : `${base}-${seen}`
+    }
     const headings: Heading[] = []
     for (let i = 0; i < state.tokens.length; i++) {
       const token = state.tokens[i]
       if (token.type !== 'heading_open' || !token.tag) continue
       const level = Number(token.tag.slice(1))
       const inline = state.tokens[i + 1]
+      // 行尾 {#custom-id} 自定义锚点：先剥壳（重建 children）再取纯文本
+      const customId = this.stripHeadingCustomId(state, inline)
       const text = inlinePlainText(inline?.children)
-      if (!text) continue
-      if (level === 1 && this.firstH1 === null) this.firstH1 = text
-      const slug = allocator.allocate(text)
+      // 空文本且无自定义 id 的标题维持原状（不分配 id、不进目录）
+      if (text === '' && customId === null) continue
+      if (level === 1 && this.firstH1 === null && text !== '') this.firstH1 = text
+      const slug = customId !== null ? allocate(customId) : allocate(slugify(text) || 'section')
       token.attrSet('id', slug)
-      if (level === 2 || level === 3) {
+      if ((level === 2 || level === 3) && text !== '') {
         headings.push({ level, text, slug })
         // 标题锚点链接：追加到标题 inline children 末尾（渲染器原样输出）。
         // aria 文案走当前页 locale 词表；data-pagefind-ignore 防止「#」污染
