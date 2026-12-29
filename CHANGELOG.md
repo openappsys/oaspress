@@ -27,7 +27,7 @@
 - **搜索产物**：pagefind 静态索引删去 7 个运行时未引用的 UI 变体文件（每站点索引产物约 435KB → 按需，核心搜索功能零变化）。
 - **死链检查**：支持未加引号的裸值 `href`；Windows 平台对大小写不敏感命中追加精确复核（防大小写敏感部署平台 404）。
 - **无障碍**：搜索空态区挂 `aria-live="polite"`；示例块「查看源码」开关补 `aria-expanded` / `aria-controls` 两态同步。
-- **工程**：`devEngines.runtime` 声明 Node 范围（npm 侧出范围给出清晰报错）；e2e pack 冒烟对包管理器环境错误显式跳过并说明原因。
+- **工程**：`devEngines.runtime` 声明 Node 范围（npm 侧出范围给出清晰报错）；e2e pack 冒烟对包管理器环境错误显式跳过并说明原因；`@oas-ui/*` 依赖使用 npm 正式版本 2.7.3（peer 保持 `>=2.7.0`），CI / release 单仓 fresh checkout 即装即用。
 - **CLI**：新增 `--version` / `-v`；未知命令与未知选项（含带值选项缺值、多余位置参数）直接报错并指引 `--help`（不再静默忽略打错的选项）；`shellLayout` / `switchTrigger` / `langSwitch` / `themeSwitch` / `dir` 非法枚举值聚合为一条告警并回退缺省（不再静默）；配置加载与校验错误的 rethrow 补 `cause` 链保留原始栈。
 - **无障碍修正**：示例块「查看源码」开关不挂 `aria-controls`——开关与源码容器分属不同 shadow 树，跨树 IDREF 阅读器不可解析（axe `aria-valid-attr-value`），WAI-APG disclosure 模式该属性本就可选；保留 `aria-expanded` 两态同步。
 

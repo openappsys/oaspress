@@ -182,19 +182,19 @@ importers:
   docs:
     dependencies:
       '@oas-ui/i18n':
-        specifier: 2.7.2
-        version: 2.7.2
+        specifier: 2.7.3
+        version: 2.7.3
       '@oas-ui/icons':
-        specifier: 2.7.2
-        version: 2.7.2
+        specifier: 2.7.3
+        version: 2.7.3
       '@oas-ui/theme':
-        specifier: 2.7.2
-        version: 2.7.2
+        specifier: 2.7.3
+        version: 2.7.3
       '@oas-ui/ui':
-        specifier: 2.7.2
-        version: 2.7.2
+        specifier: 2.7.3
+        version: 2.7.3
     devDependencies:
-      'oaspress':
+      oaspress:
         specifier: workspace:*
         version: link:../packages/oaspress
       typescript:
@@ -226,17 +226,17 @@ importers:
         version: 2.9.1
     devDependencies:
       '@oas-ui/i18n':
-        specifier: 2.7.2
-        version: 2.7.2
+        specifier: 2.7.3
+        version: 2.7.3
       '@oas-ui/icons':
-        specifier: 2.7.2
-        version: 2.7.2
+        specifier: 2.7.3
+        version: 2.7.3
       '@oas-ui/theme':
-        specifier: 2.7.2
-        version: 2.7.2
+        specifier: 2.7.3
+        version: 2.7.3
       '@oas-ui/ui':
-        specifier: 2.7.2
-        version: 2.7.2
+        specifier: 2.7.3
+        version: 2.7.3
       '@types/node':
         specifier: ^26.0.0
         version: 26.6.12
@@ -262,20 +262,24 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@oas-ui/core@2.7.2':
-    resolution: {integrity: sha512-0Zdppp6BRYxPuxPFccGS0GGG2Hw/fGSMDo3Gv+AMjUXVlNJ1N5TSq9IwaiiS42GOyjwIO7k+QFxOgUfy+Yvdmw==}
+  '@oas-ui/core@2.7.3':
+    resolution: {integrity: sha512-ta+MXu/LN2aKM7dM91arhbrcjkDC2z7bgAzBjoivTjb4jGEsoKOcNn9/Z/r6HRaWoSrxxTt22XF71NYk08fOMA==}
     engines: {node: ^22.18.0 || ^24.0.0 || >=26.0.0}
 
-  '@oas-ui/i18n@2.7.2':
-    resolution: {integrity: sha512-ZRAY3T9/FY40iT7oLz3EHkz+f0LQ49NwdwzNViBFSY9xk5m7ZmiaYj5TWp8565oN+fRCbh7Q6KJDzdqYKNUORg==}
+  '@oas-ui/i18n@2.7.3':
+    resolution: {integrity: sha512-HgXpKwfuhfPFKugtqwHJsNTeJTkU791k3VzJPnXG9Ev3071hSfx3VRwiuXKgYsPGcvyUzF/bmvyFptUGP86bLw==}
     engines: {node: ^22.18.0 || ^24.0.0 || >=26.0.0}
 
-  '@oas-ui/icons@2.7.2':
-    resolution: {integrity: sha512-mIvzF5w1tjC+YxvpqIyyPwnkqDdLDCz1v5eo0KhgpwnpVWYpHU7XeoUzyENZ/oUZXn1u6MGX4OeQXly58/aMiw==}
+  '@oas-ui/icons@2.7.3':
+    resolution: {integrity: sha512-VyBFVGvME/fZicWZxJYBciS3DSeIg/Dwn9Kcysm3YgZCei6SFNuOF4uD7Q/mq67zH/jKap/TjeiT88VdWyM8eQ==}
     engines: {node: ^22.18.0 || ^24.0.0 || >=26.0.0}
 
-  '@oas-ui/theme@2.7.2':
-    resolution: {integrity: sha512-NALUJzWkApCyqjHktVBxyWHUpKB7r/e4zA5nZzS22b3VdX8JHb7Kjwyuca4bnGZGP4RibOIPN+7+tw1hdn0r3w==}
+  '@oas-ui/theme@2.7.3':
+    resolution: {integrity: sha512-h5vZyUz0KnasN6zAhORgLchwzp8XkangbwuzKf9D5FyUqfZqv6iU2HpuPZhLQ++zuXt2O9O0btw+tUYS9ORsQg==}
+    engines: {node: ^22.18.0 || ^24.0.0 || >=26.0.0}
+
+  '@oas-ui/ui@2.7.3':
+    resolution: {integrity: sha512-YagIxpjH2OSLBmuN+xqPNffuWeqH+ZIlbRhXULaphhnCeKcI1v1zP3uKO4JFJ5vWoGtg1DNK8MbDj3dAB+qrwQ==}
     engines: {node: ^22.18.0 || ^24.0.0 || >=26.0.0}
 
   '@oxc-project/types@0.163.0':
@@ -1056,15 +1060,21 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@oas-ui/core@2.7.2': {}
+  '@oas-ui/core@2.7.3': {}
 
-  '@oas-ui/i18n@2.7.2':
+  '@oas-ui/i18n@2.7.3':
     dependencies:
-      '@oas-ui/core': 2.7.2
+      '@oas-ui/core': 2.7.3
 
-  '@oas-ui/icons@2.7.2': {}
+  '@oas-ui/icons@2.7.3': {}
 
-  '@oas-ui/theme@2.7.2': {}
+  '@oas-ui/theme@2.7.3': {}
+
+  '@oas-ui/ui@2.7.3':
+    dependencies:
+      '@oas-ui/core': 2.7.3
+      '@oas-ui/i18n': 2.7.3
+      '@oas-ui/icons': 2.7.3
 
   '@oxc-project/types@0.163.0': {}
 
