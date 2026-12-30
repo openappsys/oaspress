@@ -46,6 +46,17 @@ describe('findScriptSrcMatches', () => {
     expect(findScriptSrcMatches(html)).toHaveLength(0)
   })
 
+  it('开标签前部属性值含 > 时 src 仍命中（引号感知前缀）', () => {
+    const from = '/assets/scripts/quoted.ts'
+    const to = '../assets/quoted-X9k2.mjs'
+    const html = `<script data-x="a>b" src="${from}"></script>`
+    const hits = findScriptSrcMatches(html)
+    expect(hits).toHaveLength(1)
+    expect(hits[0]!.src).toBe(from)
+    expect(hits[0]!.quote).toBe('"')
+    expect(rewriteScriptSrc(html, from, to)).toBe(`<script data-x="a>b" src="${to}"></script>`)
+  })
+
   it('多标签逐一返回', () => {
     const html = '<script src="/a.ts"></script><script defer src=\'/b.js\'></script>'
     const hits = findScriptSrcMatches(html)

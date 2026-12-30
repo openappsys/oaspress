@@ -151,6 +151,23 @@ describe('collectDeadLinks', () => {
     expect(result.checkedLinks).toBe(4)
   })
 
+  it('title 属性值含 > 时 href 仍被检出（引号感知开标签前缀），正常 title 活链不误伤', () => {
+    const outDir = makeScratch()
+    writeRawHtml(
+      outDir,
+      'index.html',
+      '<!doctype html><html><body>' +
+        '<a title="含 > 的标题" href="/gone-dead">死链</a>' +
+        '<a title="正常标题" href="/guide/ok">活链</a>' +
+        '</body></html>',
+    )
+    writeRawHtml(outDir, 'guide/ok.html', '<html><body><p>ok</p></body></html>')
+    const result = collectDeadLinks({ outDir })
+    expect(result.issues).toHaveLength(1)
+    expect(result.issues[0]).toMatchObject({ kind: 'route', href: '/gone-dead' })
+    expect(result.checkedLinks).toBe(2)
+  })
+
   it('Windows 大小写守卫：磁盘命中但大小写不一致补报，精确大小写不误报（平台守卫）', () => {
     const outDir = makeScratch()
     writeRawHtml(

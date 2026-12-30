@@ -240,8 +240,13 @@ export function collectDeadLinks(options: {
   const issues: DeadLinkIssue[] = []
   let checkedLinks = 0
   // 裸值 href（`<a href=/foo>`，无引号）与引号形态同一套校验链——markdown
-  // `html:true` 直写原生 HTML 即可产出此形态，漏检等于静默放行上线死链
-  const hrefRe = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
+  // `html:true` 直写原生 HTML 即可产出此形态，漏检等于静默放行上线死链。
+  // 开标签前缀引号感知：'…' / "…" 包住的整段值里的 `>` 不截断（title 含 `>`
+  // 的 `<a>` 的 href 不再漏检）；前缀非贪婪保持「首个 href 生效」语义；
+  // 分支首字符互斥（裸字符不含引号反斜杠、引号分支吃成对引号与 `\` 转义对），
+  // 回退线性不爆炸
+  const hrefRe =
+    /<a\b(?:[^"'>\\]|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
   // Windows 大小写精确复核的目录列表缓存（仅 win32 使用；一次扫描内逐目录只列一次）
   const caseDirCache = new Map<string, Set<string>>()
   for (const file of htmlFiles) {
