@@ -24,6 +24,33 @@ export default {
 
 教程（含语法、失败模式与暗色说明）：<https://oaspress.dev/guide/diagrams-math>
 
+## 选项
+
+`katex()` 接受可选配置（均带运行时校验：类型不符 / 未知键在工厂调用期直接抛错，构建启动时定位；三者直通 katex 渲染选项，语义与默认值以 katex 文档为准，本包不做二次包装）：
+
+```ts
+// oaspress.config.ts
+import { katex } from 'oaspress-plugin-katex'
+
+export default {
+  // ...其余站点配置
+  plugins: [
+    katex({
+      // katex 宏定义：配置后公式里可直接用宏名，如 $\RR$
+      macros: { '\\RR': '\\mathbb{R}' },
+      // katex 严格模式：boolean 或 'warn'（katex 缺省）| 'error' | 'ignore' | 'since'
+      strict: 'ignore',
+      // 信任输入：true 放开 \href / \includegraphics 等指令，仅对可信内容开启
+      trust: true,
+    }),
+  ],
+}
+```
+
+- `macros`：katex `macros` 选项，值为字符串的宏映射（如 `{'\\RR': '\\mathbb{R}'}` 后即可写 `$\RR$`）；
+- `strict`：katex `strict` 选项；设 `'error'` 时非严格语法在构建期渲染为错误标记（`katex-error`），便于 CI 拦截；
+- `trust`：katex `trust` 选项；`true` 放开 `\href`、`\includegraphics` 等受信指令（缺省 `false`，公式来自可信内容再开启）。
+
 ## English
 
 [中文](#oaspress-plugin-katex) | English
@@ -49,3 +76,31 @@ export default {
 From then on, just write `$E = mc^2$` or `$$...$$` in your pages — no manual asset copying, no page-level head injection.
 
 Tutorial (covering syntax, failure modes, and dark-theme notes): <https://oaspress.dev/guide/diagrams-math>
+
+### Options
+
+`katex()` accepts optional configuration (all options are runtime-validated: wrong types or unknown keys throw at factory-call time, so misconfiguration is located at build startup; the three options pass straight through to katex's own render options — semantics and defaults follow the katex documentation, with no extra wrapping in this package):
+
+```ts
+// oaspress.config.ts
+import { katex } from 'oaspress-plugin-katex'
+
+export default {
+  // ...rest of the site config
+  plugins: [
+    katex({
+      // katex macros: once configured, macro names are usable directly in math, e.g. $\RR$
+      macros: { '\\RR': '\\mathbb{R}' },
+      // katex strict mode: boolean or 'warn' (katex default) | 'error' | 'ignore' | 'since'
+      strict: 'ignore',
+      // Trust the input: true enables commands like \href / \includegraphics
+      // (only turn on for trusted content)
+      trust: true,
+    }),
+  ],
+}
+```
+
+- `macros`: the katex `macros` option — a map of string-valued macros (e.g. `{'\\RR': '\\mathbb{R}'}` lets you write `$\RR$`);
+- `strict`: the katex `strict` option; with `'error'`, non-strict syntax renders as an error marker (`katex-error`) at build time, convenient for CI interception;
+- `trust`: the katex `trust` option; `true` enables trusted commands like `\href` and `\includegraphics` (defaults to `false`; enable only when the math comes from trusted content).

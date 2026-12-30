@@ -3,18 +3,30 @@
  * 经插件的 clientScripts 并入站点客户端 bundle（排在站点入口之前）；mermaid
  * ESM 经动态 import 拆为独立 chunk，首次执行到 import() 时才请求。无 mermaid 的
  * 页面零请求（脚本启动时探测占位 div，无命中不产生任何副作用）。
+ * 选项取参：工厂选项在构建期写进 SSR 占位 div 的 data 属性（框架 clientScripts
+ * 契约是无参副作用 import，SSR HTML 即通道，见插件 README「选项」节）——
+ * `data-mermaid-theme`（light 主题名，缺省 default）、`data-mermaid-auto-dark`
+ * （'false' 时固定主题、不挂载暗色重渲染 Observer）。从首个占位读取（全页占位
+ * 出自同一插件实例），无属性时回退缺省（兼容旧版占位 / 手写 div）。
  * 暗色主题：oaspress 主题态由 html.dark class 承载，MutationObserver 监听后重渲染。
  * 失败模式（devWarn）：parse 校验失败 console.warn 并保留源码文本，不炸页。
  * 图表围栏的 SSR 占位由本包 markdownIt 覆写生成（含 alt="…" → data-alt）；
  * 接入教程见 /guide/diagrams-math。
  */
 
+import type { MermaidConfig } from 'mermaid'
+
 const nodes = Array.from(document.querySelectorAll<HTMLElement>('div.mermaid'))
 if (nodes.length > 0) {
   const { default: mermaid } = await import('mermaid')
 
+  // 选项：SSR 占位 div 的 data 属性（见文件头），缺省回退与工厂缺省一致
+  const first = nodes[0]!
+  const lightTheme = (first.dataset.mermaidTheme ?? '').trim() || 'default'
+  const autoDark = first.dataset.mermaidAutoDark !== 'false'
+
   const isDark = (): boolean => document.documentElement.classList.contains('dark')
-  const theme = (): 'dark' | 'default' => (isDark() ? 'dark' : 'default')
+  const theme = (): MermaidConfig['theme'] => (autoDark && isDark() ? 'dark' : (lightTheme as MermaidConfig['theme']))
 
   mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme() })
 
@@ -71,18 +83,21 @@ if (nodes.length > 0) {
 
   await renderAll()
 
-  // 暗色切换 → 主题变化 → 串行清空重渲染（mermaid 不支持运行时换 theme 重入，直接重画；
-  // mermaid.render 并发调用不安全，必须逐张 await）
-  let lastDark = isDark()
-  const observer = new MutationObserver(() => {
-    const dark = isDark()
-    if (dark !== lastDark) {
-      lastDark = dark
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme() })
-      void renderAll()
-    }
-  })
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+  // 暗色跟随（autoDark !== false）：html.dark 切换 → 主题变化 → 串行清空重渲染
+  // （mermaid 不支持运行时换 theme 重入，直接重画；mermaid.render 并发调用不安全，
+  // 必须逐张 await）。autoDark=false 时固定主题，完全不挂载监听。
+  if (autoDark) {
+    let lastDark = isDark()
+    const observer = new MutationObserver(() => {
+      const dark = isDark()
+      if (dark !== lastDark) {
+        lastDark = dark
+        mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme() })
+        void renderAll()
+      }
+    })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+  }
 }
 
 // 空导出：把本文件标成 ES 模块——顶层 await 需要（tsc）；对 Vite 打包无影响
