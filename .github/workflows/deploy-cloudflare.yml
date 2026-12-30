@@ -38,6 +38,8 @@ concurrency:
 
 jobs:
   deploy:
+    # 仅 GitHub 运行：gitea 私仓无 CLOUDFLARE 密文，避免推送即红
+    if: ${{ github.repository_owner == 'openappsys' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
