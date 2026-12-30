@@ -3,11 +3,14 @@
  * 生成双语（中文 / 英文）GitHub Release notes（tag 发布通道专用）：
  * - 区间：当前 tag（`--tag`，缺省取 GITHUB_REF_NAME，再缺省取最新 tag）到上一个 semver tag；
  *   无上一个 tag（首次发布）时从仓库首个提交起算；
- * - 分组：conventional commit 前缀 → 双语小节标题（feat / fix / perf / docs / refactor /
- *   test / chore|build|ci / 其他），空小节不输出；
+ * - 结构：**语言分段**——「简体中文」在上、「English」在下，段顶 `<a name>` + 「中文 |
+ *   English」互链（GitHub Release 页不给标题生成锚点，必须用 name 老式锚点才能跳）；
+ *   段内按 conventional commit 前缀分组（feat / fix / perf / docs / refactor / test /
+ *   chore|build|ci / 其他），空组不输出；
  * - 条目：`- 主题 [`短SHA`](commit 链接)`，链接由 GITHUB_SERVER_URL / GITHUB_REPOSITORY
  *   拼出（Release workflow 仅在 GitHub 运行；本地预览缺省退化为纯代码片段）；
- * - 主题保留原始语言（仓库提交本就中英混写），双语体现在小节标题与固定头尾文案；
+ *   主题保留原始语言（仓库提交本就中英混写），双语体现在语言段落与分组标题，
+ *   条目在两段各出现一次；
  * - 输出：`--out <file>` 写文件（CI 用），缺省打印 stdout。
  */
 
@@ -47,16 +50,16 @@ function compareSemver(a, b) {
   return 0
 }
 
-/** conventional commit 前缀 → 双语小节标题（顺序即输出顺序）。 */
+/** conventional commit 前缀 → 中/英双语小节标题（顺序即输出顺序）。 */
 const SECTIONS = [
-  { types: ['feat'], title: '新特性 / Features' },
-  { types: ['fix'], title: '问题修复 / Bug Fixes' },
-  { types: ['perf'], title: '性能 / Performance' },
-  { types: ['docs'], title: '文档 / Documentation' },
-  { types: ['refactor'], title: '重构 / Refactoring' },
-  { types: ['test'], title: '测试 / Tests' },
-  { types: ['chore', 'build', 'ci', 'style'], title: '工程与构建 / Chores & Build' },
-  { types: [], title: '其他变更 / Other Changes' },
+  { types: ['feat'], titleZh: '新特性', titleEn: 'Features' },
+  { types: ['fix'], titleZh: '问题修复', titleEn: 'Bug Fixes' },
+  { types: ['perf'], titleZh: '性能', titleEn: 'Performance' },
+  { types: ['docs'], titleZh: '文档', titleEn: 'Documentation' },
+  { types: ['refactor'], titleZh: '重构', titleEn: 'Refactoring' },
+  { types: ['test'], titleZh: '测试', titleEn: 'Tests' },
+  { types: ['chore', 'build', 'ci', 'style'], titleZh: '工程与构建', titleEn: 'Chores & Build' },
+  { types: [], titleZh: '其他变更', titleEn: 'Other changes' },
 ]
 
 /** 剥掉 conventional 前缀（含 scope 与感叹号），保留主题正文。 */
@@ -102,7 +105,8 @@ async function main() {
   lines.push('> 📖 文档站 / Docs: https://oaspress.dev · 📦 npm: https://www.npmjs.com/package/oaspress')
   lines.push('')
 
-  for (const section of SECTIONS) {
+  // 按类型分组（空组省略）；两个语言段落复用同一份分组与条目
+  const grouped = SECTIONS.map((section) => {
     const entries = commits.filter((commit) => {
       if (section.types.length === 0) {
         // 「其他变更」：不匹配任何已知前缀的提交
@@ -112,13 +116,33 @@ async function main() {
         new RegExp(`^${type}(\\([^)]*\\))?!?:`, 'i').test(commit.subject),
       )
     })
-    if (entries.length === 0) continue
-    lines.push(`### ${section.title}`)
-    for (const entry of entries) {
-      lines.push(`- ${stripTypePrefix(entry.subject)} (${commitLink(entry.sha)})`)
+    return { ...section, entries }
+  }).filter((group) => group.entries.length > 0)
+
+  const renderEntries = (titleKey) => {
+    for (const group of grouped) {
+      lines.push(`#### ${group[titleKey]}`)
+      for (const entry of group.entries) {
+        lines.push(`- ${stripTypePrefix(entry.subject)} (${commitLink(entry.sha)})`)
+      }
+      lines.push('')
     }
-    lines.push('')
   }
+
+  /* 语言分段（GitHub Release 页不给标题生成锚点，互链必须用 <a name> 老式锚点）：
+     简体中文段在上、English 段在下，段顶「中文 | English」互链（当前语言纯文本）。
+     提交主题保持原始语言，双语体现在语言段落与分组标题；条目在两段各出现一次。 */
+  lines.push('### 简体中文')
+  lines.push('<a name="简体中文"></a>')
+  lines.push('中文 | [English](#english)')
+  lines.push('')
+  renderEntries('titleZh')
+
+  lines.push('### English')
+  lines.push('<a name="english"></a>')
+  lines.push('[简体中文](#简体中文) | English')
+  lines.push('')
+  renderEntries('titleEn')
 
   lines.push(
     `**Full Changelog**: ${repository !== '' ? `${server}/${repository}/compare/${base}...${tag}` : `${base}...${tag}`}`,
