@@ -222,3 +222,92 @@ describe('多示例块与占位符', () => {
     expect(html.indexOf('title="甲"')).toBeLessThan(html.indexOf('title="乙"'))
   })
 })
+
+describe('属性值含 >（引号感知开标签扫描）', () => {
+  it('双引号属性值含 >：标签不提前截断，title 完整解析', () => {
+    const md = [
+      '<oaspress-demo title="查看 <use> 引用">',
+      '<p>x</p>',
+      '</oaspress-demo>',
+    ].join('\n')
+    const { md: out, demos } = extractDemoBlocks(md)
+    expect(demos).toHaveLength(1)
+    expect(demos[0]!.attrs).toBe('title="查看 <use> 引用"')
+    expect(demos[0]!.source).toBe('<p>x</p>') // 预览不混入 ` 引用">` 裸文本
+    expect(out).toContain('<!--oaspress-demo:0-->')
+    const html = restoreDemoBlocks(out, demos)
+    expect(html).toContain('title="查看 <use> 引用"')
+  })
+
+  it('双引号值含 > 且带内联脚本：data-source 与 JS 页签不丢失', () => {
+    const md = [
+      '<oaspress-demo title="计数 <b> 加一">',
+      '<p id="c">0</p>',
+      '<script>console.log(1)</script>',
+      '</oaspress-demo>',
+    ].join('\n')
+    const { demos } = extractDemoBlocks(md)
+    expect(demos[0]!.attrs).toBe('title="计数 <b> 加一"')
+    expect(demos[0]!.scriptSource).toBe('console.log(1)')
+    expect(demos[0]!.htmlSource).toBe('<p id="c">0</p>')
+  })
+
+  it('单引号属性值含 >：同行成对形态同样不截断', () => {
+    const md = `<oaspress-demo title='前 <em> 后'> <p>hi</p> </oaspress-demo> 尾注`
+    const { md: out, demos } = extractDemoBlocks(md)
+    expect(demos).toHaveLength(1)
+    expect(demos[0]!.attrs).toBe("title='前 <em> 后'")
+    expect(demos[0]!.source).toBe('<p>hi</p>')
+    expect(out).toContain('尾注')
+  })
+
+  it('多属性混排：> 值在首/中/尾位置都完整解析', () => {
+    const md = [
+      '<oaspress-demo id="a>b" title=\'中>值\' data-x="尾>值">',
+      '<p>x</p>',
+      '</oaspress-demo>',
+    ].join('\n')
+    const { demos } = extractDemoBlocks(md)
+    expect(demos).toHaveLength(1)
+    expect(demos[0]!.attrs).toBe('id="a>b" title=\'中>值\' data-x="尾>值"')
+    expect(demos[0]!.source).toBe('<p>x</p>')
+  })
+
+  it('属性值含转义引号形态不炸：标签仍在引号外的 > 处闭合', () => {
+    const md = [
+      '<oaspress-demo title="a \\" b">',
+      '<p>x</p>',
+      '</oaspress-demo>',
+      '',
+      "<oaspress-demo title='c \\' d'>",
+      '<p>y</p>',
+      '</oaspress-demo>',
+    ].join('\n')
+    const { md: out, demos } = extractDemoBlocks(md)
+    expect(demos).toHaveLength(2)
+    expect(demos[0]!.attrs).toBe('title="a \\" b"')
+    expect(demos[0]!.source).toBe('<p>x</p>')
+    expect(demos[1]!.attrs).toBe("title='c \\' d'")
+    expect(demos[1]!.source).toBe('<p>y</p>')
+    expect(out).toContain('<!--oaspress-demo:0-->')
+    expect(out).toContain('<!--oaspress-demo:1-->')
+  })
+
+  it('内联 script 属性值含 >：脚本照常抽取且属性不截断', () => {
+    const md = [
+      '<oaspress-demo>',
+      '<script data-tip="a > b">console.log(1)</script>',
+      '</oaspress-demo>',
+    ].join('\n')
+    const { demos } = extractDemoBlocks(md)
+    expect(demos[0]!.scriptSource).toBe('console.log(1)')
+    expect(demos[0]!.htmlSource).toBe('')
+  })
+
+  it('引号未闭合导致行内无引号外 >：整行按未闭合兜底原样放回', () => {
+    const md = '<oaspress-demo title="a > b 没有收尾引号\n后续段落。'
+    const { md: out, demos } = extractDemoBlocks(md)
+    expect(demos).toHaveLength(0)
+    expect(out).toBe(md)
+  })
+})

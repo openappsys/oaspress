@@ -16,22 +16,32 @@
  * - 同行成对：`前文 <oaspress-demo …>内容</oaspress-demo> 后文`；
  * - 跨行混排：开 / 闭任一侧不独占行（标签前的行文与闭标签后的行文原样保留）。
  *
+ * 开标签属性串引号感知：`'` / `"` 包住的属性值里的 `>` 不视为标签结束
+ * （`title="查看 <use> 引用"` 之类写法不会在引号内提前截断）；值内
+ * 反斜杠转义对（`\"` / `\'`）不改变引号态。
+ *
  * 防误认护栏：行内代码 span（反引号奇偶粗判）与围栏代码块（``` / ~~~ 配对
  * 跟踪）内的标签提及一律不识别；未闭合的示例块在文末按原文原样放回
  * （行内提及不会被吞并），交由 markdown 原样输出。缩进代码块内的标签提及
  * 不在护栏范围（与围栏形态在行级无法区分），但未闭合回填兜底保证无吞并。
  */
 
-/** 开标签（行内出现也认）；捕获 1 = 属性串（可为空）。 */
-const OPEN_TAG_RE = /<oaspress-demo([^>]*)>/g
+/** 开标签名（扫描起点；行内出现也认）。 */
+const OPEN_TAG_NAME = '<oaspress-demo'
 /** 闭标签（无属性；行内出现也认）。 */
 const CLOSE_TAG_RE = /<\/oaspress-demo>/g
 /** 围栏代码块行：至多 3 个前导空格 + 3 个以上反引号 / 波浪号（可带 info 串）。 */
 const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 const PLACEHOLDER_RE = /<!--oaspress-demo:(\d+)-->/g
 
-/** 内联 script 标签（有标签体的）：<script 属性串>标签体</script>。 */
-const INLINE_SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
+/**
+ * 内联 script 标签（有标签体的）：<script 属性串>标签体</script>。
+ * 属性串引号感知：'…' / "…" 包住的整段值里的 `>` 不截断开标签；值内
+ * `\` 转义对（含 \" / \'）不改变引号态。分支首字符互斥——裸字符不含
+ * 引号反斜杠、引号分支吃成对引号与转义对，回退线性不爆炸。
+ */
+const INLINE_SCRIPT_RE =
+  /<script\b((?:(?:[^"'>\\])|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")*)>([\s\S]*?)<\/script>/gi
 
 /** 脚本语言标记（展示用代码块语言）：ts 或 js（默认）。 */
 export type DemoScriptLang = 'ts' | 'js'
@@ -115,6 +125,48 @@ function findOutsideCode(line: string, pattern: RegExp): TagHit | null {
   return null
 }
 
+/**
+ * 引号感知的开标签扫描：从 `from` 起找第一个不在行内代码 span 内的
+ * `<oaspress-demo …>` 开标签。逐字符跟踪 `'` / `"` 引号态，`>` 仅在
+ * 引号外闭合——属性值含 `>`（如 `title="查看 <use> 引用"`）不会提前截断。
+ * 行内代码护栏与旧正则一致：候选位置之前同行反引号为偶数个才认。
+ * 行级线性扫描（O(行长)）；所有候选都找不到引号外闭合 `>` 时返回 null，
+ * 交由未闭合兜底把原文原样放回。
+ */
+function findDemoOpenTag(line: string, from = 0): TagHit | null {
+  let pos = from
+  for (;;) {
+    const index = line.indexOf(OPEN_TAG_NAME, pos)
+    if (index < 0) return null
+    pos = index + 1
+    let ticks = 0
+    for (let i = 0; i < index; i++) {
+      if (line[i] === '`') ticks++
+    }
+    if (ticks % 2 !== 0) continue // 行内代码 span 内的提及不认，继续找下一个候选
+    let quote: string | null = null
+    for (let i = index + OPEN_TAG_NAME.length; i < line.length; i++) {
+      const ch = line[i]
+      if (quote !== null) {
+        if (ch === '\\') {
+          i++ // 反斜杠转义下一字符（含 \" / \' 形态），不改变引号态
+        } else if (ch === quote) {
+          quote = null // 引号内：任何其他字符（含 >）都不闭合标签
+        }
+      } else if (ch === '"' || ch === "'") {
+        quote = ch
+      } else if (ch === '>') {
+        return {
+          index,
+          text: line.slice(index, i + 1),
+          attrs: line.slice(index + OPEN_TAG_NAME.length, i),
+        }
+      }
+    }
+    // 该候选引号未闭合 / 无引号外 `>`：继续找更靠后的候选（均失败则返回 null）
+  }
+}
+
 /** 产出示例块并写入占位注释（body 行去首尾空行）。 */
 function pushDemo(demos: DemoBlock[], out: string[], attrs: string, bodyLines: string[]): void {
   const full = bodyLines.join('\n').replace(/^\n+/, '').replace(/\s+$/, '')
@@ -186,7 +238,7 @@ export function extractDemoBlocks(source: string): ExtractedDemo {
       continue
     }
 
-    const open = findOutsideCode(line, OPEN_TAG_RE)
+    const open = findDemoOpenTag(line)
     if (!open) {
       out.push(line)
       continue
