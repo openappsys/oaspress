@@ -20,7 +20,7 @@ head:
 
 # Diagrams & Math
 
-oaspress's "zero client framework runtime" promise does not exclude rich content. Two official plugins, wired with one line:
+oaspress's "zero client framework runtime" promise does not exclude rich content. Three official plugins, wired with one line:
 
 - **`oaspress-plugin-mermaid` → client-side on-demand**: SSR emits a placeholder div (escaped source inlined); the render script is bundled into the client bundle (<3KB itself, a no-op with zero side effects on pages without diagrams), and the mermaid engine is split into chunks via dynamic `import()` fetched at first render — the zero-runtime promise stays intact;
 - **`oaspress-plugin-katex` → SSR at build time**: formulas are rendered to static HTML + CSS (with MathML accessibility output) during `build` — pages carry **zero formula JavaScript**, the optimal shape for zero runtime; styles are injected only on formula pages automatically, and the katex assets are supplied by the plugin package itself.
@@ -118,6 +118,33 @@ From then on just write ` ```mermaid ` fences and `$...$` / `$$...$$` formulas i
   height: auto;
 }
 ```
+
+## D2 text-to-diagram
+
+The official plugin `oaspress-plugin-d2` (one line: `plugins: [d2()]`) differs from mermaid in when rendering happens: ` ```d2 ` fences are rendered into inline SVG **at build time** by d2 (the official WASM build) — published pages carry **zero client-side JavaScript**, so no-JS environments (crawlers, printing, disabled scripts) see the full diagram directly; mermaid renders on demand in the browser (engine shipped as a split chunk) — choose per page whether you want a diagram runtime.
+
+Live example — architecture diagram (Chinese labels go straight into the SVG, verifying CJK rendering):
+
+```d2
+客户端: 浏览器
+网关: API 网关
+服务: 业务服务
+数据库.shape: cylinder
+客户端 -> 网关: HTTPS 请求
+网关 -> 服务: 路由转发
+服务 -> 数据库: 读写
+```
+
+Live example of the `alt` convention (write `alt="alternative text"` on the fence info line; injected as the svg `<title>` with `role="img"`, same convention as the mermaid plugin):
+
+```d2 alt="Release pipeline"
+提交 -> 构建: push
+构建 -> 测试: 产物
+测试 -> 部署: 全部通过
+测试 -> 提交: 失败，修复后重新提交
+```
+
+**Failure mode**: syntax errors never break the build — the diagram position outputs an error block (`oaspress-d2-error`, with d2 diagnostics) and the rest of the page is unaffected. **Dark mode**: every diagram is rendered twice at build time (light/dark variants) and toggled by the site theme (`html.dark`); exactly one variant is in the accessibility tree at a time. **License**: the plugin bundles the official d2 WASM build (MPL-2.0, unmodified); the NOTICE file ships with the package. To write your own plugin (the fence renderer, pageHead and transformHtml are all hook points), see [Write your first plugin](/guide/plugin-author).
 
 ## KaTeX usage notes
 

@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+### 新增
+
+- **插件工厂选项**：`mermaid({ theme, autoDark, className })` 与 `katex({ macros, strict, trust })`——mermaid 主题透传 `mermaid.initialize`（缺省 `default`）、暗色跟随可关（`autoDark: false` 固定主题不重渲染，缺省开）、占位 div 附加类名；选项在构建期写进占位 div data 属性（`data-mermaid-theme` / `data-mermaid-auto-dark`）传给客户端脚本（框架 `clientScripts` 无参契约不变）。katex 三选项原生直通 katex 渲染（宏定义 / 严格模式 / 信任指令）。两工厂选项均带运行时校验（类型不符 / 未知键构建启动期抛错定位）。
+
 ## [0.1.1] - 2026-12-31
 
 ### 新增
@@ -16,6 +20,8 @@
 
 - 构建与运行时依赖升级：katex `^0.16` → `^0.19.4`（跨大版本，SSR 渲染与资产管线全量验证）、markdown-it `15.2.1` → `^15.2.2`、markdown-it-footnote `^4.1.0` → `^4.2.0`、shiki `4.8.2` → `^4.8.3`（含 `@shikijs/transformers`）、vite `8.4.5` → `^8.4.6`、`@types/node` `^26.0.0` → `^26.6.12`。
 
+- **官方插件包 `oaspress-plugin-d2`**（文本制图）：构建期 SSR 出 SVG（亮暗双份随站点主题切换，含图页零客户端 JS 增量）——与 mermaid 客户端按需形成第二种形态；依赖 d2（MPL-2.0，NOTICE 随包分发，未修改其源码）；语法错降级为错误块不中断构建；围栏行 `alt="…"` 注入 `<title>` + `role="img"` 同无障碍口径。
+- **「编写你的第一个插件」指南页**（/guide/plugin-author，zh/en/ar）：契约八钩子两张表、五分钟最小插件、npm 包化四模式（clientScripts / pageHead(env) / publicAssets / markdownIt 透传）、作者须知（moduleResolution 坑、暗色约定、alt 约定、许可注意）。
 ### 破坏性变更（0.x 线不承诺稳定，TS 用户改 import 即可）
 
 - 扩展类型统一：`DocsPlugin` / `DocsPluginContext` / `DocsPluginBuildEndContext` 更名并入 `OaspressPlugin` / `OaspressPluginContext` / `OaspressPluginBuildEndContext`。
@@ -57,6 +63,8 @@
 
 - 构建与运行时依赖升级：katex `^0.16` → `^0.19.4`（跨大版本，SSR 渲染与资产管线全量验证）、markdown-it `15.2.1` → `^15.2.2`、markdown-it-footnote `^4.1.0` → `^4.2.0`、shiki `4.8.2` → `^4.8.3`（含 `@shikijs/transformers`）、vite `8.4.5` → `^8.4.6`、`@types/node` `^26.0.0` → `^26.6.12`。
 
+- **官方插件包 `oaspress-plugin-d2`**（文本制图）：构建期 SSR 出 SVG（亮暗双份随站点主题切换，含图页零客户端 JS 增量）——与 mermaid 客户端按需形成第二种形态；依赖 d2（MPL-2.0，NOTICE 随包分发，未修改其源码）；语法错降级为错误块不中断构建；围栏行 `alt="…"` 注入 `<title>` + `role="img"` 同无障碍口径。
+- **「编写你的第一个插件」指南页**（/guide/plugin-author，zh/en/ar）：契约八钩子两张表、五分钟最小插件、npm 包化四模式（clientScripts / pageHead(env) / publicAssets / markdownIt 透传）、作者须知（moduleResolution 坑、暗色约定、alt 约定、许可注意）。
 ### 破坏性变更（0.x 线不承诺稳定，TS 用户改 import 即可）
 
 - 扩展类型统一：`DocsPlugin` / `DocsPluginContext` / `DocsPluginBuildEndContext` 更名并入 `OaspressPlugin` / `OaspressPluginContext` / `OaspressPluginBuildEndContext`。

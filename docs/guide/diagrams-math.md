@@ -20,9 +20,10 @@ head:
 
 # 图表与数学公式
 
-oaspress 的「客户端零框架运行时」承诺不排斥富内容，官方提供两个插件，一行接入：
+oaspress 的「客户端零框架运行时」承诺不排斥富内容，官方提供三个插件，一行接入：
 
 - **`oaspress-plugin-mermaid` → 客户端按需**：SSR 输出占位 div（源码转义内联），渲染脚本并入客户端 bundle（本体 <3KB，无图页面空转、零副作用），mermaid 引擎经动态 `import()` 拆 chunk、首次渲染时才拉取——不破坏零运行时承诺；
+- **`oaspress-plugin-d2` → 构建期 SSR 零客户端 JS**：文本制图在 build 时渲染为 SVG（亮暗双份随站点主题切换），含图页也零 JS 增量；
 - **`oaspress-plugin-katex` → 构建期 SSR**：公式在 build 时渲染成静态 HTML + CSS（含 MathML 无障碍双输出），页面**零公式 JavaScript**——零运行时的最优形态；样式只在公式页自动注入，katex 资产由插件包自动供给。
 
 本页自身就是按这套配方渲染的活示例：下面的两张图与两处公式都来自本站实装（dogfood）。
@@ -118,6 +119,33 @@ export default {
   height: auto;
 }
 ```
+
+## D2 文本制图
+
+官方插件 `oaspress-plugin-d2`（`plugins: [d2()]` 一行接入）与 mermaid 的本质差异在渲染时机：` ```d2 ` 围栏在**构建期**经 d2（官方 WASM 构建）渲染成内联 SVG，产物页面**零客户端 JavaScript**——无 JS 环境（爬虫、打印、禁用脚本）直接看到完整图表；mermaid 则是客户端按需渲染（引擎拆 chunk 下发），按页面要不要图表运行时各取所需。
+
+架构图活示例（中文标签直接进 SVG，验证 CJK 渲染）：
+
+```d2
+客户端: 浏览器
+网关: API 网关
+服务: 业务服务
+数据库.shape: cylinder
+客户端 -> 网关: HTTPS 请求
+网关 -> 服务: 路由转发
+服务 -> 数据库: 读写
+```
+
+`alt` 约定活示例（围栏信息行写 `alt="替代文本"`，注入 svg `<title>` 与 `role="img"`，与 mermaid 插件同一约定）：
+
+```d2 alt="发布流水线"
+提交 -> 构建: push
+构建 -> 测试: 产物
+测试 -> 部署: 全部通过
+测试 -> 提交: 失败，修复后重新提交
+```
+
+**失败模式**：语法错误不中断构建——该图位置输出错误块（`oaspress-d2-error`，含 d2 诊断），页面其余内容不受影响。**暗色**：每张图构建期渲染亮/暗双份 SVG，随站点主题（`html.dark`）切换显隐，同一时刻恰有一份进入无障碍树。**许可**：插件含 d2 官方 WASM 构建（MPL-2.0，未修改源码），NOTICE 随包分发。想写自己的插件（fence 渲染器、pageHead、transformHtml 都是可挂载点），见[编写你的第一个插件](/guide/plugin-author)。
 
 ## KaTeX 用法细节
 

@@ -40,7 +40,11 @@ description: 当前里程碑的明确不做项、已知限制全清单与后续�
 - 从其他文档站一键迁移的转换 CLI（含兼容 shim）；
 - 独立的 `create-oaspress` 脚手架分发包（当前 `oaspress init` 已内置，此项可延后）；
 - 托管 SaaS / 评论 / 协作编辑：非目标（商业路线不做）；
-- **图表与数学**（Mermaid 流程图、KaTeX 公式）：已提供官方插件包（`oaspress-plugin-mermaid` / `oaspress-plugin-katex`），装包加一行 `plugins` 即得——Mermaid 客户端按需渲染不破坏零运行时，KaTeX 构建期 SSR 零客户端 JS；指南见 /guide/diagrams-math；
+- **图表与数学**（Mermaid 流程图、KaTeX 公式）：已提供官方插件包（`oaspress-plugin-mermaid` / `oaspress-plugin-katex` / `oaspress-plugin-d2`），装包加一行 `plugins` 即得——Mermaid 客户端按需渲染不破坏零运行时；KaTeX 与 D2 构建期 SSR 零客户端 JS（D2 为文本制图，含图页零 JS 增量）；指南见 /guide/diagrams-math；
+- 数据图表官方插件 `oaspress-plugin-chart`（Chart.js 按需渲染）——0.1.3 立项；
+- blog 体系（posts 目录 / RSS / 标签归档）——0.1.3 立项；
+- OpenAPI 接口文档生成插件——0.1.4 立项；
+- 插件版本化基础设施（manifest 兼容声明 + CLI 安装校验）——0.1.4 立项；
 - **换肤体验**：oas-ui Design Token（CSS 变量）透明化 + 「5 分钟换肤」快速指南（当前已支持 token 覆写与站点样式注入，缺的是上手路径）。
 
 **发版节奏**：0.1.x 线持续补丁与小幅增强，按真实用户反馈推进到 v1.0；本页与 CHANGELOG 随每个版本更新。

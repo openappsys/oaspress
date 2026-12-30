@@ -40,7 +40,7 @@ The current release (0.1.1) focuses on making the everyday docs-site experience 
 - A one-shot conversion CLI migrating from other docs tools (with compatibility shims);
 - A standalone `create-oaspress` scaffold package (`oaspress init` is already built in, so this can wait);
 - Hosted SaaS / comments / collaborative editing: out of scope (no commercial SaaS route);
-- **Diagrams and math** (Mermaid, KaTeX): official plugins available (`oaspress-plugin-mermaid` / `oaspress-plugin-katex`) — install one package and add one `plugins` line. Mermaid renders on demand in the client (zero-runtime promise intact); KaTeX is build-time SSR with zero client JS. See /guide/diagrams-math;
+- **Diagrams and math** (Mermaid, D2, KaTeX): official plugins available (`oaspress-plugin-mermaid` / `oaspress-plugin-katex` / `oaspress-plugin-d2`) — install one package and add one `plugins` line. Mermaid renders on demand in the client (zero-runtime promise intact); KaTeX and D2 are build-time SSR with zero client JS (D2: text-to-diagram, zero JS delta even on pages with diagrams). See /guide/diagrams-math;
 - **Theme customization experience**: surface oas-ui Design Tokens (CSS variables) more transparently with a "retheme in 5 minutes" guide (token overrides and site-style injection already work — the missing piece is the onboarding path).
 
 **Release cadence**: the 0.1.x line keeps shipping patches and small enhancements, advancing toward v1.0 driven by real user feedback; this page and the CHANGELOG are updated with every release.
