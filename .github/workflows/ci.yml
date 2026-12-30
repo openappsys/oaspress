@@ -46,7 +46,10 @@ jobs:
         run: pnpm test:a11y
 
   # Windows 全量验证（步骤同 verify；不加 --with-deps——Windows runner 自带运行库）
+  # 仅在 GitHub 运行（github.repository_owner 判定）：gitea 私仓的运行器池无
+  # Windows 镜像，保留排队噪音无意义——公开仓 CI 才是 Windows 验证的承载方。
   windows-verify:
+    if: ${{ github.repository_owner == 'openappsys' }}
     runs-on: windows-latest
     timeout-minutes: 45
     env:
