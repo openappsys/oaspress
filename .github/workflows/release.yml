@@ -4,8 +4,9 @@ name: Release npm
 # - tag 触发（唯一正式发布通道）：verify-quality 先校验 tag 指向的提交在同仓库 CI（ci.yml）
 #   有 completed+success 记录（fail closed：无记录 / pending / failure / 异 SHA 一律不放行），
 #   publish 再校验「tag v<版本> 解析到已验证提交 + 与 packages/oaspress/package.json version 一致」，
-#   经 OIDC Trusted Publisher 免 token 发布（自动产生 provenance 来源证明），末尾创建
-#   GitHub Release（generate_release_notes）；npm 已存在同版本则跳过发布（防中途失败重跑 403）。
+#   随后**先创建 GitHub Release（generate_release_notes）再发布 npm**——Release 说明页先落袋，
+#   npm 发布失败时重跑仍可补发（npm 已存在同版本则跳过 + Release 按 tag 幂等更新，均不会 403）；
+#   经 OIDC Trusted Publisher 免 token 发布（自动产生 provenance 来源证明）。
 # - mode = dry-run（手动默认）：只打包核验，不触发任何 registry 写入；
 # - mode = stage（手动触发）：npm stage publish 推入 Staged 暂存区（granular token，无需 2FA prompt），
 #   由维护者到 npmjs.com 个人 Account Settings → Staged Packages 审阅并用 2FA 批准公开；
@@ -83,10 +84,19 @@ jobs:
           fetch-depth: 0
 
       # 发布前硬校验（仅 tag 模式）：tag v<版本> 必须解析到已验证的 HEAD 且与包版本一致；
-      # 非 semver tag 直接失败。必须在 build/api 检查/发布之前跑
+      # 非 semver tag 直接失败。必须在 build/api 检查/Release 创建/发布之前跑
       - name: Verify tag resolves to verified SHA & version consistency
         if: github.event_name == 'push'
         run: node scripts/release-check.mjs "${GITHUB_REF_NAME#v}" --require-tag-head
+
+      # 先创建 GitHub Release（仅 tag 模式）：说明页在 npm 发布前落袋——npm 发布失败时
+      # Release 已存在不丢失，重跑本 workflow 只会补发 npm（版本存在则跳过），本步骤按
+      # tag 幂等更新已发布的 Release，不会重复创建
+      - name: Create GitHub Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -164,13 +174,8 @@ jobs:
         run: npm stage publish
 
       # OIDC 模式不传 NODE_AUTH_TOKEN：npm CLI 自动检测 GitHub Actions OIDC 身份并交换短效发布 token
+      # （GitHub Release 已在本 job 前段创建——说明页先落袋，npm 失败重跑只补发本步）
       - name: Publish via OIDC Trusted Publisher (npm publish)
         if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'oidc')) && steps.npm-version-check.outputs.skip != 'true' }}
         working-directory: packages/oaspress
         run: npm publish --access public
-
-      - name: Create GitHub Release
-        if: github.event_name == 'push'
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
