@@ -64,7 +64,7 @@
     "@oas-ui/i18n": ">=2.7.0",
     "@oas-ui/icons": ">=2.7.0",
     "@oas-ui/theme": ">=2.7.0",
-    "@oas-ui/ui": ">=2.7.0",
+    "@oas-ui/ui": ">=2.7.3",
     "typescript": ">=5.6"
   },
   "peerDependenciesMeta": {
