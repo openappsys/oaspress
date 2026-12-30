@@ -1,16 +1,14 @@
 name: Deploy Pages
 
-# 站点静态产物发布到 GitHub Pages：
-# - push 到 main 自动部署；
-# - workflow_dispatch 手动部署，可临时覆盖部署参数；
+# 站点静态产物发布到 GitHub Pages（手动备用）：正式托管已迁 Cloudflare Pages
+# （deploy-cloudflare.yml，直传模式）。本工作流降级为仅手动触发，避免双托管
+# 同内容站点影响 SEO；需要 GitHub Pages 兜底时手动运行即可。
 # - OASPRESS_BASE / OASPRESS_SITE_URL 环境变量用于覆盖站点 base / siteUrl
 #   （优先级：手动输入 > 仓库 Variables（vars）> 配置默认值）；
 # - 绑定自定义域名：在仓库 Settings → Pages 配置 Custom domain，或在
 #   docs/public/ 放置 CNAME 文件随构建产出一并发布；本 workflow 不硬编码任何域名。
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
       base:
         description: '部署子路径前缀（自定义域名根路径留空；github.io 项目地址填如 /oaspress/）'
