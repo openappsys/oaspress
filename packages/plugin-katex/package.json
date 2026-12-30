@@ -44,14 +44,14 @@
   },
   "dependencies": {
     "@vscode/markdown-it-katex": "^1.1.2",
-    "katex": "^0.16"
+    "katex": "^0.19.4"
   },
   "peerDependencies": {
     "oaspress": ">=0.1.1"
   },
   "devDependencies": {
-    "@types/node": "^26.0.0",
-    "markdown-it": "^15.2.1",
+    "@types/node": "^26.6.12",
+    "markdown-it": "^15.2.2",
     "oaspress": "workspace:*",
     "typescript": "~7.1.2"
   },

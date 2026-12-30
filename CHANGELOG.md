@@ -12,6 +12,10 @@
 - **官方插件包 `oaspress-plugin-mermaid` / `oaspress-plugin-katex`**（workspace 包，随框架同仓同版本线，peer 要求 `oaspress >=0.1.1`）：Mermaid 图表（客户端按需渲染，暗色跟随，围栏行 `alt="…"` 约定注入 svg 可及名）与 KaTeX 公式（纯 SSR 零客户端 JS，公式页按需加载 CSS）——指南页 `/guide/diagrams-math`（zh/en/ar）自身即活 demo，用户装一个包加一行配置即得同等能力。
 - **「5 分钟换肤」快速指南**（`/guide/theming`，zh/en/ar 三语）：devtools 即时预览 → `assets/site.css` 覆写 → 全站几何 → 双主题分支写法，token 事实全部源码核实。
 
+### Changed（依赖）
+
+- 构建与运行时依赖升级：katex `^0.16` → `^0.19.4`（跨大版本，SSR 渲染与资产管线全量验证）、markdown-it `15.2.1` → `^15.2.2`、markdown-it-footnote `^4.1.0` → `^4.2.0`、shiki `4.8.2` → `^4.8.3`（含 `@shikijs/transformers`）、vite `8.4.5` → `^8.4.6`、`@types/node` `^26.0.0` → `^26.6.12`。
+
 ### 破坏性变更（0.x 线不承诺稳定，TS 用户改 import 即可）
 
 - 扩展类型统一：`DocsPlugin` / `DocsPluginContext` / `DocsPluginBuildEndContext` 更名并入 `OaspressPlugin` / `OaspressPluginContext` / `OaspressPluginBuildEndContext`。
@@ -48,6 +52,10 @@
 ### 文档
 
 - 文档站重构：README 重写为中英双语对照；新增站内搜索、多语言与 RTL、无障碍、路线图四个指南页（中文、英文、阿拉伯语三语齐备）；补齐阿拉伯语快速开始 / 配置参考 / 页面编写 / 构建与部署四个基页，阿语站指南九页完整；路线图页已知限制随实现消减同步更新（三语）。
+
+### Changed（依赖）
+
+- 构建与运行时依赖升级：katex `^0.16` → `^0.19.4`（跨大版本，SSR 渲染与资产管线全量验证）、markdown-it `15.2.1` → `^15.2.2`、markdown-it-footnote `^4.1.0` → `^4.2.0`、shiki `4.8.2` → `^4.8.3`（含 `@shikijs/transformers`）、vite `8.4.5` → `^8.4.6`、`@types/node` `^26.0.0` → `^26.6.12`。
 
 ### 破坏性变更（0.x 线不承诺稳定，TS 用户改 import 即可）
 
