@@ -39,6 +39,16 @@ pnpm install
 pnpm dev        # http://localhost:4180
 ```
 
+Alternatively install the CLI globally and use the bare `oaspress` command throughout:
+
+```bash
+npm i -g oaspress
+oaspress init my-docs --title "My Docs"
+cd my-docs
+pnpm install
+pnpm dev        # http://localhost:4180
+```
+
 - `dir` defaults to the current directory; `--title` defaults to the target directory name;
 - `--force` is required to overwrite existing same-named target files (without it, all target paths are checked up front and any conflict aborts the run before writing anything);
 - generated dependency versions derive from the framework package's own version and `peerDependencies`;

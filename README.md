@@ -28,7 +28,7 @@
 
 ### 快速开始
 
-要求 Node.js `^22.18.0 || ^24.0.0 || >=26.0.0`、pnpm >= 12。CLI 自带非交互脚手架（不读 stdin、可在 CI 中直接使用；`--force` 才允许覆盖已存在的目标文件）：
+要求 Node.js `^22.18.0 || ^24.0.0 || >=26.0.0`、pnpm >= 12。CLI 自带非交互脚手架（不读 stdin、可在 CI 中直接使用；`--force` 才允许覆盖已存在的目标文件）。`pnpm dlx` 免安装直接执行；想全局安装也可 `npm i -g oaspress`（之后裸 `oaspress` 命令可用）：
 
 ```bash
 pnpm dlx oaspress init my-docs --title 我的文档站
@@ -81,7 +81,7 @@ A native, framework-agnostic docs site framework. Write markdown and an `oaspres
 
 ### Quick Start
 
-Requires Node.js `^22.18.0 || ^24.0.0 || >=26.0.0` and pnpm >= 12. The CLI ships a non-interactive scaffold (no stdin, CI-safe; `--force` is required to overwrite existing target files):
+Requires Node.js `^22.18.0 || ^24.0.0 || >=26.0.0` and pnpm >= 12. The CLI ships a non-interactive scaffold (no stdin, CI-safe; `--force` is required to overwrite existing target files). `pnpm dlx` runs it without any prior install; alternatively `npm i -g oaspress` for a global `oaspress` command:
 
 ```bash
 pnpm dlx oaspress init my-docs --title "My Docs"

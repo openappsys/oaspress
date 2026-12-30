@@ -41,6 +41,16 @@ pnpm install
 pnpm dev        # http://localhost:4180
 ```
 
+ويمكن أيضًا تثبيت CLI عموميًا أولًا ثم استخدام أمر `oaspress` المجرد طوال الوقت:
+
+```bash
+npm i -g oaspress
+oaspress init my-docs --title 我的文档站
+cd my-docs
+pnpm install
+pnpm dev        # http://localhost:4180
+```
+
 - `dir` افتراضه المجلد الحالي؛ و`--title` افتراضه اسم المجلد الهدف؛
 - `--force` وحدها تسمح بتجاوز ملفات الهدف الموجودة بالاسم نفسه (دون `--force` يُفحص كامل الدفعة أولًا،
   وعند اكتشاف تعارض يُرفع خطأ ويخرج مباشرةً دون كتابة أي ملف على القرص)؛

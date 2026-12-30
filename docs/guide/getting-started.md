@@ -41,6 +41,16 @@ pnpm install
 pnpm dev        # http://localhost:4180
 ```
 
+`pnpm dlx` 免安装一次性执行；也可以先全局安装、之后全程用裸 `oaspress` 命令：
+
+```bash
+npm i -g oaspress
+oaspress init my-docs --title 我的文档站
+cd my-docs
+pnpm install
+pnpm dev        # http://localhost:4180
+```
+
 - `dir` 缺省为当前目录；`--title` 缺省取目标目录名；
 - `--force` 才允许覆盖已存在的同名目标文件（不带 `--force` 时先整批检查，
   发现冲突直接报错退出、零落盘）；
