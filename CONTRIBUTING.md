@@ -71,7 +71,9 @@ npx playwright test
 
 OASPress 在 MIT 许可证与 Apache 许可证 2.0 下双许可，任选其一——见 [`LICENSE`](LICENSE)、[`LICENSE-MIT`](LICENSE-MIT) 与 [`LICENSE-APACHE`](LICENSE-APACHE)（SPDX: `MIT OR Apache-2.0`）。贡献即表示你的贡献以同一双许可提供。
 
-**版权**：每位贡献者保留自己贡献的版权；不存在版权转让，也没有 CLA。这是多数无 CLA 开源项目的默认安排——项目许可授予所有人（包括维护者）广泛的使用权，署名仍归作者。若你的雇主对贡献主张权利，请在开 Pull Request 前确认你已获授权贡献。
+**版权**：本项目实行[版权转让协议](CLA.md)——每位贡献者在首次提交时勾选 PR 模板中的同意复选框即完成签署（勾选 + GitHub 账号 + 提交记录构成可归因的书面同意），将其全部贡献的版权转让给 zandy（znadyo@gmail.com），转让后贡献仍以 MIT OR Apache-2.0 双许可留在项目内（你本人使用自己的贡献不受限）。这使项目版权始终归一人所有、可自由处置（改许可、商用、再授权），代价是外部贡献者需多一次勾选；本项目接受这个代价。若你的雇主对贡献主张权利，请在开 Pull Request 前确认你已获授权贡献。
+
+参与本项目即表示你同意遵守[行为准则](CODE_OF_CONDUCT.md)。
 
 ## English
 
@@ -146,4 +148,6 @@ For user-visible changes, add an entry under the `## [未发布]` (unreleased) s
 
 OASPress is dual-licensed under the MIT License and the Apache License 2.0, at your option — see [`LICENSE`](LICENSE), [`LICENSE-MIT`](LICENSE-MIT), and [`LICENSE-APACHE`](LICENSE-APACHE) (SPDX: `MIT OR Apache-2.0`). By contributing, you agree that your contributions are made available under the same dual license.
 
-**Copyright**: each contributor retains the copyright to their own contributions; there is no copyright assignment and no CLA. This is the default arrangement of most open-source projects without a CLA — the project license grants everyone (including the maintainers) broad usage rights, while authorship stays with the author. If your employer claims rights to your contributions, make sure you are authorized to contribute before opening a pull request.
+**Copyright**: this project adopts a [Copyright Assignment Agreement](CLA.md) — every contributor signs by checking the agreement box in the pull request template (the check + your GitHub account + the submission record together form an attributable written assent), assigning the copyright of all their contributions to zandy (znadyo@gmail.com). Assigned contributions remain in the project under the MIT OR Apache-2.0 dual license, and you yourself may keep using your own contributions without restriction. This keeps the project's copyright with a single holder who may dispose of it freely (relicense, commercialize, sublicense), at the cost of one extra checkbox for external contributors — a trade-off this project accepts. If your employer claims rights to your contributions, make sure you are authorized to contribute before opening a pull request.
+
+By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).

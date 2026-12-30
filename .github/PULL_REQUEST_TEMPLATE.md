@@ -7,6 +7,7 @@ Fixes #
 
 ## 检查清单（Checklist）
 
+- [ ] 已阅读并同意[版权转让协议](CLA.md)，勾选本项即视为本人签署（首次贡献必勾）(I have read and agree to the [copyright assignment agreement](CLA.md); checking this box constitutes my signature — required on your first contribution)
 - [ ] 已关联相关 issue，或说明了为何不需要（Linked a related issue above, or explained why no issue is needed）
 - [ ] 用户可见变更已在 `CHANGELOG.md` 的 `## [未发布]` 段补记（Added an entry under the `## [未发布]` section of `CHANGELOG.md` for user-visible changes）
 - [ ] `pnpm vitest run` 通过（passes）
