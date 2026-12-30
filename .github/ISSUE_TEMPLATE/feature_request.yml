@@ -1,37 +1,37 @@
-name: Feature request（功能建议）
-description: Suggest an idea or improvement for OASPress（为 OASPress 提议一个想法或改进）
+name: 功能建议（Feature request）
+description: 为 OASPress 提议一个想法或改进（Suggest an idea or improvement for OASPress）
 labels: [enhancement]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the suggestion. Please describe the problem you are trying to solve first — the clearest requests explain a real use case, not only a proposed API. For larger extensions to the plugin contract, a discussion first helps keep the design coherent.
         感谢提出建议。请先描述你想解决的问题——最清晰的请求讲的是一个真实用例，而不只是一个设想中的 API。对插件契约的较大扩展，先开讨论有助于保持设计一致。
+        Thanks for the suggestion. Please describe the problem you are trying to solve first — the clearest requests explain a real use case, not only a proposed API. For larger extensions to the plugin contract, a discussion first helps keep the design coherent.
   - type: textarea
     id: problem
     attributes:
-      label: Problem or use case（问题或用例）
-      description: What are you trying to do, and what is missing or painful today?（你想做什么？目前缺什么、痛在哪里？）
+      label: 问题或用例（Problem or use case）
+      description: 你想做什么？目前缺什么、痛在哪里？（What are you trying to do, and what is missing or painful today?）
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: Proposed solution（提议方案）
-      description: What you would like to happen. Config or API sketches are welcome.（你期望发生的行为；欢迎贴配置或 API 草图）
+      label: 提议方案（Proposed solution）
+      description: 你期望发生的行为；欢迎贴配置或 API 草图（What you would like to happen. Config or API sketches are welcome.）
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: Alternatives considered（考虑过的替代方案）
-      description: Other approaches you have tried or considered, including workarounds.（你试过或考虑过的其他途径，包括变通做法）
+      label: 考虑过的替代方案（Alternatives considered）
+      description: 你试过或考虑过的其他途径，包括变通做法（Other approaches you have tried or considered, including workarounds.）
     validations:
       required: false
   - type: textarea
     id: context
     attributes:
-      label: Additional context（补充上下文）
-      description: Links, screenshots, related issues, or docs pages.（链接、截图、相关 issue 或文档页）
+      label: 补充上下文（Additional context）
+      description: 链接、截图、相关 issue 或文档页（Links, screenshots, related issues, or docs pages.）
     validations:
       required: false

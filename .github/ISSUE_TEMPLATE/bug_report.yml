@@ -1,76 +1,76 @@
-name: Bug report（Bug 报告）
-description: Report a problem with OASPress（报告 OASPress 的问题）
+name: Bug 报告（Bug report）
+description: 报告 OASPress 的问题（Report a problem with OASPress）
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a bug. Please search [existing issues](https://github.com/openappsys/oaspress/issues?q=is%3Aissue) first, and fill in the details below. Security vulnerabilities should go through [private reporting](https://github.com/openappsys/oaspress/security/advisories/new) instead — see SECURITY.md.
         感谢花时间报告 Bug。请先搜索[已有 issue](https://github.com/openappsys/oaspress/issues?q=is%3Aissue)，再填写以下内容。安全漏洞请改走[私密上报](https://github.com/openappsys/oaspress/security/advisories/new)，见 SECURITY.md。
+        Thanks for taking the time to report a bug. Please search [existing issues](https://github.com/openappsys/oaspress/issues?q=is%3Aissue) first, and fill in the details below. Security vulnerabilities should go through [private reporting](https://github.com/openappsys/oaspress/security/advisories/new) instead — see SECURITY.md.
   - type: input
     id: oaspress-version
     attributes:
-      label: OASPress version（版本）
-      description: Output of `oaspress --version`, or the version in your `package.json`.（`oaspress --version` 的输出，或 `package.json` 中的版本号）
-      placeholder: e.g. 0.1.0
+      label: OASPress 版本（OASPress version）
+      description: "`oaspress --version` 的输出，或 `package.json` 中的版本号（Output of `oaspress --version`, or the version in your `package.json`.）"
+      placeholder: 如 0.1.0
     validations:
       required: true
   - type: input
     id: node-version
     attributes:
-      label: Node.js version（版本）
-      description: Output of `node -v`.（`node -v` 的输出）
-      placeholder: e.g. v24.5.0
+      label: Node.js 版本（Node.js version）
+      description: "`node -v` 的输出（Output of `node -v`.）"
+      placeholder: 如 v24.5.0
     validations:
       required: true
   - type: input
     id: pnpm-version
     attributes:
-      label: pnpm version（版本）
-      description: Output of `pnpm -v`.（`pnpm -v` 的输出）
-      placeholder: e.g. 12.5.1
+      label: pnpm 版本（pnpm version）
+      description: "`pnpm -v` 的输出（Output of `pnpm -v`.）"
+      placeholder: 如 12.5.1
     validations:
       required: true
   - type: textarea
     id: repro-steps
     attributes:
-      label: Reproduction steps（复现步骤）
-      description: Minimal steps to reproduce the problem. Relevant `oaspress.config.ts` snippets and markdown samples help a lot.（最小复现步骤；附上相关配置片段与 markdown 样例会很有帮助）
+      label: 复现步骤（Reproduction steps）
+      description: 最小复现步骤；附上相关配置片段与 markdown 样例会很有帮助（Minimal steps to reproduce the problem. Relevant `oaspress.config.ts` snippets and markdown samples help a lot.）
       placeholder: |
-        1. Create a site with `pnpm dlx oaspress init my-docs`
-        2. Add `...` to `oaspress.config.ts`
-        3. Run `oaspress build`
-        4. Open `dist/index.html` — see ...
+        1. 用 `pnpm dlx oaspress init my-docs` 创建站点
+        2. 在 `oaspress.config.ts` 里加 `...`
+        3. 运行 `oaspress build`
+        4. 打开 `dist/index.html`，看到……
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Expected behavior（期望行为）
-      description: What you expected to happen.（你期望发生什么）
+      label: 期望行为（Expected behavior）
+      description: 你期望发生什么（What you expected to happen.）
     validations:
       required: true
   - type: textarea
     id: actual
     attributes:
-      label: Actual behavior（实际行为）
-      description: What actually happened — include error messages, warnings, or unexpected output.（实际发生了什么——附上报错、告警或异常输出）
+      label: 实际行为（Actual behavior）
+      description: 实际发生了什么——附上报错、告警或异常输出（What actually happened — include error messages, warnings, or unexpected output.）
     validations:
       required: true
   - type: input
     id: reproduction-repo
     attributes:
-      label: Minimal reproduction repository（最小复现仓库）
-      description: A public repository link isolating the bug is the fastest way to get it fixed. Optional but strongly recommended.（一个隔离出该问题的公开仓库链接是最快的修复路径；可选但强烈建议）
+      label: 最小复现仓库（Minimal reproduction repository）
+      description: 一个隔离出该问题的公开仓库链接是最快的修复路径；可选但强烈建议（A public repository link isolating the bug is the fastest way to get it fixed. Optional but strongly recommended.）
       placeholder: https://github.com/<you>/<repo>
     validations:
       required: false
   - type: checkboxes
     id: checks
     attributes:
-      label: Before submitting（提交前确认）
+      label: 提交前确认（Before submitting）
       options:
-        - label: I searched existing issues for a duplicate report.（已搜索已有 issue，无重复报告）
+        - label: 已搜索已有 issue，无重复报告（I searched existing issues for a duplicate report.）
           required: true
-        - label: The bug reproduces with the latest released version of OASPress.（该 Bug 在最新发布版仍可复现）
+        - label: 该 Bug 在最新发布版仍可复现（The bug reproduces with the latest released version of OASPress.）
           required: true

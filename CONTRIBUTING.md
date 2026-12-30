@@ -1,4 +1,81 @@
-# Contributing to OASPress
+# 贡献指南
+
+中文 | [English](#english)
+
+感谢你有兴趣改进 OASPress——一个原生、框架无关的文档站框架：输入 markdown 与一份 `oaspress.config.ts`，构建期输出静态 HTML / CSS，页面壳层由原生 Web Components 构成，客户端零前端框架运行时。
+
+各种规模的贡献都欢迎：一行文档修正、一次认真报告的 Bug、一个论据充分的功能想法、一个新插件，同样珍贵。
+
+## 贡献方式
+
+### 报告 Bug
+
+打开一个 [Bug 报告](https://github.com/openappsys/oaspress/issues/new?template=bug_report.yml)，并附上：
+
+- 你的 OASPress、Node.js 与 pnpm 版本；
+- 最小复现步骤；
+- 期望行为与实际行为；
+- 如可能，附一个最小复现仓库链接。
+
+请先搜索已有 issue；安全漏洞不要走公开 issue 报告（见 [SECURITY.md](SECURITY.md)）。
+
+### 提议功能
+
+打开一个[功能建议](https://github.com/openappsys/oaspress/issues/new?template=feature_request.yml)。先描述问题或用例——最清晰的请求讲的是你想构建什么，而不只是你想要的 API。欢迎附配置草图，但非必需。
+
+### 改进文档
+
+文档站发布在 [oaspress.dev](https://oaspress.dev)，源码就在本仓库（`docs/` 即示例站，兼作文档）。文档以三种语言维护——中文（默认）、英文、阿拉伯文——影响用户可见行为的变更请三语同步更新。
+
+### 贡献插件
+
+官方插件位于 `packages/`（`oaspress-plugin-mermaid`、`oaspress-plugin-katex`），是共享框架版本线的 workspace 包。插件实现唯一的 `OaspressPlugin` 契约，挂到 `oaspress.config.ts` 的 `plugins` 数组——同一契约覆盖内容钩子（`markdownIt`、`clientScripts`、`head`、`pageHead`、`publicAssets`）与生命周期钩子（`transformHead`、`transformHtml`、`buildEnd`）。插件指南见文档站。若考虑较大的扩展，请先开功能建议，保持契约一致。
+
+## 开发环境
+
+要求：Node.js `^22.18.0 || ^24.0.0 || >=26.0.0` 与 pnpm >= 12（仓库锁定 `packageManager`）。
+
+```bash
+pnpm install
+
+# 构建框架包（CLI 产物在 packages/oaspress/dist/cli.js）
+pnpm --filter oaspress build
+
+# 单元测试（tests/unit/ 下的纯函数测试）
+pnpm vitest run
+
+# 全 workspace 类型检查
+pnpm typecheck
+
+# 用刚构建的 CLI 构建示例文档站
+cd docs && node ../packages/oaspress/dist/cli.js build && cd ..
+
+# 端到端测试（Playwright；配置会自动构建并预览示例站）
+npx playwright test
+```
+
+单元测试在 `tests/unit/`，无需构建产物。端到端测试在 `tests/e2e/`，可按文件过滤，如 `npx playwright test tests/e2e/a11y-check`。迭代示例站时，`pnpm dev` 会构建框架并在 4180 端口启动 dev server。
+
+## 提交与 Pull Request 约定
+
+提交信息沿用仓库历史的 conventional commit 前缀：`feat`、`fix`、`docs`、`test`、`ci`、`chore`，通常带 scope，如 `feat(oaspress): ...`。一个 Pull Request 只做一个逻辑变更，描述里讲清变更对用户意味着什么，而不是怎么实现的。
+
+提交前自查 diff：
+
+- 任何地方（提交信息、代码注释、文档）不点名其他软件项目或产品——功能一律按其行为做中性描述；
+- 所有贡献的代码、文本与素材均为原创。
+
+对用户可见的变更，在 `CHANGELOG.md` 的 `## [未发布]` 段补记一条。[Pull request 模板](.github/PULL_REQUEST_TEMPLATE.md)提供完整清单。
+
+## 许可
+
+OASPress 在 MIT 许可证与 Apache 许可证 2.0 下双许可，任选其一——见 [`LICENSE`](LICENSE)、[`LICENSE-MIT`](LICENSE-MIT) 与 [`LICENSE-APACHE`](LICENSE-APACHE)（SPDX: `MIT OR Apache-2.0`）。贡献即表示你的贡献以同一双许可提供。
+
+**版权**：每位贡献者保留自己贡献的版权；不存在版权转让，也没有 CLA。这是多数无 CLA 开源项目的默认安排——项目许可授予所有人（包括维护者）广泛的使用权，署名仍归作者。若你的雇主对贡献主张权利，请在开 Pull Request 前确认你已获授权贡献。
+
+## English
+
+[中文](#贡献指南) | English
 
 Thank you for your interest in improving OASPress — a framework-agnostic documentation site framework that turns markdown and a single `oaspress.config.ts` into static HTML / CSS with a native Web Components shell and a zero-framework client runtime.
 
