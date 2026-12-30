@@ -10,22 +10,24 @@ import { check } from './helpers'
 /**
  * pack 后外部干净目录安装冒烟（tests/pack-smoke.test.mjs 迁入标准 runner；
  * 证明脱离 monorepo 与 link: 的发布形态可用）：
- *  1. 对 oaspress 与相邻 ui 库的 core / i18n / icons / theme / ui 共 6 个包
- *     执行 pnpm pack（--ignore-scripts，产物 tgz 全部落到临时 tgz/ 目录）；
- *  2. 校验 tgz 内 package.json：docs 无 link:/workspace: 泄漏；5 个 ui 包依赖的
- *     workspace:* 已被重写为具体版本（发现泄漏则改写临时副本重打，绝不流入 install）；
+ *  1. 对 oaspress 执行 pnpm pack（--ignore-scripts）；5 个 @oas-ui/* 依赖
+ *     （core / i18n / icons / theme / ui）按 oaspress devDependencies 钉住的版本
+ *     从 npm registry 拉已发布 tarball（npm pack <name>@<ver>，仅下载不执行脚本，
+ *     产物 tgz 全部落到临时 tgz/ 目录）；
+ *  2. 校验 tgz 内 package.json：docs 无 link:/workspace: 泄漏；5 个 ui 包无
+ *     workspace: 协议残留（发现泄漏则改写临时副本重打，绝不流入 install）；
  *  3. 用框架 CLI 的 init 在完全独立目录生成骨架（零客户端文件），把全部依赖改为
  *     本地 tgz 的 file: 引用并在独立 pnpm-workspace.yaml（隔离 workspace 根）中写
  *     overrides 锁定传递依赖后执行 pnpm install；
- *  4. 硬断言真实独立安装：oaspress / ui 的 realpath 不指向任何源仓
- *     （非跨仓 link），包内 dist/styles.css 与 dist/client/entry.js 确实落盘；
+ *  4. 硬断言真实独立安装：oaspress / ui 的 realpath 落在临时站点自身 node_modules
+ *     store 的真实解包目录（非跨仓 link），包内 dist/styles.css 与 dist/client/entry.js
+ *     确实落盘；
  *  5. 用安装树里的 CLI 跑 build / preview / dev：浏览器验证样式、侧栏、
  *     SPA 换页与内容热更新（browser fixture，原 chromium.launch 平移）；
  *  6. init 边界：非空目录不带 --force 整体失败且零落盘、--force 覆盖、--help 含 init。
  * finally 杀掉全部自起进程树并删除临时目录。
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-const OAS_UI_PACKAGES = path.resolve(ROOT, '..', 'oas-ui', 'packages')
 const CLI = path.join(ROOT, 'packages', 'oaspress', 'dist', 'cli.js')
 const TMP = path.join(ROOT, `.tmp-pack-smoke-${process.pid}`)
 const TGZ_DIR = path.join(TMP, 'tgz')
@@ -131,6 +133,36 @@ function packOne(pkgDir: string, packDestination: string, label: string): string
   return tgz
 }
 
+/**
+ * oaspress devDependencies 钉住的 @oas-ui/* 版本（单一事实来源，勿硬编码）。
+ * core 不在 devDependencies（作为 ui 的依赖间接引入），回退沿用 ui 的钉住版本
+ * （五个包同一版本线发布）。读不到具体版本号直接抛错，不做猜测。
+ */
+function pinnedUiVersion(pkg: string): string {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'oaspress', 'package.json'), 'utf8'))
+  const dev = (manifest.devDependencies ?? {}) as Record<string, unknown>
+  const spec = dev[`@oas-ui/${pkg}`] ?? dev['@oas-ui/ui']
+  if (typeof spec !== 'string' || !/^\d+\.\d+\.\d+$/.test(spec)) {
+    throw new Error(`无法从 oaspress package.json devDependencies 解析 @oas-ui/${pkg} 的钉住版本（读到：${JSON.stringify(spec)}）`)
+  }
+  return spec
+}
+
+/**
+ * 从 npm registry 下载已发布的 @oas-ui/* tarball（npm pack 支持远程 spec；
+ * 远程包仅下载解包、不执行任何 prepare 脚本），tgz 落 packDestination，
+ * 文件名 oas-ui-<name>-<ver>.tgz（scope @oas-ui 展平为前缀 oas-ui-，
+ * 与下方 byName 前缀查找天然兼容）。失败信息带完整命令与输出便于排查。
+ */
+function fetchRegistryTgz(pkg: string, version: string, packDestination: string): void {
+  const spec = `@oas-ui/${pkg}@${version}`
+  const cmd = `npm pack ${JSON.stringify(spec)} --pack-destination ${JSON.stringify(packDestination)}`
+  const r = runShell(cmd, { cwd: packDestination, timeoutMs: 120_000 })
+  if (r.status !== 0) {
+    throw new Error(`npm pack ${spec} 失败（exit ${r.status}）\n命令：${cmd}\n输出：${(r.stderr || r.stdout).slice(0, 400)}`)
+  }
+}
+
 test.describe('pack 后外部干净目录安装冒烟', () => {
   test('6 包 pack → tgz 校验 → init 骨架 → 独立安装 → build/preview/dev → init 边界', async ({ browser }) => {
     test.setTimeout(300_000)
@@ -142,11 +174,6 @@ test.describe('pack 后外部干净目录安装冒烟', () => {
           throw new Error(`缺少 ${rel}——先运行 pnpm --filter oaspress build`)
         }
       }
-      for (const pkg of ['core', 'i18n', 'icons', 'theme', 'ui']) {
-        if (!fs.existsSync(path.join(OAS_UI_PACKAGES, pkg, 'package.json'))) {
-          throw new Error(`相邻仓库缺少 ${pkg} 包：${path.join(OAS_UI_PACKAGES, pkg)}`)
-        }
-      }
 
       // ── 0.5 环境自检：pnpm exec 会触发 packageManager/devEngines 版本 pin 检查
       // （pnpm --version 不触发），检测到 pin 不匹配即显式跳过（不静默绿）──
@@ -155,12 +182,13 @@ test.describe('pack 后外部干净目录安装冒烟', () => {
 
       fs.mkdirSync(TGZ_DIR, { recursive: true })
 
-      // ── 1. 打包 6 个 tgz ──
+      // ── 1. 打包 6 个 tgz：oaspress 本地 pack；5 个 @oas-ui/* 依赖按 devDependencies
+      // 钉住的版本从 npm registry 拉已发布 tarball（依赖已切 npm 正式版，peer 依赖
+      // 本就从 npm 装——贴近真实用户安装形态，且 CI 单仓检出无需相邻 ui 仓）──
       const before = new Set(fs.readdirSync(TGZ_DIR))
       packOne(path.join(ROOT, 'packages', 'oaspress'), TGZ_DIR, 'oaspress')
       for (const pkg of ['core', 'i18n', 'icons', 'theme', 'ui']) {
-        // 相邻仓库为只读打包（pnpm pack 不改源目录，tgz 落在 tgz/ 临时目录）
-        packOne(path.join(OAS_UI_PACKAGES, pkg), TGZ_DIR, `@oas-ui/${pkg}`)
+        fetchRegistryTgz(pkg, pinnedUiVersion(pkg), TGZ_DIR)
       }
       const tgzFiles = fs.readdirSync(TGZ_DIR).filter((f) => f.endsWith('.tgz') && !before.has(f))
       check('打包出 6 个 tgz', tgzFiles.length === 6, JSON.stringify(tgzFiles))
@@ -273,22 +301,22 @@ test.describe('pack 后外部干净目录安装冒烟', () => {
       const realDocs = fs.realpathSync(path.join(SITE, 'node_modules', 'oaspress'))
       const realUi = fs.realpathSync(path.join(SITE, 'node_modules', '@oas-ui', 'ui'))
       const realCore = fs.realpathSync(path.join(SITE, 'node_modules', '@oas-ui', 'core'))
-      // 硬断言：全部落在 site 自身 node_modules/.pnpm 的真实解包目录（独立安装），
-      // 绝不指向两个源仓的源码目录（防跨仓 link）
+      // 硬断言：全部落在 site 自身 node_modules（.pnpm store）的真实解包目录（独立安装，
+      // 非跨仓 link 到任何源码目录）
       const insideSiteStore = (real: string) => real.includes(`${path.sep}.pnpm${path.sep}`) || real.startsWith(path.join(SITE, 'node_modules'))
-      check('oaspress 为真实解包目录（非源仓 link）', insideSiteStore(realDocs) && !realDocs.startsWith(path.join(ROOT, 'packages')), realDocs)
-      check('@oas-ui/ui 为真实解包目录（非相邻仓 link）', insideSiteStore(realUi) && !realUi.startsWith(path.resolve(ROOT, '..', 'oas-ui')), realUi)
-      check('@oas-ui/core 为真实解包目录（非相邻仓 link）', !realCore.startsWith(path.resolve(ROOT, '..', 'oas-ui')), realCore)
+      check('oaspress 为真实解包目录（site store 内）', insideSiteStore(realDocs), realDocs)
+      check('@oas-ui/ui 为真实解包目录（site store 内）', insideSiteStore(realUi), realUi)
+      check('@oas-ui/core 为真实解包目录（site store 内）', insideSiteStore(realCore), realCore)
       const uiPkgJson = JSON.parse(fs.readFileSync(path.join(SITE, 'node_modules', '@oas-ui', 'ui', 'package.json'), 'utf8'))
       const uiHasSidenav = fs.existsSync(path.join(SITE, 'node_modules', '@oas-ui', 'ui', 'dist', 'navigation', 'sidenav', 'index.js'))
       check('安装树 ui 包含 sidenav 产物（非 npm 旧版）', uiPkgJson.name === '@oas-ui/ui' && uiHasSidenav, `version=${uiPkgJson.version} sidenav=${uiHasSidenav}`)
-      // overrides 生效硬断言：ui 包的传递依赖（i18n / core）也必须锁定到本地 tgz，
-      // 而不是从 registry 拉到无 slices 子路径的旧版本（曾致 build 时 i18n/slices 解析失败）
+      // overrides 生效硬断言：ui 包的传递依赖（i18n / core）也必须锁定到钉住的 tgz 产物，
+      // 而不是让 pnpm 自由解析出其他版本（曾致 build 时 i18n/slices 子路径解析失败）。
       // 不依赖 pnpm 内部 .pnpm 目录布局：从真实安装的 ui 包出发用 Node 标准模块解析
       // （createRequire + realpath）解析 i18n / core，断言三件事——
       //  ① ui 解析到的包目录 === 站点根 node_modules 的包目录（同一份 tgz 解包产物）；
-      //  ② 该目录是 site 自身 store 的真实解包目录、不在相邻源仓内（非跨仓 link）；
-      //  ③ 安装树 version === 源仓对应包 package.json 的 version（本地 tgz 产物口径）。
+      //  ② 该目录是 site 自身 store 的真实解包目录（独立安装，非跨仓 link）；
+      //  ③ 安装树 version === devDependencies 钉住的版本。
       const requireFromUi = createRequire(path.join(realUi, 'package.json'))
       /** 从解析到的包入口文件向上找最近的同名包目录（与 npm linker 目录布局无关）。 */
       const packageDirOf = (requireFn: NodeRequire, specifier: string, expectedName: string) => {
@@ -307,11 +335,9 @@ test.describe('pack 后外部干净目录安装冒烟', () => {
       }
       const rootI18nReal = fs.realpathSync(path.join(SITE, 'node_modules', '@oas-ui', 'i18n'))
       const rootCoreReal = fs.realpathSync(path.join(SITE, 'node_modules', '@oas-ui', 'core'))
-      const sourceRepoRoot = path.resolve(ROOT, '..', 'oas-ui')
       const sameDir = (a: string, b: string) => path.resolve(a) === path.resolve(b)
-      const localTgzArtifact = (real: string) => insideSiteStore(real) && !real.startsWith(sourceRepoRoot)
+      const localTgzArtifact = (real: string) => insideSiteStore(real)
       const installedVersion = (pkgDir: string) => JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')).version
-      const sourceVersion = (pkg: string) => installedVersion(path.join(OAS_UI_PACKAGES, pkg))
       {
         const uiI18nDir = packageDirOf(requireFromUi, '@oas-ui/i18n', '@oas-ui/i18n')
         check('ui 包传递依赖 i18n 锁定到本地 tgz（overrides：ui 解析 = 站点根解析，且为本地解包目录）',
@@ -322,9 +348,9 @@ test.describe('pack 后外部干净目录安装冒烟', () => {
         check('ui 包传递依赖 core 锁定到本地 tgz（overrides：ui 解析 = 站点根解析，且为本地解包目录）',
           sameDir(uiCoreDir, rootCoreReal) && localTgzArtifact(rootCoreReal), `ui→${uiCoreDir} root=${rootCoreReal}`)
       }
-      check('i18n / core 安装树 version = 源仓 version（本地 tgz 产物，非 registry 版本）',
-        installedVersion(rootI18nReal) === sourceVersion('i18n') && installedVersion(rootCoreReal) === sourceVersion('core'),
-        `i18n=${installedVersion(rootI18nReal)}/${sourceVersion('i18n')} core=${installedVersion(rootCoreReal)}/${sourceVersion('core')}`)
+      check('i18n / core 安装树 version = devDependencies 钉住版本（overrides 锁定生效）',
+        installedVersion(rootI18nReal) === pinnedUiVersion('i18n') && installedVersion(rootCoreReal) === pinnedUiVersion('core'),
+        `i18n=${installedVersion(rootI18nReal)}/${pinnedUiVersion('i18n')} core=${installedVersion(rootCoreReal)}/${pinnedUiVersion('core')}`)
       check('docs 包 styles.css / client/entry.js 落盘', fs.existsSync(path.join(SITE, 'node_modules', 'oaspress', 'dist', 'styles.css')) && fs.existsSync(path.join(SITE, 'node_modules', 'oaspress', 'dist', 'client', 'entry.js')))
 
       const siteCli = path.join(SITE, 'node_modules', 'oaspress', 'dist', 'cli.js')
@@ -510,7 +536,7 @@ test.describe('pack 后外部干净目录安装冒烟', () => {
         fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 })
       } catch { /* 尽力清理，下方校验兜底 */ }
       cleaned = !fs.existsSync(TMP)
-      console.log(`[pack-smoke] 临时目录清理=${cleaned}，源仓 ui 目录完好=${fs.existsSync(path.join(OAS_UI_PACKAGES, 'ui', 'package.json'))}`)
+      console.log(`[pack-smoke] 临时目录清理=${cleaned}，registry 钉住版本=${pinnedUiVersion('ui')}`)
     }
     // 原脚本对「TMP 残留」置退出码非 0，此处由 expect 承接
     expect(cleaned, '临时目录已清理').toBe(true)
