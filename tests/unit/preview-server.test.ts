@@ -16,7 +16,7 @@ import type { AddressInfo, Server } from 'node:net'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { startPreviewServer } from '../../packages/oaspress/src/preview.js'
+import { startPreviewServer, normalizeLoopbackBind } from '../../packages/oaspress/src/preview.js'
 
 const opened: Server[] = []
 
@@ -88,6 +88,21 @@ describe('preview server 默认绑定与监听错误', () => {
     const { server } = await startWithRetry({ distDir: SITE, host: '127.0.0.1' })
     opened.push(server)
     expect((server.address() as AddressInfo).address).toBe('127.0.0.1')
+  })
+
+  it("显式 host 'localhost'：归一为字面量 127.0.0.1 绑定（不依赖系统 localhost 解析）", async () => {
+    const { server } = await startWithRetry({ distDir: SITE, host: 'localhost' })
+    opened.push(server)
+    expect((server.address() as AddressInfo).address).toBe('127.0.0.1')
+  })
+
+  it('normalizeLoopbackBind：undefined / 空串 / localhost 归一 127.0.0.1，其他值原样透传', () => {
+    expect(normalizeLoopbackBind(undefined)).toBe('127.0.0.1')
+    expect(normalizeLoopbackBind('')).toBe('127.0.0.1')
+    expect(normalizeLoopbackBind('localhost')).toBe('127.0.0.1')
+    expect(normalizeLoopbackBind('0.0.0.0')).toBe('0.0.0.0')
+    expect(normalizeLoopbackBind('::1')).toBe('::1')
+    expect(normalizeLoopbackBind('192.0.2.10')).toBe('192.0.2.10')
   })
 
   it('端口被占用：拒绝启动并抛「端口 X 已被占用」中文错误（不裸崩）', async () => {

@@ -249,7 +249,7 @@ test.describe('站点生命周期插件钩子', () => {
       // preview + 浏览器验证
       const previewPort = await findFreePort()
       const preview = startLongCli(['preview', '--config', CONFIG_PATH, '--port', String(previewPort)])
-      const previewBase = `http://localhost:${previewPort}`
+      const previewBase = `http://127.0.0.1:${previewPort}`
       await waitUntil(async () => (await fetchOk(`${previewBase}/`)).status === 200, { timeoutMs: 30000, label: 'preview server ready' })
 
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
@@ -316,7 +316,7 @@ test.describe('站点生命周期插件钩子', () => {
       const devPort = await findFreePort()
       const dev = startDevWrapper(devPort, CONFIG_PATH)
       const devPid = dev.child.pid
-      const devBase = `http://localhost:${devPort}`
+      const devBase = `http://127.0.0.1:${devPort}`
       await waitUntil(async () => {
         const r = await fetchOk(`${devBase}/`)
         return r.status === 200 && r.text.includes('P_ALPHA_BETA') ? r : null

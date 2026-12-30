@@ -270,7 +270,7 @@ test.describe('品牌图标（config.logo）全链路', () => {
 
       const portSide = await findFreePort()
       const previewSide = startLongCli(sideSite.configPath, ['preview', '--port', String(portSide)])
-      const baseSide = `http://localhost:${portSide}`
+      const baseSide = `http://127.0.0.1:${portSide}`
       await waitUntil(async () => (await fetchOk(`${baseSide}/oaspress/`)).status === 200, { timeoutMs: 30000, label: 'side preview ready' })
 
       browser = browser ?? (await chromium.launch())
@@ -370,7 +370,7 @@ test.describe('品牌图标（config.logo）全链路', () => {
 
       const portTop = await findFreePort()
       const previewTop = startLongCli(topSite.configPath, ['preview', '--port', String(portTop)])
-      const baseTop = `http://localhost:${portTop}`
+      const baseTop = `http://127.0.0.1:${portTop}`
       await waitUntil(async () => (await fetchOk(`${baseTop}/`)).status === 200, { timeoutMs: 30000, label: 'top preview ready' })
 
       const pageTop = await ctx.newPage()

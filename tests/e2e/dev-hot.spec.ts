@@ -42,7 +42,7 @@ function startDevServer(port: number) {
 
 async function waitForServerReady(port: number, timeoutMs = 60_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
-  const url = `http://localhost:${port}/`
+  const url = `http://127.0.0.1:${port}/`
   while (Date.now() < deadline) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(4000) })
@@ -83,7 +83,7 @@ test.describe('dev 体验实测（自起 dev server）', () => {
     let flowFailed = false
     try {
       await waitForServerReady(port)
-      const base = `http://localhost:${port}`
+      const base = `http://127.0.0.1:${port}`
       console.log(`[dev-test] dev server: ${base}`)
 
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })

@@ -415,7 +415,7 @@ test.describe('示例块源码面板 + 搜索选中行高亮对比', () => {
       /* ── 断言组 2：preview 浏览器真实交互（示例块源码面板） ────────────────── */
       const previewPort = await findFreePort()
       const preview = startLongCli(['preview', '--config', CONFIG_PATH, '--port', String(previewPort)])
-      const previewBase = `http://localhost:${previewPort}`
+      const previewBase = `http://127.0.0.1:${previewPort}`
       await waitUntil(async () => (await fetchOk(`${previewBase}/showcase`)).status === 200, {
         timeoutMs: 30000,
         label: 'preview server ready',

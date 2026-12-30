@@ -21,7 +21,7 @@
     "test": "pnpm build && pnpm typecheck && pnpm test:unit && pnpm test:e2e",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
-    "test:firefox": "playwright test tests/e2e/firefox-smoke",
+    "test:firefox": "playwright test --project=firefox",
     "test:i18n": "playwright test tests/e2e/i18n-locales",
     "test:markdown": "playwright test tests/e2e/markdown-features",
     "test:plugins": "playwright test tests/e2e/plugins-hooks",

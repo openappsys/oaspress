@@ -276,7 +276,7 @@ In `dev`, markdown / custom HTML content changes do **not** trigger a full page 
 
 ## LAN access (`host` / `--host`)
 
-`dev` and `preview` listen on the local loopback only by default (a safe default): `dev` uses Vite's default `'localhost'`, while `preview` binds `'127.0.0.1'` explicitly. Other machines or phones using your machine's LAN IP (e.g. `http://<your-LAN-IP>:4180/`) cannot connect — because that address is not within the listening range, not a firewall or routing problem (if your machine resolves `localhost` to the IPv6 loopback `::1`, even `127.0.0.1` may fail under `dev`; `preview` binds the explicit IPv4 loopback and is unaffected — see the table below).
+`dev` and `preview` listen on the local loopback only by default (a safe default): both bind the literal `'127.0.0.1'` by default (`dev` and `preview` share the same behavior; an explicit `'localhost'` is normalized to `'127.0.0.1'` as well — the bind address never depends on how the OS resolves `localhost`, removing the uncertainty of environments that resolve `localhost` to the IPv6 loopback `::1`; the URL printed in the terminal still shows `localhost`, and browsers fall back across loopback addresses automatically). Other machines or phones using your machine's LAN IP (e.g. `http://<your-LAN-IP>:4180/`) cannot connect — because that address is not within the listening range, not a firewall or routing problem (see the table below).
 
 Two ways to enable (CLI wins over config):
 
@@ -297,15 +297,15 @@ oaspress preview --port 4181 --host 0.0.0.0
 - **Changing `host` in dev rebuilds the listener**: editing `host` in the config file in dev automatically closes the old server and recreates it on the new bind address (an explicit CLI `--host` always wins); if the changed bind address makes the original browser URL unreachable, open the latest address printed in the terminal. `preview` requires a restart after config changes, and config affecting the build also requires a fresh `build` first.
 - **A listen failure keeps the old server**: if a hot reload writes a `host` that cannot be listened on (e.g. a mistyped address), dev rolls back to the previous working config and keeps serving (the terminal prints a rollback warning); after you fix and save, hot reload picks it up automatically. At startup, an occupied port or an invalid `host` produces a friendly error message with remediation hints and a non-zero exit code.
 - When other machines cannot connect, besides confirming `host` is opened, check the **OS firewall** allows inbound connections on the corresponding port (e.g. 4180 / 4181).
-- Loopback-only by default: with no `host` and no `--host`, `dev` is equivalent to `'localhost'` and `preview` to `'127.0.0.1'`.
+- Loopback-only by default: with no `host` and no `--host`, both `dev` and `preview` bind `'127.0.0.1'` (an explicit `'localhost'` is normalized to `'127.0.0.1'` as well).
 
 Bind address vs reachable addresses (explicit values):
 
 | Bind address (`host`) | `http://localhost:<p>/` | `http://127.0.0.1:<p>/` | `http://<your-LAN-IP>:<p>/` |
 | --- | --- | --- | --- |
-| Default (dev `'localhost'` / preview `'127.0.0.1'`) | Reachable (browsers fall back across loopback resolutions) | Reachable | Unreachable |
-| Explicit `'localhost'` (dev) | Reachable | Depends on how `localhost` resolves (unreachable when it resolves to `::1`) | Unreachable |
-| `'127.0.0.1'` | Depends on how `localhost` resolves | Reachable | Unreachable |
+| Default (normalized `'127.0.0.1'`, same for dev / preview) | Reachable (browsers fall back across loopback resolutions) | Reachable | Unreachable |
+| Explicit `'localhost'` (normalized to `'127.0.0.1'`) | Reachable | Reachable | Unreachable |
+| `'127.0.0.1'` | Depends on how `localhost` resolves (unreachable when it resolves to `::1`) | Reachable | Unreachable |
 | `'0.0.0.0'` / `'::'` | Reachable | Reachable | Reachable |
 
 ## Pre-launch checklist

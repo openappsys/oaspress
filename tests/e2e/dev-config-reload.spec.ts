@@ -149,7 +149,7 @@ test.describe('dev 配置热重载实测（独立临时站点，自起 dev serve
   test('新增路由 / configDeps 依赖热更 / 坏配置保活 / contentDir 与 host 自动重绑 / 清场零泄漏', async ({ browser }) => {
     test.setTimeout(900_000)
     const port = await findFreePort()
-    const base = `http://localhost:${port}`
+    const base = `http://127.0.0.1:${port}`
     const lanIp = getLanIp()
     // 前缀与 packages/oaspress/src/dev-search-sweep.ts 的 SEARCH_TEMP_DIR_PREFIX 保持一致
     //（e2e 不跨边界 import src，此处注释锚人工同步）
@@ -176,10 +176,17 @@ test.describe('dev 配置热重载实测（独立临时站点，自起 dev serve
       getOutput = started.getOutput
       const pid = child.pid
 
-      await waitUntil(async () => {
-        const r = await fetchOk(`${base}/`)
-        return r.status === 200 && r.text.includes('<oas-sidenav') ? r.text : null
-      }, { timeoutMs: 60000, label: 'dev initial HTML with local config import ready' })
+      try {
+        await waitUntil(async () => {
+          const r = await fetchOk(`${base}/`)
+          return r.status === 200 && r.text.includes('<oas-sidenav') ? r.text : null
+        }, { timeoutMs: 60000, label: 'dev initial HTML with local config import ready' })
+      } catch (error) {
+        // 诊断加固（CI 可诊断性）：dev 就绪探针失败时输出最后一次探测的状态码与 HTML 片段
+        const last = await fetchOk(`${base}/`)
+        console.error(`[cfg-reload] dev 就绪探针失败：最后 status=${last.status}，body 片段=${last.text.slice(0, 300).replace(/\n/g, ' | ')}`)
+        throw error
+      }
 
       check('dev 启动成功且 loadConfigFromFile 支持配置 import 本地依赖模块', child.exitCode === null && pid > 0)
       const initHtml = (await fetchOk(`${base}/`)).text
@@ -284,11 +291,11 @@ test.describe('dev 配置热重载实测（独立临时站点，自起 dev serve
       check('改 host 前默认仅绑回环地址（局域网 IP 不可达）', (await fetchOk(`http://${lanIp}:${port}/`)).status !== 200)
       writeConfig({ contentDir: './site-two', extraProps: "host: '0.0.0.0'" })
       await waitUntil(async () => (await fetchOk(`http://${lanIp}:${port}/`)).status === 200, { timeoutMs: 25000, label: 'LAN IP reachable after host rebind to 0.0.0.0' })
-      check('host 改为 0.0.0.0 自动重绑生效（局域网 IP 200、localhost 200、同一 PID）', child.pid === pid && (await fetchOk(`http://localhost:${port}/`)).status === 200)
+      check('host 改为 0.0.0.0 自动重绑生效（局域网 IP 200、回环 127.0.0.1 200、同一 PID）', child.pid === pid && (await fetchOk(`http://127.0.0.1:${port}/`)).status === 200)
 
       writeConfig({ contentDir: './site-two' })
       await waitUntil(async () => (await fetchOk(`http://${lanIp}:${port}/`)).status !== 200, { timeoutMs: 25000, label: 'LAN IP unreachable again after host removed' })
-      check('移除 host 配置后自动重绑回默认回环（局域网 IP 再次不可达、localhost 200、同一 PID）', (await fetchOk(`http://localhost:${port}/`)).status === 200 && child.pid === pid)
+      check('移除 host 配置后自动重绑回默认回环（局域网 IP 再次不可达、回环 127.0.0.1 200、同一 PID）', (await fetchOk(`http://127.0.0.1:${port}/`)).status === 200 && child.pid === pid)
 
       // 5b. D-H2 回归：热重载写入非法 host → 新配置应用失败，回滚保留旧配置的服务
       //（进程不崩、端口继续服务、PID 不变；修正后保存可恢复自动重载）。
@@ -297,13 +304,13 @@ test.describe('dev 配置热重载实测（独立临时站点，自起 dev serve
       await waitUntil(() => getOutput().includes('回滚保留原配置的服务'), { timeoutMs: 30000, label: 'invalid-host rollback warning logged' })
       check('非法 host 热重载：进程存活且打印回滚告警', child.exitCode === null && child.pid === pid)
       // 告警打印在回滚重建完成之前：轮询等服务重新监听再断言
-      await waitUntil(async () => (await fetchOk(`http://localhost:${port}/`)).status === 200, { timeoutMs: 25000, label: 'rolled-back server serving again' })
-      check('非法 host 热重载：旧配置的服务继续运行（localhost 200、同一 PID）', child.pid === pid)
+      await waitUntil(async () => (await fetchOk(`http://127.0.0.1:${port}/`)).status === 200, { timeoutMs: 25000, label: 'rolled-back server serving again' })
+      check('非法 host 热重载：旧配置的服务继续运行（回环 127.0.0.1 200、同一 PID）', child.pid === pid)
       // 回滚后生效配置是「无 host」的上一份：局域网 IP 仍不可达
       check('非法 host 热重载：回滚到上一份配置（局域网 IP 仍不可达）', (await fetchOk(`http://${lanIp}:${port}/`)).status !== 200)
       // 修正保存（回到合法无 host 配置）：自动重载链路恢复健康，无残留异常
       writeConfig({ contentDir: './site-two' })
-      await waitUntil(async () => (await fetchOk(`http://localhost:${port}/`)).status === 200, { timeoutMs: 15000, label: 'server healthy after fix' })
+      await waitUntil(async () => (await fetchOk(`http://127.0.0.1:${port}/`)).status === 200, { timeoutMs: 15000, label: 'server healthy after fix' })
       check('修正非法 host 后保存：服务持续健康（同一 PID）', child.exitCode === null && child.pid === pid)
 
       // 5c. 回滚回归（configDeps 必须随 config 一并回滚）：5b 的坏配置改用 inlineNav

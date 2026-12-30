@@ -178,7 +178,7 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 | --- | --- | --- |
 | `--config <path>` | All three | Config file path; defaults to `oaspress.config.ts` in the current working directory |
 | `--port <n>` | `dev` / `preview` | Integer `1`–`65535` (invalid ports throw); default `4180` for `dev`, `4181` for `preview` |
-| `--host <addr>` | `dev` / `preview` | Bind address, loopback-only by default (`dev` uses `'localhost'`, `preview` uses `'127.0.0.1'`); **bare `--host` (no value, or followed by another `--option`) is equivalent to `--host 0.0.0.0`** |
+| `--host <addr>` | `dev` / `preview` | Bind address, binds `127.0.0.1` by default (same for `dev` and `preview`; an explicit `'localhost'` is normalized to `127.0.0.1`); **bare `--host` (no value, or followed by another `--option`) is equivalent to `--host 0.0.0.0`** |
 | `--help` / `-h` | Global | Prints usage when passed as the first argument |
 | `--version` / `-v` | Global | Prints the package version (e.g. `0.1.0`) and exits; like `--help`, passed as the first argument |
 

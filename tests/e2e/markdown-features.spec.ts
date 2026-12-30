@@ -570,7 +570,7 @@ async function devReloadChecks(): Promise<void> {
   console.log('\n[dev] 函数型配置热重载（MARKER_A → MARKER_B）')
   writeConfig('MARKER_A')
   const port = await findFreePort()
-  const base = `http://localhost:${port}`
+  const base = `http://127.0.0.1:${port}`
   const started = startDev(port)
   const child = started.child
   let devExitedOk = false

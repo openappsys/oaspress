@@ -48,7 +48,7 @@ import {
 } from './seo.js'
 import { loadConfig } from './config.js'
 import { runTransformHeadHooks, runTransformHtmlHooks } from './plugins.js'
-import { friendlyListenError } from './preview.js'
+import { friendlyListenError, normalizeLoopbackBind } from './preview.js'
 import {
   buildVersionConfigView,
   computeVersionSwitchLinks,
@@ -1039,8 +1039,11 @@ async function createSiteViteServer(
   return createServer({
     root: contentDir,
     appType: 'custom',
-    // 未提供 host 时不写入 host 键（保持原有配置对象形状与默认行为）
-    server: { port, strictPort: true, ...(host ? { host } : {}) },
+    // host 经 normalizeLoopbackBind 归一后恒为非空字面量（缺省 / '' / 'localhost'
+    // → '127.0.0.1'）：显式写 server.host，监听地址确定为 IPv4 回环，不再依赖 Vite
+    // 缺省 'localhost' 的双栈解析（Linux 容器里 127.0.0.1 / ::1 不确定，与探测跨
+    // 地址不回退会让 CI 连接失败）
+    server: { port, strictPort: true, host },
     plugins: [sitePlugin, createClientPlugin({ contentDir })],
   })
 }
@@ -1110,7 +1113,11 @@ export async function startDevServer(options: {
   })
 
   async function createDevServer(isRestart: boolean): Promise<void> {
-    const host = options.host ?? config.host
+    // 回环归一：缺省 / '' / 'localhost'（config.host 与 CLI --host 同口径）统一绑
+    // 字面量 127.0.0.1（监听确定、与测试探测同侧；打印给用户的 URL 仍显示 localhost，
+    // 浏览器自带回环回退）；rawHost 保留原始值，供「用户显式选择了非缺省地址」判断
+    const rawHost = options.host ?? config.host
+    const host = normalizeLoopbackBind(rawHost)
     server = await createSiteViteServer(config, {
       configDir,
       port,
@@ -1130,10 +1137,11 @@ export async function startDevServer(options: {
       server.ws.send({ type: 'full-reload' })
     }
     server.config.logger.info(`oaspress dev → http://localhost:${port}/`, { timestamp: true })
-    // 显式指定监听地址时补充可访问地址提示（上面那行原样保留，便于既有解析与习惯）
+    // 显式指定监听地址时补充可访问地址提示（上面那行原样保留，便于既有解析与习惯；
+    // 缺省 / '' / 'localhost' 归一为回环默认不算显式地址，不额外提示）
     if (host === '0.0.0.0' || host === '::') {
       server.printUrls()
-    } else if (host && host !== 'localhost') {
+    } else if (rawHost !== undefined && rawHost !== '' && rawHost !== 'localhost') {
       server.config.logger.info(`oaspress dev 监听地址 → http://${host}:${port}/`, { timestamp: true })
     }
     if (isRestart) {

@@ -107,7 +107,7 @@ test.describe('审核发现项固化回归', () => {
       const { startPreviewServer } = await import(pathToFileURL(path.join(DIST, 'preview.js')).href)
       const previewPort = await findFreePort()
       previewServer = await startPreviewServer({ distDir: DOCS_DIST, port: previewPort, host: '127.0.0.1' }) as { close(): void, closeAllConnections?(): void }
-      const base = `http://localhost:${previewPort}`
+      const base = `http://127.0.0.1:${previewPort}`
 
       browser = await chromium.launch()
 
@@ -348,7 +348,7 @@ export async function search(term) {
 
       const devPort = await findFreePort()
       devChild = spawn(process.execPath, [CLI, 'dev', '--config', path.join(TMP, 'oaspress.config.ts'), '--port', String(devPort), '--host', '127.0.0.1'], { cwd: TMP, stdio: ['ignore', 'pipe', 'pipe'] })
-      const devBase = `http://localhost:${devPort}`
+      const devBase = `http://127.0.0.1:${devPort}`
       check('临时 dev server 就绪（/ 200）', await waitHttp(`${devBase}/`))
 
       browser = await chromium.launch()

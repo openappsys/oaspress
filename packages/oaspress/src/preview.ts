@@ -73,11 +73,25 @@ function isPageRequest(pathname: string): boolean {
 }
 
 /**
+ * 监听 host 归一：「缺省（undefined / 空串）与显式 'localhost'」语义为本机回环 →
+ * 统一绑定字面量 '127.0.0.1'（dev 与 preview 同口径）。Linux 容器里 'localhost'
+ * 的双栈解析（127.0.0.1 / ::1）不确定，Node 监听与客户端探测跨地址不做回退，
+ * 字面量绑定让监听地址确定、与测试探测同侧必达；显式 '::1' / '0.0.0.0' /
+ * 局域网 IP 等其他值原样透传。终端打印给用户的 URL 仍用 localhost（浏览器自带
+ * 回环回退，不影响访问体验）。
+ */
+export function normalizeLoopbackBind(host: string | undefined): string {
+  if (host === undefined || host === '' || host === 'localhost') return '127.0.0.1'
+  return host
+}
+
+/**
  * 启动静态 preview 服务器（长驻进程，启动即返回）。
- * `host` 未配置时默认绑定 127.0.0.1（仅本机回环，安全默认；空串 host 视同未配置，
- * 防 API 直调 `listen('')` 绑定全部接口）；显式配置（config.host
- * 或 CLI --host / 裸 --host）按给定地址绑定（0.0.0.0 开放局域网）。监听失败
- * （端口占用 / 无效地址）抛带处置建议的中文错误，由 CLI 统一以非零码退出。
+ * `host` 未配置或显式 `'localhost'` 时绑定字面量 127.0.0.1（仅本机回环，安全默认，
+ * 见 normalizeLoopbackBind；空串 host 视同未配置，防 API 直调 `listen('')` 绑定
+ * 全部接口）；显式配置（config.host 或 CLI --host / 裸 --host）按给定地址绑定
+ * （0.0.0.0 开放局域网）。监听失败（端口占用 / 无效地址）抛带处置建议的中文错误，
+ * 由 CLI 统一以非零码退出。
  * `base` 为子路径部署前缀（`config.base`，可选）：
  * - 带 base 前缀的请求剥回产物根相对路径后读文件（`/oaspress/guide/a` →
  *   `outDir/guide/a/index.html`，产物平铺模型，与 GitHub Pages 挂载一致）；
@@ -98,9 +112,10 @@ export async function startPreviewServer(options: {
   // 空串 host 兜底为未配置：API 直调传 '' 时 http listen 会绑定全部接口（node 把
   // 空串视同通配 host），归一成 undefined 走下方安全默认
   const hostOption = options.host === '' ? undefined : options.host
-  // 未配置 host（配置与 --host 都未给）默认绑 127.0.0.1（仅本机回环，与文档口径
-  // 一致：缺省不向局域网暴露）；显式 host 照旧按配置绑定（0.0.0.0 / 具体 IP 均可）
-  const host = hostOption ?? '127.0.0.1'
+  // 回环归一：未配置 host 或显式 'localhost'（配置与 --host 都按此口径）统一绑
+  // 字面量 127.0.0.1（仅本机回环，监听地址确定，与文档一致）；显式 host 照旧按
+  // 给定地址绑定（0.0.0.0 / 具体 IP / ::1 均可）
+  const host = normalizeLoopbackBind(hostOption)
   const hostExplicit = hostOption !== undefined
   const base = options.base
   const noSlash = baseNoSlash(base)

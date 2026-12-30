@@ -13,7 +13,7 @@ import { check } from './helpers'
  * 监听地址（host / --host）实测（tests/host-binding.test.mjs 迁入标准 runner；
  * 自起随机空闲端口的 dev / preview，只杀自己启动的进程）：
  *  1. loadConfig 对 host 的归一（非空 trim / 空白 / 非字符串忽略）；
- *  2. 缺省不配 host、不传 --host：保持默认仅本机绑定，localhost 可访问；
+ *  2. 缺省不配 host、不传 --host：绑定归一为字面量 127.0.0.1（回环 200 可达）；
  *  3. CLI --host 127.0.0.1：绑定 IPv4 回环可访问；
  *  4. CLI --host 0.0.0.0：局域网 IPv4 全链路可达 + 真浏览器交互（经局域网 IP 访问）；
  *  5. 纯 config host（不传 CLI --host）：局域网 IPv4 可达；
@@ -259,8 +259,8 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
         '缺省缺 host',
         (port) => ['dev', '--config', writeTempConfig({ outDir: path.join(tempRoot, 'out-default') }), '--port', String(port)],
         async (entry, port) => {
-          await waitHttpOk(`http://localhost:${port}/`, entry)
-          check('缺省缺 host：http://localhost:<port>/ 可访问（默认行为不变）', true)
+          await waitHttpOk(`http://127.0.0.1:${port}/`, entry)
+          check('缺省缺 host：回环 http://127.0.0.1:<port>/ 200 可访问（缺省绑定归一 127.0.0.1）', true)
           const out = stripAnsi(entry.getOutput())
           check(
             '缺省缺 host：保留原 dev 启动日志行',
@@ -559,8 +559,8 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
       /* ── 9. 端口占用 / 非法 host：友好中文报错 + 非零码退出（不裸崩） ── */
       {
         const port = await findFreePort()
-        // 占位要拦住 dev（'localhost' 在不同机器解析到 ::1 或 127.0.0.1）与 preview
-        // （显式 127.0.0.1）：Windows 上 libuv 设 SO_REUSEADDR，:: 通配不拦具体地址
+        // 占位要拦住 dev（缺省绑定已归一为字面量 127.0.0.1）与 preview（显式
+        // 127.0.0.1）：Windows 上 libuv 设 SO_REUSEADDR，:: 通配不拦具体地址
         // 绑定，因此对 127.0.0.1 与 ::1 各挂一个占位 listener
         const holders = await Promise.all(['127.0.0.1', '::1'].map((address) => new Promise<http.Server>((resolve, reject) => {
           const holder = http.createServer((_req, res) => { res.end('occupied') })

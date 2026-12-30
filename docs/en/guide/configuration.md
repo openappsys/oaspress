@@ -31,7 +31,7 @@ This table covers all 37 `DocsConfig` fields. Fields marked "site-level" are set
 | `locales` | `Record<string, LocaleOption>` | — | Multi-locale config; multi-locale mode requires an explicit `root` key |
 | `contentDir` | `string` | `'.'` | Content directory relative to the config file directory |
 | `outDir` | `string` | `'dist'` | Output directory relative to the config file directory |
-| `host` | `string` | dev `'localhost'` · preview `'127.0.0.1'` | `dev` / `preview` bind address (loopback-only default); CLI `--host` wins |
+| `host` | `string` | `'127.0.0.1'` (explicit `'localhost'` is normalized too) | `dev` / `preview` bind address (loopback-only default); CLI `--host` wins |
 | `siteUrl` | `string` | — | Canonical site origin (trailing slashes stripped). Write the protocol + domain root only; the deployment path prefix is expressed by `base` (never duplicate the path in both) |
 | `base` | `string` | — | Sub-path deployment prefix (site-level), e.g. `'/oaspress/'`; unset means root-path deployment. Leading/trailing slashes are normalized automatically; only in-site path prefixes are accepted — full URLs, `.` / `..` segments, backslashes, control characters, `?` / `#` throw a config error. See "Sub-path deployment (`base`)" below |
 | `llms` | `boolean \| LlmsOptions` | `true` | Emit llms files and per-page `.md` mirrors; `false` disables all |

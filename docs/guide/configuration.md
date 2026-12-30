@@ -31,7 +31,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `locales` | `Record<string, LocaleOption>` | — | 多语言配置；显式含 `root` 键才启用多语言 |
 | `contentDir` | `string` | `'.'` | 内容目录，相对配置文件所在目录 |
 | `outDir` | `string` | `'dist'` | 输出目录，相对配置文件所在目录 |
-| `host` | `string` | dev `'localhost'` · preview `'127.0.0.1'` | dev / preview 监听地址（缺省仅本机回环）；CLI `--host` 优先 |
+| `host` | `string` | `'127.0.0.1'`（显式 `'localhost'` 同样归一） | dev / preview 监听地址（缺省仅本机回环）；CLI `--host` 优先 |
 | `siteUrl` | `string` | — | 站点规范根 URL（末尾斜杠自动去除）。只写协议 + 域名根，部署路径前缀由 `base` 表达（两者不重复写路径） |
 | `base` | `string` | — | 子路径部署前缀（站点级），如 `'/oaspress/'`；缺省为根路径部署。写法自动归一（带 / 不带首尾斜杠等价）；只接受站内路径前缀，完整 URL、`.` / `..` 段、反斜杠、控制字符、`?` / `#` 配置期报错。详见下方「子路径部署 `base`」 |
 | `llms` | `boolean \| LlmsOptions` | `true` | 是否产出 llms 文件与每页 `.md` 镜像；`false` 全关 |

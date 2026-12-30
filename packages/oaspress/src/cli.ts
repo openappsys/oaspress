@@ -27,7 +27,7 @@ const USAGE = `oaspress — 原生、框架无关的文档站框架
   oaspress --help / -h     打印本用法说明
   oaspress --version / -v  打印版本号
 
---host <addr>：监听地址，缺省仅本机回环（dev 'localhost' / preview '127.0.0.1'）；--host 0.0.0.0 或裸 --host 开放局域网访问。
+--host <addr>：监听地址，缺省仅本机回环（dev 与 preview 同口径绑 '127.0.0.1'，显式 'localhost' 同样归一）；--host 0.0.0.0 或裸 --host 开放局域网访问。
 默认在当前目录查找 oaspress.config.ts。未知命令与未知选项直接报错退出（非零退出码并给出 --help 指引），不静默忽略。`
 
 /** 读取包版本号（--version 输出源）：相对模块定位 package.json，读不到回退 'unknown' 不阻断 CLI。 */

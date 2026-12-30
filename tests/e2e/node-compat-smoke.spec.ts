@@ -118,20 +118,26 @@ test.describe('Node 版本兼容冒烟', () => {
       })
       try {
         let devHtml: string | null = null
+        let lastDevProbe: { status: number; text: string } | null = null
         for (let i = 0; i < 40 && devHtml === null; i++) {
-          const r = await fetchOk(`http://localhost:${devPort}/`)
+          const r = await fetchOk(`http://127.0.0.1:${devPort}/`)
+          lastDevProbe = r
           if (r.status === 200 && r.text.includes('<oas-sidenav')) devHtml = r.text
           else await sleep(300)
         }
+        if (devHtml === null) {
+          // 诊断加固（CI 可诊断性）：dev 就绪探针失败时输出最后状态码与 HTML 片段
+          console.error(`[node-compat] dev 就绪探针失败：最后 status=${lastDevProbe?.status}，body 片段=${lastDevProbe?.text.slice(0, 300).replace(/\n/g, ' | ')}`)
+        }
         check('startDevServer：首页 200 且含 SSR 侧栏', devHtml !== null)
-        const guide = await fetchOk(`http://localhost:${devPort}/guide/getting-started`)
+        const guide = await fetchOk(`http://127.0.0.1:${devPort}/guide/getting-started`)
         check('startDevServer：子路由渲染 200', guide.status === 200 && guide.text.includes('快速开始'), `status=${guide.status}`)
       } finally {
         await devServer.close()
         // 验证端口确实释放（轮询到连接失败为止，最多等 5s）
         let portClosed = false
         for (let i = 0; i < 25; i++) {
-          const r = await fetchOk(`http://localhost:${devPort}/`)
+          const r = await fetchOk(`http://127.0.0.1:${devPort}/`)
           if (r.status === 0) { portClosed = true; break }
           await sleep(200)
         }
@@ -142,14 +148,14 @@ test.describe('Node 版本兼容冒烟', () => {
       const previewPort = await findFreePort()
       const previewServer = await startPreviewServer({ distDir: OUT_DIR, port: previewPort })
       try {
-        const r = await fetchOk(`http://localhost:${previewPort}/`)
+        const r = await fetchOk(`http://127.0.0.1:${previewPort}/`)
         check('startPreviewServer：产物首页 200', r.status === 200 && r.text.includes('<oas-sidenav'), `status=${r.status}`)
       } finally {
         previewServer.close()
         previewServer.closeAllConnections?.()
         let previewClosed = false
         for (let i = 0; i < 25; i++) {
-          const r = await fetchOk(`http://localhost:${previewPort}/`)
+          const r = await fetchOk(`http://127.0.0.1:${previewPort}/`)
           if (r.status === 0) { previewClosed = true; break }
           await sleep(200)
         }

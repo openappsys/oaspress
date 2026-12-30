@@ -376,7 +376,7 @@ test.describe('子路径部署（config.base）实测', () => {
       /* ── 断言组 2：preview 浏览器真实交互 ────────────────────────────────── */
       const previewPort = await findFreePort()
       const preview = startLongCli(['preview', '--config', CONFIG_PATH, '--port', String(previewPort)])
-      const previewBase = `http://localhost:${previewPort}`
+      const previewBase = `http://127.0.0.1:${previewPort}`
       await waitUntil(async () => (await fetchOk(`${previewBase}/oaspress/`)).status === 200, { timeoutMs: 30000, label: 'preview server ready under base' })
 
       // 重定向语义
@@ -603,7 +603,7 @@ test.describe('子路径部署（config.base）实测', () => {
       const devPort = await findFreePort()
       const dev = startDevWrapper(devPort, CONFIG_PATH)
       const devPid = dev.child.pid
-      const devBase = `http://localhost:${devPort}`
+      const devBase = `http://127.0.0.1:${devPort}`
       const devReady = await waitUntil(async () => {
         const r = await fetchOk(`${devBase}/oaspress/guide/a`)
         return r.status === 200 && r.text.includes('BASE_A_MARK') ? r : null
