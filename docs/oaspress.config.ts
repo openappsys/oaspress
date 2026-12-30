@@ -83,8 +83,8 @@ export default {
   // 示例站启用 'hover' 便于体验。
   switchTrigger: 'hover',
   // 页脚完全可选：省略 footer（或页面 frontmatter `footer: false`）即不渲染页脚；
-  // 示例站只放站点级文案，避免把“组件演示”这类导航项重复到每页页脚
-  footer: 'oaspress 示例站 · 客户端零框架',
+  // 官网只放站点级文案，避免把“组件演示”这类导航项重复到每页页脚
+  footer: '基于 OASPress 构建 · 客户端零框架运行时',
   // 多语言：key 是 URL 前缀段——root 为默认语言（无前缀，内容取本目录顶层），
   // en 对应 /en/...（内容取 en/ 目录）；每语言可覆盖 title / description /
   // nav / sidebar / footer，缺省回退顶层配置。sidebar / nav 里的链接写相对
@@ -131,7 +131,7 @@ export default {
           ],
         },
       ],
-      footer: 'OASPress example · zero framework runtime',
+      footer: 'Built with OASPress · Zero client framework runtime',
     },
     // RTL 演示：不写 dir，html dir 由 lang 'ar' 自动推导为 rtl
     //（ar 树与 zh / en 全镜像：nav / sidebar 列出该语言真实存在的全部页面）
@@ -175,7 +175,7 @@ export default {
           ],
         },
       ],
-      footer: 'موقع OASPress التوضيحي · بلا أطر عمل على العميل',
+      footer: 'صُنع بواسطة OASPress · بلا أطر عمل على العميل',
       // 界面文案覆写（ui）：内置词表为底（已含阿拉伯语等 17 语种，未收录语言按
       // lang 回落英文），此处键逐个覆盖，缺失键回退内置值。RTL 语言壳层文案按
       // 内置词表呈现，`ui` 可逐项覆写。
