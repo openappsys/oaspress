@@ -36,6 +36,7 @@ import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles } fr
 import { baseNoSlash, withBase } from './base.js'
 import { sweepStaleDevSearchDirs, SEARCH_TEMP_DIR_PREFIX, SEARCH_TEMP_PID_FILE } from './dev-search-sweep.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, packageStylesPath } from './client-plugin.js'
+import { collectPluginClientScripts, collectPluginHead, collectPluginPageHead, collectPluginPublicAssets } from './plugins.js'
 import { resolvePageMetaExtras } from './page-meta.js'
 import {
   buildLlmsFullTxt,
@@ -60,7 +61,7 @@ import {
   resolveVersionRoute,
   versionFileRoute,
 } from './versions.js'
-import type { DocsConfig, DocsPluginContext, RenderedPage } from './types.js'
+import type { DocsConfig, OaspressPluginContext, RenderedPage } from './types.js'
 
 /**
  * 请求 URL → 解码后的 pathname；畸形 `%` 序列（decodeURIComponent 抛 URIError）
@@ -234,6 +235,11 @@ async function createSiteViteServer(
       const highlighter = await createHighlighterFor(collectLanguages(mdSources))
       const pipeline = new MarkdownPipeline(highlighter, config)
 
+      // 插件全站 head（构建期常量，每页复用）与静态资产清单（dev 中间件服务）；
+      // plugins 为空时两者皆空、中间件直通（零开销）
+      const pluginHead = collectPluginHead(config.plugins)
+      const pluginAssets = collectPluginPublicAssets(config.plugins)
+
       // dev 首帧样式：/docs.css = @oas-ui/theme token css + 可选皮肤层（fallback /
       // skins / glass，theme 包提供则依次拼接，缺省跳过）+ 包内基线样式 +
       // 可选站点 assets/site.css（纯覆写层，缺失跳过不报错）。
@@ -322,13 +328,16 @@ async function createSiteViteServer(
           const versionConfig = buildVersionConfigView(config, versionHit.item)
           if (versionConfig === null) return null
           let page: RenderedPage
+          // per-page env：markdown 页贯穿管线（插件 markdownIt 置标存活到渲染后），
+          // .html 页空 env（插件置标不发生，pageHead 按「无标记」口径不注入）
+          const pageEnv: Record<string, unknown> = {}
           if (file.endsWith('.html')) {
             page = renderCustomHtmlPage(await readFile(file, 'utf8'), route, versionConfig, locale)
           } else {
-            page = pipeline.render(await readFile(file, 'utf8'), route, locale)
+            page = pipeline.render(await readFile(file, 'utf8'), route, locale, pageEnv)
           }
           const assets: PageAssets = devPageAssets()
-          const pluginCtx: DocsPluginContext = { config, configDir: ctx.configDir, route }
+          const pluginCtx: OaspressPluginContext = { config, configDir: ctx.configDir, route }
           const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
           // 版本页面包屑 / 品牌链接指向版本首页（版本目录里有对应 index 才覆写，防死链）
           const homeFileRoute = locale.prefix === '' ? '/' : `/${locale.prefix.slice(1)}`
@@ -346,6 +355,8 @@ async function createSiteViteServer(
               searchReady: config.search !== false,
               searchDev: config.search !== false,
               pageMeta: resolvePageMetaExtras(config, ctx.configDir, file),
+              pluginHead,
+              pluginPageHead: collectPluginPageHead(config.plugins, pageEnv),
               extraHead,
               homeHrefOverride: homeExists ? homeCandidate : undefined,
               versionDropdown: await versionDropdownFor(route),
@@ -371,15 +382,17 @@ async function createSiteViteServer(
           }
         }
         let page: RenderedPage
+        // per-page env（与版本页 / build 同口径）
+        const pageEnv: Record<string, unknown> = {}
         if (file.endsWith('.html')) {
           page = renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
         } else {
-          page = pipeline.render(await readFile(file, 'utf8'), route, locale)
+          page = pipeline.render(await readFile(file, 'utf8'), route, locale, pageEnv)
         }
         const assets: PageAssets = devPageAssets()
         // 插件钩子（与 build 全链路一致）：transformHead → renderLayout 注入 head
         // → transformHtml；ctx.configDir 用当代配置目录（热重载后闭包随代更新）
-        const pluginCtx: DocsPluginContext = { config, configDir: ctx.configDir, route }
+        const pluginCtx: OaspressPluginContext = { config, configDir: ctx.configDir, route }
         const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
         const html = await runTransformHtmlHooks(
           renderLayout({
@@ -397,6 +410,8 @@ async function createSiteViteServer(
             searchReady: config.search !== false,
             searchDev: config.search !== false,
             pageMeta: resolvePageMetaExtras(config, ctx.configDir, file),
+            pluginHead,
+            pluginPageHead: collectPluginPageHead(config.plugins, pageEnv),
             extraHead,
             versionDropdown: await versionDropdownFor(route),
           }),
@@ -411,7 +426,7 @@ async function createSiteViteServer(
         const t = effectiveUiStrings(locales[0]!)
         const assets: PageAssets = devPageAssets()
         // 404 页同样过插件钩子：ctx.route 固定 '/404'（与 build 口径一致）
-        const pluginCtx: DocsPluginContext = { config, configDir: ctx.configDir, route: '/404' }
+        const pluginCtx: OaspressPluginContext = { config, configDir: ctx.configDir, route: '/404' }
         const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
         return runTransformHtmlHooks(
           renderLayout({
@@ -438,6 +453,10 @@ async function createSiteViteServer(
               `<p class="docs-404-text">${t.notFoundText}</p>`,
               `<p><a href="${withBase(config.base, '/')}">${t.backHome}</a></p>`,
             ].join('\n'),
+            // 插件 head：全站 head 注入（与 build 的 404 同口径）；404 无
+            // markdown 渲染 env（空对象 → pageHead 按「无标记」口径不注入）
+            pluginHead,
+            pluginPageHead: collectPluginPageHead(config.plugins, {}),
             extraHead,
           }),
           config.plugins,
@@ -492,7 +511,8 @@ async function createSiteViteServer(
             ? renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
             : pipeline.render(await readFile(file, 'utf8'), route, locale)
           // 索引副本不带脚本资源（爬虫只读 HTML 正文与声明式属性）；
-          // 这里刻意不跑插件 transformHead / transformHtml：本 renderLayout 仅产出
+          // 这里刻意不跑插件 transformHead / transformHtml，也不注入插件
+          // head（pluginHead / pluginPageHead）：本 renderLayout 仅产出
           // dev 搜索索引的内部 HTML 副本（写临时目录供 Pagefind 爬取建索引用），
           // 不是返回给用户的响应——用户页面走上方 renderRoute / notFoundHtml 已过
           // 钩子；给索引副本再注入横幅等装饰只会污染搜索摘要，无收益。
@@ -660,6 +680,79 @@ async function createSiteViteServer(
           res.statusCode = 500
           res.setHeader('Content-Type', 'text/plain; charset=utf-8')
           res.end(`样式合成失败：${error instanceof Error ? error.message : String(error)}`)
+        })
+      }
+
+      // 插件静态资产（publicAssets）：dev 下按请求直接从 from 目录读文件，
+      // 与 build「拷贝到产物根 to 子路径」同 URL 口径（/<to>/*）；no-store 与
+      // pagefind 中间件同策略（进程内直读磁盘，无需缓存协商）。plugins 为空
+      // 时直通零开销。挂在 base 剥前缀之后——带 base 部署时请求已还原为核心路径。
+      const PLUGIN_ASSET_MIME: Record<string, string> = {
+        '.css': 'text/css; charset=utf-8',
+        '.js': 'text/javascript; charset=utf-8',
+        '.mjs': 'text/javascript; charset=utf-8',
+        '.html': 'text/html; charset=utf-8',
+        '.json': 'application/json; charset=utf-8',
+        '.txt': 'text/plain; charset=utf-8',
+        '.xml': 'application/xml; charset=utf-8',
+        '.svg': 'image/svg+xml',
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.gif': 'image/gif',
+        '.webp': 'image/webp',
+        '.ico': 'image/x-icon',
+        '.woff': 'font/woff',
+        '.woff2': 'font/woff2',
+        '.ttf': 'font/ttf',
+        '.otf': 'font/otf',
+        '.map': 'application/json; charset=utf-8',
+      }
+      const pluginAssetsMiddleware: Connect.NextHandleFunction = (req, res, next) => {
+        if (req.method !== 'GET' || pluginAssets.length === 0) {
+          next()
+          return
+        }
+        const pathname = decodeRequestPathname(req.url ?? '/')
+        if (pathname === null) {
+          res.statusCode = 400
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+          res.end('Bad Request')
+          return
+        }
+        const hit = pluginAssets.find(({ to }) => pathname === `/${to}` || pathname.startsWith(`/${to}/`))
+        if (hit === undefined) {
+          next()
+          return
+        }
+        void (async () => {
+          // 剥 `/<to>/` 前缀得到相对路径；防目录穿越：解析结果必须落在 from 目录内
+          const rel = pathname.slice(`/${hit.to}`.length + 1)
+          const base = path.resolve(ctx.configDir, hit.from)
+          const filePath = path.resolve(base, rel)
+          if (filePath !== base && !filePath.startsWith(base + path.sep)) {
+            res.statusCode = 403
+            res.end('Forbidden')
+            return
+          }
+          try {
+            const data = await readFile(filePath)
+            const ext = path.extname(filePath).toLowerCase()
+            res.setHeader('Content-Type', PLUGIN_ASSET_MIME[ext] ?? 'application/octet-stream')
+            res.setHeader('Cache-Control', 'no-store')
+            res.end(data)
+          } catch {
+            res.statusCode = 404
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+            res.end('plugin asset not found')
+          }
+        })().catch(() => {
+          // 兜底捕获任何意外异常，绝不产生未处理拒绝（Node 下未处理拒绝会终止 dev 进程）
+          if (!res.writableEnded) {
+            res.statusCode = 500
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+            res.end('Internal Server Error')
+          }
         })
       }
 
@@ -1012,6 +1105,7 @@ async function createSiteViteServer(
 
       // configureServer 函数体内注册 = 前置中间件：抢在 Vite 内部静态文件服务之前
       devServer.middlewares.use(basePrefixMiddleware)
+      devServer.middlewares.use(pluginAssetsMiddleware)
       devServer.middlewares.use(docsCssMiddleware)
       devServer.middlewares.use(discoveryMiddleware)
       devServer.middlewares.use(searchIndexMiddleware)
@@ -1044,7 +1138,7 @@ async function createSiteViteServer(
     // 缺省 'localhost' 的双栈解析（Linux 容器里 127.0.0.1 / ::1 不确定，与探测跨
     // 地址不回退会让 CI 连接失败）
     server: { port, strictPort: true, host },
-    plugins: [sitePlugin, createClientPlugin({ contentDir })],
+    plugins: [sitePlugin, createClientPlugin({ contentDir, clientScripts: collectPluginClientScripts(config.plugins) })],
   })
 }
 

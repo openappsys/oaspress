@@ -3,15 +3,8 @@
  * 注意：配置经 Vite loadConfigFromFile 打包加载，支持标准 TypeScript 与本地相对模块 import。
  */
 import type { DocsConfig } from 'oaspress'
-import katexPluginImport from '@vscode/markdown-it-katex'
-
-// @vscode/markdown-it-katex 是 TS 编译的 CJS（exports.default = fn）：Node ESM import
-// 拿到的是整个 exports 对象，真函数在其 .default 上——不解包会报 plugin.apply is not a function
-const katexPlugin =
-  typeof katexPluginImport === 'function'
-    ? katexPluginImport
-    : ((katexPluginImport as unknown as { default?: typeof katexPluginImport }).default ??
-      katexPluginImport)
+import { katex } from 'oaspress-plugin-katex'
+import { mermaid } from 'oaspress-plugin-mermaid'
 
 export default {
   title: 'OASPress',
@@ -37,37 +30,11 @@ export default {
   // 社交分享图（public/ 下的静态资源）：写入每页 og:image / twitter:image，
   // twitter:card 升级 summary_large_image；有 siteUrl 时站内相对路径转绝对 URL
   ogImage: '/og-image.jpg',
-  // markdown 管线扩展：KaTeX 数学公式（SSR 零客户端 JS）+ Mermaid 图表（SSR 占位、
-  // 客户端按需渲染）。本钩子在框架全部内置规则（含内置 fence 高亮渲染器）之后执行，
-  // 覆写安全；接入教程见 /guide/diagrams-math。
-  markdown: {
-    config(md) {
-      // KaTeX：$...$ 行内 / $$...$$ 块级在构建期渲染为静态 HTML（katex.renderToString），
-      // 公式页客户端零公式 JS；语法错误默认 throwOnError，构建期即拦截不带病上线
-      md.use(katexPlugin)
-
-      // Mermaid：保存框架内置 fence 渲染器（Shiki 高亮），非 mermaid 围栏原样回落。
-      // 用标准 renderer rule 签名逐参转发（markdown-it 15 的 env 参数类型带索引签名
-      // 约束，从 md 实例现场拼参数会 typecheck 失败）
-      const defaultFence = md.renderer.rules.fence
-      md.renderer.rules.fence = (tokens, idx, options, env, self) => {
-        const token = tokens[idx]!
-        const lang = token.info.trim().split(/\s+/)[0] ?? ''
-        if (lang !== 'mermaid' || !defaultFence) {
-          return defaultFence
-            ? defaultFence(tokens, idx, options, env, self)
-            : self.renderToken(tokens, idx, options)
-        }
-        // 源码转义后内联进占位 div：无 JS 时显示可读源码文本，客户端渲染后替换为 <svg>。
-        // 围栏行可写 alt="替代文本"（如 ```mermaid alt="登录判断流程图"），经 data-alt 传给
-        // 渲染脚本注入 svg <title>（axe svg-img-alt 要求 role="img" 有替代文本）
-        const source = md.utils.escapeHtml(token.content)
-        const altMatch = /(?:^|\s)alt="([^"]*)"/.exec(token.info)
-        const altAttr = altMatch ? ` data-alt="${md.utils.escapeHtml(altMatch[1]!)}"` : ''
-        return `<div class="mermaid"${altAttr}>${source}</div>\n`
-      }
-    },
-  },
+  // 官方插件包一行接入：Mermaid 图表（SSR 占位、客户端按需渲染、暗色跟随、svg
+  // 无障碍标题）+ KaTeX 公式（构建期 SSR 零客户端 JS、公式页自动注入样式、katex
+  // 资产由插件包自动供给）。插件的 markdownIt 钩子在站点 markdown 配置之后执行；
+  // 接入教程见 /guide/diagrams-math，包内实现见各包 README
+  plugins: [mermaid(), katex()],
   nav: [
     { text: '首页', link: '/' },
     { text: '指南', link: '/guide/getting-started' },

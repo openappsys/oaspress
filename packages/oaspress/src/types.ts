@@ -345,7 +345,7 @@ export interface MarkdownPipelineConfig {
 /**
  * 生命周期钩子的上下文（`transformHead` / `transformHtml` 共用）。
  */
-export interface DocsPluginContext {
+export interface OaspressPluginContext {
   /** 站点生效配置（归一后）。 */
   config: DocsConfig
   /** 配置文件所在目录。 */
@@ -361,7 +361,7 @@ export interface DocsPluginContext {
  * `buildEnd` 钩子的上下文：仅在 `oaspress build` 全部产物落盘且死链检查
  * 通过后触发一次（dev 不触发）。
  */
-export interface DocsPluginBuildEndContext {
+export interface OaspressPluginBuildEndContext {
   /** 站点生效配置（归一后）。 */
   config: DocsConfig
   /** 配置文件所在目录。 */
@@ -432,35 +432,80 @@ export interface VersionsConfig {
 }
 
 /**
- * 站点生命周期插件（`DocsConfig.plugins` 数组项）：按数组顺序串行执行。
+ * 站点插件（`DocsConfig.plugins` 数组项）：内容能力钩子与生命周期钩子的**唯一**
+ * 扩展契约——npm 包导出契约对象（或工厂返回契约对象）与站点内联对象走同一数组，
+ * 按数组顺序串行执行。执行顺序与语义：
  *
- * - `transformHead` / `transformHtml` 在 build 与 dev 全链路一致生效
- *   （dev 修改插件函数体保存会触发热重载）；
- * - `buildEnd` 仅 `oaspress build` 触发，dev 不触发；
- * - 某个插件抛错 → 构建失败（exit 1），错误信息含插件名（`name` 缺省用
- *   `plugin-<序号>` 占位，序号从 0 开始）与原始原因。
+ * 1. **markdown 管线**：`markdownIt` 在站点 `markdown.config` 之后、首次渲染之前
+ *    按 plugins 数组序执行（可注册插件 / 覆写规则——排在用户配置之后，插件的覆写生效）；
+ * 2. **head 组装（每页）**：`config.head` → plugins[].`head`（全站静态）→
+ *    plugins[].`pageHead(env)`（按需动态）→ plugins[].`transformHead` →
+ *    frontmatter `head`（声明式 head 在编程钩子之前，transformHead 保有最终调整机会）；
+ * 3. **客户端 bundle**：基线样式 → plugins[].`clientScripts`（保序去重）→
+ *    站点入口（默认 boot 或自定义 assets/client.ts）；
+ * 4. **静态资产（build）**：Vite `public/` 拷贝之后整目录拷贝 `publicAssets`，
+ *    目标文件冲突直接报错不静默覆盖；dev 下由中间件按同一 `to` 路径直接服务。
+ * 5. **生命周期**：`transformHead` / `transformHtml` 在 build 与 dev 全链路一致
+ *    生效（dev 修改插件函数体保存会触发热重载）；`buildEnd` 仅 `oaspress build` 触发。
+ *
+ * 某个插件抛错 → 构建失败（exit 1），错误信息含插件名（`name` 缺省用
+ * `plugin-<序号>` 占位，序号从 0 开始）与原始原因。
  */
-export interface DocsPlugin {
-  /** 插件名（出错时报错信息定位用；缺省报错用 `plugin-<序号>` 占位）。 */
+export interface OaspressPlugin {
+  /** 插件名（devWarn / 报错信息定位用；可选，缺省报错用 `plugin-<序号>` 占位）。 */
   name?: string
   /**
-   * 返回追加到 `<head>` 的标签列表（可 async）。渲染位置在配置级 `head`
-   * 之后、页级 frontmatter `head` 之前；返回值经 head 白名单清洗与 script
-   * 内容防闭合转义；非 script 标签 SPA 换页自动同步、script 不重复执行。
+   * markdown-it 扩展：在站点 `markdown.config` 之后、渲染之前执行（按 plugins
+   * 数组序）；可 `md.use(插件)` 注册插件或覆写 `md.renderer.rules`。插件可在
+   * core 规则里给 `state.env` 置标（如「本页含公式」），配合 `pageHead`
+   * 实现「公式页才注入 CSS」——env 对象由框架按页创建、贯穿整次渲染并存活到
+   * 渲染之后。
    */
-  transformHead?(ctx: DocsPluginContext): HeadTag[] | undefined | void | Promise<HeadTag[] | undefined | void>
+  markdownIt?: (md: MarkdownIt) => void
+  /**
+   * 客户端脚本（包内模块说明符，如 `'math-pkg/dist/client.js'`）：构建期并入
+   * client bundle（dev 同口径），跨插件保序去重；排在站点入口之前加载。
+   * 无相关内容的页面是否零额外请求由脚本自身 no-op 保证（loader 形态——脚本
+   * 启动时探测页面特征，无命中不产生 DOM / 网络副作用）。
+   */
+  clientScripts?: string[]
+  /** 全站 head 标签（元组形态，同 `config.head` 白名单清洗），每页注入。 */
+  head?: HeadTag[]
+  /**
+   * 按需 head：每次页面渲染后框架以该页 env 调用（`null` / `undefined` /
+   * 非数组返回值视为本页不注入；返回值经 head 白名单清洗）。典型搭配：
+   * `markdownIt` 插件给 env 置标，本钩子按标记决定是否加载资产。
+   * 渲染位置在 plugins[].`head` 之后、plugins[].`transformHead` 之前。
+   */
+  pageHead?: (env: Record<string, unknown>) => HeadTag[] | null | undefined
+  /**
+   * 静态资产：构建期把 `from` 目录（相对配置文件目录解析，或绝对路径）整目录
+   * 拷贝到产物根的 `to` 子路径（`to` 归一化去首尾斜杠，拒绝 `..` 段 / 反斜杠）；
+   * 目标文件已存在（与 `public/` 产物或其他插件冲突）时报错不静默覆盖。
+   * dev server 由中间件按同一 `to` 路径直接服务 `from` 目录（无需拷贝）。
+   */
+  publicAssets?: Array<{ from: string; to: string }>
+  /**
+   * 返回追加到 `<head>` 的标签列表（可 async）。渲染位置在配置级 `head` 与
+   * plugins[].`head` / `pageHead` 之后、页级 frontmatter `head` 之前；返回值经
+   * head 白名单清洗与 script 内容防闭合转义；非 script 标签 SPA 换页自动同步、
+   * script 不重复执行。
+   */
+  transformHead?(ctx: OaspressPluginContext): HeadTag[] | undefined | void | Promise<HeadTag[] | undefined | void>
   /**
    * 接收完整 HTML 返回新 HTML（可 async）。返回非字符串视为不变更；
    * 按 plugins 数组顺序串行执行。build 下发生在写文件与死链检查之前——
    * 插件注入的内部 `<a>` 链接同样被默认死链检查覆盖。
    */
-  transformHtml?(html: string, ctx: DocsPluginContext): string | void | Promise<string | void>
+  transformHtml?(html: string, ctx: OaspressPluginContext): string | void | Promise<string | void>
   /**
    * 仅 `oaspress build` 全部产物落盘且死链检查通过后执行一次（dev 不触发），
    * 适合产出 RSS / 附加静态文件；抛错使构建失败（exit 非零）。
    */
-  buildEnd?(ctx: DocsPluginBuildEndContext): void | Promise<void>
+  buildEnd?(ctx: OaspressPluginBuildEndContext): void | Promise<void>
 }
+
+/** 兼容别名：`plugins` 数组项统一为 `OaspressPlugin` 后保留的旧类型名（纯类型，结构完全一致，0.1.0 生命周期插件对象天然兼容）。 */
 
 /** oaspress.config.ts 的 default 导出类型。 */
 export interface DocsConfig {
@@ -710,12 +755,15 @@ export interface DocsConfig {
    */
   markdown?: MarkdownPipelineConfig
   /**
-   * 站点生命周期插件数组（按顺序串行执行；站点级，不按语言分别覆写）：
+   * 站点插件数组（`OaspressPlugin[]`，按顺序串行执行；站点级，不按语言分别覆写）：
+   * 内容能力钩子（`markdownIt` / `clientScripts` / `head` / `pageHead(env)` /
+   * `publicAssets`）与生命周期钩子（`transformHead` / `transformHtml` / `buildEnd`）
+   * 同一数组同一契约，npm 包契约对象与站点内联对象混排均可。
    * - `transformHead(ctx)`：返回追加到 `<head>` 的标签（`HeadTag[]`，可 async），
-   *   渲染位置在配置级 `head` 之后、页级 frontmatter `head` 之前；返回值经
-   *   head 白名单清洗（tag 限 meta / link / style / script + 属性名白名单）与
-   *   script 内容防闭合转义。非 script 标签带同步标记，SPA 换页随新页 HTML
-   *   自动同步；script 仅页面首次直接加载时执行一次，换页不重复注入、不重复执行。
+   *   渲染位置在配置级 `head` 与插件静态 / 按需 head 之后、页级 frontmatter `head`
+   *   之前；返回值经 head 白名单清洗（tag 限 meta / link / style / script + 属性名
+   *   白名单）与 script 内容防闭合转义。非 script 标签带同步标记，SPA 换页随新页
+   *   HTML 自动同步；script 仅页面首次直接加载时执行一次，换页不重复注入、不重复执行。
    * - `transformHtml(html, ctx)`：接收完整 HTML 返回新 HTML（可 async；返回
    *   非字符串视为不变更），按数组顺序串行执行。build 与 dev 全链路一致生效
    *   （dev 下 SPA 换页 / 内容热更新重新 fetch 页面 HTML 时同样已应用）；
@@ -729,9 +777,10 @@ export interface DocsConfig {
    * `plugin-<序号>` 占位，序号从 0 开始）与原始原因。dev 下修改插件函数体
    * 保存会自动触发热重载（函数型配置不走 JSON 相等的去重判断）。
    * 与 `markdown.config` 的分工：markdown-it 插件走 `markdown.config`，
-   * HTML / head / 构建收尾扩展走 `plugins`。
+   * HTML / head / 构建收尾与内容能力扩展走 `plugins`（内容能力钩子的完整
+   * 语义见 `OaspressPlugin`）。
    */
-  plugins?: DocsPlugin[]
+  plugins?: OaspressPlugin[]
   /**
    * 多版本文档（站点级，第 36 个配置字段）：历史版本以本地内容目录（`dir` +
    * `prefix`）或外链（`href`）共存，顶栏版本徽标升级为版本切换下拉（当前项

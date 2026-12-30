@@ -154,21 +154,31 @@ function normalizeMarkdown(raw: unknown): DocsConfig['markdown'] | undefined {
 }
 
 /**
- * 生命周期插件数组归一：非数组 → undefined；数组项须为普通对象，浅构造
- * 新对象只保留非空 `name` 字符串与三个钩子的函数引用（白名单逐字段构造会
- * 丢弃函数型字段，这里显式保留引用，绝不做深拷贝抹函数）；既无 name 也无
- * 任何钩子的空插件跳过；全部非法 / 空数组返回 undefined（与其余可选字段
- * 「未配置不设键」的归一口径一致）。
+ * 站点插件数组归一（唯一扩展契约：生命周期钩子 + 内容能力钩子同一数组）：
+ * 非数组 → undefined；数组项须为普通对象，浅构造新对象只保留白名单字段——
+ * `name` 非空字符串、八个钩子（transformHead / transformHtml / buildEnd /
+ * markdownIt / pageHead）与数据字段（head / clientScripts / publicAssets）
+ * 保留函数 / 数据引用，绝不做深拷贝抹函数；既无 name 也无任何字段能力的
+ * 空插件跳过；全部非法 / 空数组返回 undefined（与其余可选字段「未配置不设键」
+ * 的归一口径一致）。
+ * 内容能力字段校验（配置加载期抛错定位，绝不静默放行）：
+ * - `head` 走 `normalizeHeadTags` 与 `config.head` 同一白名单清洗（非法项静默丢弃）；
+ * - `clientScripts` 非数组 → 抛错；数组只保留非空字符串项（保序）；
+ * - `publicAssets` 非数组 / 元素缺 `from` / `to` 非法 → 抛错；`to` 归一化去
+ *   首尾斜杠后逐段校验（拒绝 `..` / `.` / 反斜杠 / 空段——防产物根之外的路径逃逸）。
+ * 抛错信息以 `plugins[<序号>]` 定位，name 非空时附带插件名。
  */
 function normalizePlugins(raw: unknown): DocsConfig['plugins'] | undefined {
   if (!Array.isArray(raw)) return undefined
   const out: NonNullable<DocsConfig['plugins']> = []
-  for (const entry of raw) {
+  for (let index = 0; index < raw.length; index++) {
+    const entry = raw[index]
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
     const record = entry as Record<string, unknown>
     const plugin: NonNullable<DocsConfig['plugins']>[number] = {}
     const name = nonEmptyString(record.name)
     if (name !== undefined) plugin.name = name
+    const label = name ?? `plugin-${index}`
     if (typeof record.transformHead === 'function') {
       plugin.transformHead = record.transformHead as NonNullable<DocsConfig['plugins']>[number]['transformHead']
     }
@@ -178,16 +188,84 @@ function normalizePlugins(raw: unknown): DocsConfig['plugins'] | undefined {
     if (typeof record.buildEnd === 'function') {
       plugin.buildEnd = record.buildEnd as NonNullable<DocsConfig['plugins']>[number]['buildEnd']
     }
+    if (typeof record.markdownIt === 'function') {
+      plugin.markdownIt = record.markdownIt as NonNullable<DocsConfig['plugins']>[number]['markdownIt']
+    }
+    if (typeof record.pageHead === 'function') {
+      plugin.pageHead = record.pageHead as NonNullable<DocsConfig['plugins']>[number]['pageHead']
+    }
+    const head = normalizeHeadTags(record.head)
+    if (head !== undefined) plugin.head = head
+    if (record.clientScripts !== undefined) {
+      if (!Array.isArray(record.clientScripts)) {
+        throw new Error(
+          `plugins[${index}]（${label}）的 clientScripts 必须是字符串数组，收到 ${safeDescribe(record.clientScripts)}`,
+        )
+      }
+      const scripts = record.clientScripts.filter(
+        (item): item is string => typeof item === 'string' && item.trim() !== '',
+      )
+      if (scripts.length > 0) plugin.clientScripts = scripts
+    }
+    if (record.publicAssets !== undefined) {
+      if (!Array.isArray(record.publicAssets)) {
+        throw new Error(
+          `plugins[${index}]（${label}）的 publicAssets 必须是数组，收到 ${safeDescribe(record.publicAssets)}`,
+        )
+      }
+      const assets: NonNullable<DocsConfig['plugins']>[number]['publicAssets'] = []
+      for (const item of record.publicAssets) {
+        if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+          throw new Error(`plugins[${index}]（${label}）的 publicAssets 数组项必须是 { from, to } 对象`)
+        }
+        const { from, to } = item as { from?: unknown; to?: unknown }
+        if (typeof from !== 'string' || from.trim() === '') {
+          throw new Error(
+            `plugins[${index}]（${label}）的 publicAssets[].from 必须是非空字符串（资产目录，相对配置文件目录或绝对路径）`,
+          )
+        }
+        const toNormalized = normalizePublicAssetTo(to, `plugins[${index}]（${label}）`)
+        assets.push({ from: from.trim(), to: toNormalized })
+      }
+      if (assets.length > 0) plugin.publicAssets = assets
+    }
     if (
       plugin.name !== undefined ||
       plugin.transformHead !== undefined ||
       plugin.transformHtml !== undefined ||
-      plugin.buildEnd !== undefined
+      plugin.buildEnd !== undefined ||
+      plugin.markdownIt !== undefined ||
+      plugin.pageHead !== undefined ||
+      plugin.head !== undefined ||
+      plugin.clientScripts !== undefined ||
+      plugin.publicAssets !== undefined
     ) {
       out.push(plugin)
     }
   }
   return out.length > 0 ? out : undefined
+}
+
+/**
+ * publicAssets `to` 归一化：去首尾斜杠后逐段校验——非空段、无 `.` / `..` 段、
+ * 不含反斜杠（Windows 路径分隔符一律拒绝，产物路径只认正斜杠）。非法值抛错
+ * （带插件定位与原始值），绝不静默放行防产物根外路径逃逸。
+ */
+function normalizePublicAssetTo(to: unknown, source: string): string {
+  if (typeof to !== 'string') {
+    throw new Error(`${source} 的 publicAssets[].to 必须是字符串子路径（如 'math' / 'vendor/katex'），收到 ${safeDescribe(to)}`)
+  }
+  const trimmed = to.replace(/^\/+|\/+$/g, '')
+  if (
+    trimmed === '' ||
+    to.includes('\\') ||
+    trimmed.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
+  ) {
+    throw new Error(
+      `${source} 的 publicAssets[].to 必须是相对产物根的子路径（如 'math' / 'vendor/katex'；去首尾斜杠后不得含 .. / . / 空段 / 反斜杠），收到 ${safeDescribe(to)}`,
+    )
+  }
+  return trimmed
 }
 
 export interface LoadedConfig {
@@ -341,7 +419,9 @@ export function normalizeUserConfig(raw: unknown): DocsConfig & { title: string 
     ignoreDeadLinks: normalizeIgnoreDeadLinks(user.ignoreDeadLinks),
     // markdown 管线扩展：options 布尔清洗，config 函数引用原样保留
     markdown: normalizeMarkdown(user.markdown),
-    // 生命周期插件数组：逐项浅构造保留函数引用（name 缺失且无任何钩子的空插件跳过）
+    // 站点插件数组（唯一扩展契约）：白名单浅构造保留函数与数据引用；内容能力
+    // 字段（head 清洗 / clientScripts / publicAssets 形态）非法抛错定位，
+    // 生命周期钩子字段保持 0.1.0 口径（非函数忽略、空插件跳过）
     plugins: normalizePlugins(user.plugins),
     // 多版本文档：非对象 / items 非法形态静默未启用；item 级非法（dir/href 二选一、
     // prefix 与 locale 冲突或重复）在配置早期抛清晰中文错误。纯数据输出，JSON 去重比较不受影响

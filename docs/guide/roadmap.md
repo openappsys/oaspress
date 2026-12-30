@@ -40,7 +40,7 @@ description: 当前里程碑的明确不做项、已知限制全清单与后续�
 - 从其他文档站一键迁移的转换 CLI（含兼容 shim）；
 - 独立的 `create-oaspress` 脚手架分发包（当前 `oaspress init` 已内置，此项可延后）；
 - 托管 SaaS / 评论 / 协作编辑：非目标（商业路线不做）；
-- **图表与数学的官方接入范式**（Mermaid 流程图、KaTeX 公式）：走 `markdown.config` 轻量配方起步、不破坏零客户端运行时，视真实需求再升级内置预设；
+- **图表与数学**（Mermaid 流程图、KaTeX 公式）：已提供官方插件包（`oaspress-plugin-mermaid` / `oaspress-plugin-katex`），装包加一行 `plugins` 即得——Mermaid 客户端按需渲染不破坏零运行时，KaTeX 构建期 SSR 零客户端 JS；指南见 /guide/diagrams-math；
 - **换肤体验**：oas-ui Design Token（CSS 变量）透明化 + 「5 分钟换肤」快速指南（当前已支持 token 覆写与站点样式注入，缺的是上手路径）。
 
 **发版节奏**：0.1.x 线持续补丁与小幅增强，按真实用户反馈推进到 v1.0；本页与 CHANGELOG 随每个版本更新。

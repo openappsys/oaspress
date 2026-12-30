@@ -50,8 +50,19 @@ This table covers all 37 `DocsConfig` fields. Fields marked "site-level" are set
 | `lastUpdated` | `boolean` | `false` | Show a "last updated" time (last git commit of the source file); silently hidden outside a git repository |
 | `ignoreDeadLinks` | `boolean \| string[]` | `false` | Build-time internal dead-link check (on by default; dead links fail the `build` with a per-link list of source page / href / reason); `true` skips the check entirely; a string array is an exemption list (exact match against the full href or its path part, a trailing `*` makes it a prefix match, e.g. `'/archive/*'`) |
 | `markdown` | `{ options?, config? }` | — | Markdown pipeline extension (site-level): `options.html` / `options.linkify` override the underlying markdown-it flags (both default `true`); `config(md)` registers custom markdown-it plugins or overrides renderer rules (runs after all built-in rules). Editing the `config` function body in `dev` reloads automatically — see "Markdown pipeline extension" below |
-| `plugins` | `DocsPlugin[]` | — | Site lifecycle plugin array (site-level, executed serially in array order): `transformHead` / `transformHtml` run identically in `dev` and `build`; `buildEnd` runs only once in `oaspress build` after all artifacts are written and the dead-link check passes (never in `dev`). A throwing hook fails the build with an error that names the plugin and the cause; editing plugin function bodies in `dev` reloads automatically — see "Plugins and lifecycle hooks" below |
+| `plugins` | `OaspressPlugin[]` | — | Site plugin array (the single extension contract, site-level, executed serially in array order): lifecycle hooks `transformHead` / `transformHtml` run identically in `dev` and `build`; `buildEnd` runs only once in `oaspress build` after all artifacts are written and the dead-link check passes (never in `dev`); content-capability hooks `markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets` plug into the same array. A throwing hook fails the build with an error that names the plugin and the cause; editing plugin function bodies in `dev` reloads automatically — see "Plugins and lifecycle hooks" below |
 | `versions` | `VersionsConfig` | — | Multi-version docs (site-level): local versions `{ label, prefix, dir, sidebar? }` or external links `{ label, href }` (`dir` and `href` are mutually exclusive). Upgrades the top-bar version badge into a version switcher dropdown; version prefixes sit after the locale prefix (`/v0.1/...`, `/en/v0.1/...`); when unset the plain `version` badge behavior is preserved unchanged — see "Multi-version docs (`versions`)" below |
+
+## Choosing an extension mechanism: `markdown.config` / `plugins`
+
+oaspress's extension channels have non-overlapping responsibilities; they compose freely:
+
+| I want to… | Use | Form |
+| --- | --- | --- |
+| Wire an existing markdown-it plugin (new syntax, custom render rules) | `markdown.config(md)` | In-config hook, site-managed |
+| Add content capabilities or lifecycle extensions in one line (diagrams, math, head / HTML / post-build artifacts) | `plugins: [...]` | Contract objects exported from npm packages or inline site objects (`OaspressPlugin`), mixed in one array |
+
+How they relate: `plugins` is the **single** extension contract — content-capability hooks (`markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets`) and lifecycle hooks (`transformHead` / `transformHtml` / `buildEnd`) share one array, from npm packages or inline objects alike; `markdown.config` is the lower-level direct markdown-it channel for lightweight cases that only touch markdown rendering. Head injection order: config-level `head` → plugin static `head` → plugin per-page `pageHead` → `transformHead` → page frontmatter `head`. Official plugins: see [Diagrams & Math](/guide/diagrams-math).
 
 ## Markdown pipeline extension
 
@@ -91,9 +102,9 @@ order**; all three hooks are optional — a plugin is a plain object with an opt
 `name` and hook functions:
 
 ```ts
-import type { DocsConfig, DocsPlugin } from 'oaspress'
+import type { DocsConfig, OaspressPlugin } from 'oaspress'
 
-const analytics: DocsPlugin = {
+const analytics: OaspressPlugin = {
   name: 'analytics', // used to locate errors; unnamed plugins fall back to plugin-<index> (from 0)
   // Return tags appended to <head> (may be async); rendered after the site-level
   // `head` and before the page-level frontmatter `head`
@@ -106,7 +117,7 @@ const analytics: DocsPlugin = {
   },
 }
 
-const banner: DocsPlugin = {
+const banner: OaspressPlugin = {
   name: 'banner',
   // Receives the full HTML and returns new HTML (may be async; a non-string return is a no-op)
   transformHtml(html, ctx) {
@@ -116,7 +127,7 @@ const banner: DocsPlugin = {
   },
 }
 
-const feed: DocsPlugin = {
+const feed: OaspressPlugin = {
   name: 'feed',
   // Runs only once in `oaspress build` after all artifacts are written and the
   // dead-link check passes (never in dev)
@@ -167,12 +178,16 @@ Behavior notes:
   `</main>`); persistent nodes outside the body shell skeleton are outside the
   sync scope and are only guaranteed for full page loads.
 - **Normalization rules**: non-arrays are ignored; array items must be plain
-  objects — only a non-empty `name` and the three hook function references are
-  kept; an entry with no `name` and no hooks at all is skipped.
+  objects — whitelisted shallow construction keeps hook function references and
+  `head` / `clientScripts` / `publicAssets` data as-is; an entry with no `name`
+  and no hook or capability field at all is skipped. Invalid content-capability
+  fields (bad `clientScripts` / `publicAssets` shapes) fail config loading with
+  an index- and name-positioned error.
 - **Division of labor vs `markdown.config`**: markdown-it plugins / renderer rule
   overrides (the markdown source → body HTML pipeline) belong in
-  `markdown.config(md)`; extensions to the final HTML / head / build output belong
-  in `plugins`. Both can coexist.
+  `markdown.config(md)`; extensions to the final HTML / head / build output and
+  content capabilities (client scripts, static assets) belong in `plugins`. Both
+  can coexist.
 
 ## Page frontmatter
 

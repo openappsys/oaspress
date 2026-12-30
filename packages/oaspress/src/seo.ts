@@ -108,6 +108,8 @@ export interface SeoHeadInput {
   description: string
   /** hreflang alternates（多语言且配置 siteUrl 时由调用方算好绝对链接）。 */
   alternates?: Array<{ hreflang: string; href: string }>
+  /** 页面所在 locale 的 lang（og:locale 用；缺省回退 config.lang）。 */
+  lang?: string
   /**
    * 该页 markdown 镜像 href（调用方知道真实源文件时传入，按源文件相对路径，
    * 如目录式路由 `/components` 源自 `components/index.md` → `/components/index.md`）。
@@ -167,6 +169,16 @@ export function renderSeoHead(input: SeoHeadInput): string {
   lines.push('  <meta property="og:type" content="website">')
   lines.push(`  <meta property="og:site_name" content="${escapeXml(config.title)}">`)
   lines.push(`  <meta property="og:title" content="${escapeXml(pageTitle)}">`)
+  // og:locale（OG 协议标准：language_TERRITORY，BCP47 的连字符形态转下划线）与
+  // og:locale:alternate（其余语言）——多语言站点的 Open Graph 标配（同 hreflang 数据源）
+  const ogLocale = (input.lang ?? config.lang ?? 'en').replace(/-/g, '_')
+  lines.push(`  <meta property="og:locale" content="${escapeXml(ogLocale)}">`)
+  for (const alternate of input.alternates ?? []) {
+    if (alternate.hreflang === 'x-default') continue
+    lines.push(
+      `  <meta property="og:locale:alternate" content="${escapeXml(alternate.hreflang.replace(/-/g, '_'))}">`,
+    )
+  }
   if (description) {
     lines.push(`  <meta property="og:description" content="${escapeXml(description)}">`)
   }

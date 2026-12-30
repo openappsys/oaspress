@@ -14,6 +14,7 @@ import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar
 import { withBase } from './base.js'
 import { buildSearchIndex } from './search-index.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, userClientEntryPath } from './client-plugin.js'
+import { collectPluginClientScripts, collectPluginHead, collectPluginPageHead, copyPluginPublicAssets } from './plugins.js'
 import { resolvePageMetaExtras } from './page-meta.js'
 import { collectDeadLinks } from './dead-links.js'
 import { findScriptSrcMatches, rewriteScriptSrc } from './page-scripts.js'
@@ -331,10 +332,12 @@ export async function buildSite(options: {
   const highlighter = await createHighlighterFor(collectLanguages([...mdSources.values()]))
   const pipeline = new MarkdownPipeline(highlighter, config)
 
-  const pages: Array<{ route: string; rendered: RenderedPage; versionConfig?: DocsConfig & { title: string } }> = []
+  const pages: Array<{ route: string; rendered: RenderedPage; env: Record<string, unknown>; versionConfig?: DocsConfig & { title: string } }> = []
   const mdSourceByRoute = new Map<string, { source: string; file: string }>()
   // 页面源文件路径（.md 与 .html 都记录）：「编辑此页 / 最后更新」按源文件解析
   const sourceFileByRoute = new Map<string, string>()
+  // 插件全站 head：构建期算一次，每页复用（plugins[].head，见 collectPluginHead）
+  const pluginHead = collectPluginHead(config.plugins)
   for (const file of files) {
     const route = routeFromPath(contentDir, file, localeDirKeys)
     const locale = localeForRoute(locales, route)
@@ -343,11 +346,17 @@ export async function buildSite(options: {
       pages.push({
         route,
         rendered: renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale),
+        // 自定义 HTML 页不经过 markdown 管线：插件 markdownIt 置标不发生，
+        // env 为空对象（pageHead 收到空 env，按「无标记」口径决定不注入）
+        env: {},
       })
     } else {
       const source = mdSources.get(file) ?? ''
       mdSourceByRoute.set(route, { source, file })
-      pages.push({ route, rendered: pipeline.render(source, route, locale) })
+      // per-page env：贯穿本次渲染（插件 markdownIt 可置标），渲染后
+      // 持有给 plugins[].pageHead 按页收集 head
+      const env: Record<string, unknown> = {}
+      pages.push({ route, rendered: pipeline.render(source, route, locale, env), env })
     }
   }
   // 主站页面清单（llms.txt / llms-full.txt / .md 镜像只聚焦当前主版本内容）
@@ -365,10 +374,12 @@ export async function buildSite(options: {
       const locale = localeForRoute(locales, route)
       sourceFileByRoute.set(route, file)
       versionPrefixByRoute.set(route, version.prefix)
+      // 版本页与主站页同口径：markdown 页走管线（env 置标存活），.html 页空 env
+      const env: Record<string, unknown> = {}
       const rendered = file.endsWith('.html')
         ? renderCustomHtmlPage(await readFile(file, 'utf8'), route, versionConfig, locale)
-        : pipeline.render(mdSources.get(file) ?? '', route, locale)
-      pages.push({ route, rendered, versionConfig })
+        : pipeline.render(mdSources.get(file) ?? '', route, locale, env)
+      pages.push({ route, rendered, env, versionConfig })
     }
   }
   const localeRoutes = groupRoutesByLocale(
@@ -395,7 +406,8 @@ export async function buildSite(options: {
     root: contentDir,
     base: './',
     appType: 'custom',
-    plugins: [createClientPlugin({ contentDir })],
+    // 插件客户端脚本并入虚拟入口（dev 同口径；跨插件已保序去重）
+    plugins: [createClientPlugin({ contentDir, clientScripts: collectPluginClientScripts(config.plugins) })],
     build: {
       outDir,
       emptyOutDir: true,
@@ -405,6 +417,11 @@ export async function buildSite(options: {
       },
     },
   })
+  // 插件静态资产拷贝：Vite build（含 public/ 拷贝）之后整目录拷到同一产物根
+  // （emptyOutDir 清空与 public 拷贝都发生在 build 内部，此刻落盘安全）；
+  // 目标文件冲突抛错不静默覆盖。放在死链检查之前，页面引用的插件资产
+  // 不会被误报为死链
+  await copyPluginPublicAssets(config.plugins, configDir, outDir)
 
   const manifest = await consumeManifest(outDir)
   const entry = findClientManifestEntry(manifest)
@@ -492,7 +509,7 @@ export async function buildSite(options: {
     dropdownCache.set(route, data)
     return data
   }
-  const writePage = async (page: { route: string; rendered: RenderedPage; versionConfig?: DocsConfig & { title: string } }): Promise<void> => {
+  const writePage = async (page: { route: string; rendered: RenderedPage; env: Record<string, unknown>; versionConfig?: DocsConfig & { title: string } }): Promise<void> => {
     const rel = relPrefix(page.route)
     const locale = localeForRoute(locales, page.route)
     const pageConfig = page.versionConfig ?? config
@@ -534,6 +551,9 @@ export async function buildSite(options: {
         searchReady: config.search !== false,
         // 编辑此页 / 最后更新（按源文件解析；404 页不传）
         pageMeta: resolvePageMetaExtras(config, configDir, sourceFileByRoute.get(page.route)),
+        // 插件 head：全站（构建期算一次）+ 按需（该页 env 置标收集）
+        pluginHead,
+        pluginPageHead: collectPluginPageHead(config.plugins, page.env),
         extraHead,
         homeHrefOverride,
         versionDropdown: versionDropdownFor(page.route),
@@ -598,6 +618,10 @@ export async function buildSite(options: {
         `<p class="docs-404-text">${t404.notFoundText}</p>`,
         `<p><a href="${withBase(config.base, '/')}">${t404.backHome}</a></p>`,
       ].join('\n'),
+      // 插件 head：全站 head 照常注入；404 无 markdown 渲染 env（空对象，
+      // 插件未置标 → pageHead 按「无标记」口径通常不注入）
+      pluginHead,
+      pluginPageHead: collectPluginPageHead(config.plugins, {}),
       extraHead: extraHead404,
     }),
     config.plugins,

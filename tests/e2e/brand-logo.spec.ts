@@ -456,10 +456,22 @@ test.describe('品牌图标（config.logo）全链路', () => {
       const cname = fs.readFileSync(path.join(ROOT, 'docs', 'public', 'CNAME'), 'utf8')
       check("组4 docs/public/CNAME trim() === 'oaspress.dev'", cname.trim() === 'oaspress.dev', JSON.stringify(cname))
       check('组4 CNAME 单行无回车符（LF 结尾、无 BOM）', !cname.includes('\r') && !cname.trim().includes('\n') && cname.charCodeAt(0) !== 0xfeff)
-      const ogPng = fs.readFileSync(path.join(ROOT, 'docs', 'public', 'og-image.png'))
-      check('组4 og-image.png 为 PNG（魔数）', ogPng.length > 8 && ogPng[0] === 0x89 && ogPng.toString('ascii', 1, 4) === 'PNG')
-      check('组4 og-image.png 宽 1200（PNG IHDR 大端 int32）', ogPng.readUInt32BE(16) === 1200, String(ogPng.readUInt32BE(16)))
-      check('组4 og-image.png 高 630', ogPng.readUInt32BE(20) === 630, String(ogPng.readUInt32BE(20)))
+      const ogJpg = fs.readFileSync(path.join(ROOT, 'docs', 'public', 'og-image.jpg'))
+      check('组4 og-image.jpg 为 JPEG（SOI 魔数 FFD8）', ogJpg.length > 4 && ogJpg[0] === 0xff && ogJpg[1] === 0xd8)
+      // JPEG 尺寸解析：扫描 SOF0-SOF15 标记段（大端 uint16 高/宽）； og 图为 1200×630
+      const jpegSize = (buf: Buffer): { w: number; h: number } | null => {
+        for (let i = 2; i + 9 < buf.length; i++) {
+          if (buf[i] !== 0xff) continue
+          const marker = buf[i + 1]!
+          if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+            return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) }
+          }
+        }
+        return null
+      }
+      const ogSize = jpegSize(ogJpg)
+      check('组4 og-image.jpg 宽 1200', ogSize?.w === 1200, JSON.stringify(ogSize))
+      check('组4 og-image.jpg 高 630', ogSize?.h === 630, JSON.stringify(ogSize))
       const exampleConfig = fs.readFileSync(path.join(ROOT, 'docs', 'oaspress.config.ts'), 'utf8')
       check("组4 示例站配置含 logo: '/logo.svg'（dogfood 开启）", exampleConfig.includes("logo: '/logo.svg'"))
     } finally {

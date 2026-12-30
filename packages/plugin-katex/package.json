@@ -1,0 +1,61 @@
+{
+  "name": "oaspress-plugin-katex",
+  "version": "0.1.0",
+  "description": "oaspress 官方 KaTeX 插件：公式构建期 SSR（客户端零公式 JS）、公式页自动注入样式、katex 资产自动供给",
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "author": "zandy <znadyo@gmail.com>",
+  "keywords": [
+    "oaspress",
+    "oaspress-plugin",
+    "katex",
+    "math",
+    "latex",
+    "markdown",
+    "documentation"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openappsys/oaspress.git",
+    "directory": "packages/plugin-katex"
+  },
+  "homepage": "https://oaspress.dev",
+  "bugs": {
+    "url": "https://github.com/openappsys/oaspress/issues"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.0.0 || >=26.0.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc && node scripts/copy-assets.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@vscode/markdown-it-katex": "^1.1.2",
+    "katex": "^0.16"
+  },
+  "peerDependencies": {
+    "oaspress": ">=0.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "markdown-it": "^15.2.1",
+    "oaspress": "workspace:*",
+    "typescript": "~7.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -50,8 +50,19 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `lastUpdated` | `boolean` | `false` | 显示「最后更新」时间（源文件 git 最后提交时间）；非 git 环境静默不显示 |
 | `ignoreDeadLinks` | `boolean \| string[]` | `false` | 构建期内部死链检查（默认开启，死链让 `build` 失败并逐条列出源页 / 链接 / 原因）；`true` 完全跳过；字符串数组为豁免名单（精确匹配完整 href 或路径部分，尾部 `*` 为前缀匹配，如 `'/archive/*'`） |
 | `markdown` | `{ options?, config? }` | — | markdown 管线扩展（站点级）：`options.html` / `options.linkify` 覆盖底层 markdown-it 基础开关（缺省均为 `true`）；`config(md)` 钩子注册自定义 markdown-it 插件或覆写渲染规则（在框架全部内置规则之后执行）。dev 下修改 `config` 函数体保存自动重建重载生效，见下方「markdown 管线扩展」 |
-| `plugins` | `DocsPlugin[]` | — | 站点生命周期插件数组（站点级，按数组顺序串行执行）：`transformHead` / `transformHtml` 在 build 与 dev 全链路一致生效，`buildEnd` 仅 `oaspress build` 死链检查通过后执行一次（dev 不触发）。钩子抛错使构建失败且错误信息定位到插件名与原因；dev 下修改插件函数体保存自动热重载。见下方「插件与生命周期钩子」 |
+| `plugins` | `OaspressPlugin[]` | — | 站点插件数组（唯一扩展契约，站点级，按数组顺序串行执行）：生命周期钩子 `transformHead` / `transformHtml` 在 build 与 dev 全链路一致生效，`buildEnd` 仅 `oaspress build` 死链检查通过后执行一次（dev 不触发）；内容能力钩子 `markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets` 同一数组接入。钩子抛错使构建失败且错误信息定位到插件名与原因；dev 下修改插件函数体保存自动热重载。见下方「插件与生命周期钩子」 |
 | `versions` | `VersionsConfig` | — | 多版本文档（站点级）：本地版本 `{ label, prefix, dir, sidebar? }` 或外链 `{ label, href }`（`dir` 与 `href` 二选一）。顶栏版本徽标升级为版本切换下拉；版本前缀在语言前缀之后（`/v0.1/...`、`/en/v0.1/...`）；未配置时保持原 `version` 徽标行为不变。见下方「多版本文档（versions）」 |
+
+## 扩展机制怎么选：`markdown.config` / `plugins`
+
+oaspress 的扩展通道职责互不重叠、可同时使用：
+
+| 我想…… | 用哪个 | 形态 |
+| --- | --- | --- |
+| 挂 markdown-it 生态的现成插件（新增语法、改渲染规则） | `markdown.config(md)` | 配置内钩子，站点自管 |
+| 一行接入内容能力或生命周期扩展（图表、公式、head / HTML / 构建收尾） | `plugins: [...]` | npm 包导出的契约对象或站点内联对象（`OaspressPlugin`），同一数组混排 |
+
+两者关系：`plugins` 是**唯一**扩展契约——内容能力钩子（`markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets`）与生命周期钩子（`transformHead` / `transformHtml` / `buildEnd`）走同一数组，npm 包与内联对象均可；`markdown.config` 是更低层的 markdown-it 直改通道，适合只动 markdown 渲染的轻场景。head 注入次序：配置级 `head` → 插件静态 `head` → 插件按需 `pageHead` → `transformHead` → 页级 frontmatter `head`。官方插件见[图表与数学公式](/guide/diagrams-math)。
 
 ## markdown 管线扩展
 
@@ -88,9 +99,9 @@ markdown: {
 插件就是一个带可选 `name` 与钩子函数的普通对象：
 
 ```ts
-import type { DocsConfig, DocsPlugin } from 'oaspress'
+import type { DocsConfig, OaspressPlugin } from 'oaspress'
 
-const analytics: DocsPlugin = {
+const analytics: OaspressPlugin = {
   name: 'analytics', // 报错定位用；缺省报错用 plugin-<序号> 占位（序号从 0 开始）
   // 返回追加到 <head> 的标签（可 async）；渲染在配置级 head 之后、页级 frontmatter head 之前
   transformHead(ctx) {
@@ -102,7 +113,7 @@ const analytics: DocsPlugin = {
   },
 }
 
-const banner: DocsPlugin = {
+const banner: OaspressPlugin = {
   name: 'banner',
   // 接收完整 HTML 返回新 HTML（可 async；返回非字符串视为不变更）
   transformHtml(html, ctx) {
@@ -112,7 +123,7 @@ const banner: DocsPlugin = {
   },
 }
 
-const feed: DocsPlugin = {
+const feed: OaspressPlugin = {
   name: 'feed',
   // 仅 oaspress build 全部产物落盘且死链检查通过后执行一次（dev 不触发）
   async buildEnd(ctx) {
@@ -154,11 +165,13 @@ export default {
   script 仅首次直接加载执行一次。`transformHtml` 注入的节点建议放进 `<head>` 或
   `main.docs-content` 内部（换页同步范围，如上例插在 `</main>` 之前），body 壳
   骨架之外的常驻节点不在同步范围内，仅整页直载一致。
-- **归一规则**：非数组忽略；数组项须为普通对象，只保留非空 `name` 与三个钩子的
-  函数引用；既无 `name` 也无任何钩子的空插件跳过。
+- **归一规则**：非数组忽略；数组项须为普通对象，白名单浅构造（钩子函数与
+  `head` / `clientScripts` / `publicAssets` 数据引用原样保留）；既无 `name`
+  也无任何钩子或能力字段的空插件跳过。内容能力字段非法（`clientScripts` /
+  `publicAssets` 形态错误）配置加载期抛错并带序号与插件名定位。
 - **与 `markdown.config` 的分工**：markdown-it 插件 / 渲染规则覆写（改 markdown
-  源 → 正文 HTML 的管线）走 `markdown.config(md)`；产出 HTML / head / 构建收尾的
-  扩展走 `plugins`。两者可并存。
+  源 → 正文 HTML 的管线）走 `markdown.config(md)`；产出 HTML / head / 构建收尾
+  与内容能力（客户端脚本、静态资产等）的扩展走 `plugins`。两者可并存。
 
 ## Frontmatter 页面元信息
 

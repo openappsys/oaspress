@@ -194,15 +194,15 @@ importers:
         specifier: 2.7.3
         version: 2.7.3
     devDependencies:
-      '@vscode/markdown-it-katex':
-        specifier: ^1.1.2
-        version: 1.1.2
-      mermaid:
-        specifier: ^13.0.0
-        version: 13.0.0
       oaspress:
         specifier: workspace:*
         version: link:../packages/oaspress
+      oaspress-plugin-katex:
+        specifier: workspace:*
+        version: link:../packages/plugin-katex
+      oaspress-plugin-mermaid:
+        specifier: workspace:*
+        version: link:../packages/plugin-mermaid
       typescript:
         specifier: ~7.1.2
         version: 7.1.2
@@ -246,6 +246,47 @@ importers:
       '@types/node':
         specifier: ^26.0.0
         version: 26.6.12
+      typescript:
+        specifier: ~7.1.2
+        version: 7.1.2
+
+  packages/plugin-katex:
+    dependencies:
+      '@vscode/markdown-it-katex':
+        specifier: ^1.1.2
+        version: 1.1.2
+      katex:
+        specifier: ^0.16
+        version: 0.16.47
+    devDependencies:
+      '@types/node':
+        specifier: ^26.0.0
+        version: 26.6.12
+      markdown-it:
+        specifier: ^15.2.1
+        version: 15.2.1
+      oaspress:
+        specifier: workspace:*
+        version: link:../oaspress
+      typescript:
+        specifier: ~7.1.2
+        version: 7.1.2
+
+  packages/plugin-mermaid:
+    dependencies:
+      mermaid:
+        specifier: ^13.0.0
+        version: 13.0.0
+    devDependencies:
+      '@types/node':
+        specifier: ^26.0.0
+        version: 26.6.12
+      markdown-it:
+        specifier: ^15.2.1
+        version: 15.2.1
+      oaspress:
+        specifier: workspace:*
+        version: link:../oaspress
       typescript:
         specifier: ~7.1.2
         version: 7.1.2

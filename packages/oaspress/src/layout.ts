@@ -323,11 +323,23 @@ export interface LayoutInput extends RenderedPage {
   pageMeta?: { editLinkHref?: string; lastUpdatedMs?: number }
   /**
    * 插件 `transformHead` 产出的额外 head 标签（`DocsConfig.plugins`）。
-   * 渲染位置在配置级 `head` 之后、页级 frontmatter `head` 之前；
-   * 复用 scope='config' 的同步标记（`data-oas-head-config`），SPA 换页时
-   * 非 script 标签自动同步、script 不重复执行。
+   * 渲染位置在配置级 `head` 与插件静态 / 按需 head 之后、页级 frontmatter
+   * `head` 之前；复用 scope='config' 的同步标记（`data-oas-head-config`），
+   * SPA 换页时非 script 标签自动同步、script 不重复执行。
    */
   extraHead?: HeadTag[]
+  /**
+   * 插件全站 head（plugins[].head 合并，scope='config'）。渲染位置紧跟
+   * 配置级 `head` 之后、插件按页 head 之前（声明式 head 在编程钩子之前，
+   * plugins[].transformHead 保有最终调整机会）。
+   */
+  pluginHead?: HeadTag[]
+  /**
+   * 插件按需 head（plugins[].pageHead(env) 合并，scope='page'）。渲染位置在
+   * 插件全站 head 之后、plugins[].transformHead 之前；SPA 换页随新页 head
+   * 自动同步（非 script 替换、script 不重复执行）。
+   */
+  pluginPageHead?: HeadTag[]
   /**
    * 面包屑根节点与品牌链接（sidebar-first 骨架）的链接覆写。多版本站点的
    * 版本页传「版本首页路由」（如 `/v0.1`、`/en/v0.1`），面包屑首项与品牌
@@ -1016,6 +1028,7 @@ export function renderLayout(input: LayoutInput): string {
     route,
     pageTitle,
     description: input.description || effectiveDescription(locale, config),
+    lang: locale.lang,
     markdownHref: input.markdownHref,
     noindex: input.noindex,
     breadcrumbs: crumbs.length > 0 ? crumbs : undefined,
@@ -1023,12 +1036,22 @@ export function renderLayout(input: LayoutInput): string {
       ? hreflangAlternates(locales, locale, route, input.localeRoutes, siteUrl, base)
       : [],
   })
-  // 自定义 head 标签：站点级在前、插件级居中（transformHead 产出，复用 config
-  // scope 标记）、页级在后（都带 data-oas-head 标记，SPA 换页同步非 script
-  // 标签；script 仅页面首次直接加载时执行，见 README 安全规则）；
-  // 子路径部署下 link[href] / script[src] 的站内绝对地址统一套 base 前缀
+  // 自定义 head 标签组装次序（最小惊讶原则：声明式全站 head 在前、动态/编程钩子
+  // 居中、页级最具体在后）：
+  // ① 站点级 config.head（scope='config'）
+  // ② 插件全站 head（plugins[].head，scope='config'——与 config.head 同为
+  //    全站静态声明，紧跟其后）
+  // ③ 插件按需 head（plugins[].pageHead(env)，scope='page'——按页动态生成）
+  // ④ 插件编程钩子 extraHead（transformHead 产出，scope='config'——编程钩子在
+  //    声明式 head 之后执行，保有最终追加/调整机会）
+  // ⑤ 页级 frontmatter head（scope='page'——最具体，优先级最高）
+  // 全部带 data-oas-head 标记，SPA 换页同步非 script 标签（script 仅页面首次
+  // 直接加载时执行，见 README 安全规则）；子路径部署下 link[href] /
+  // script[src] 的站内绝对地址统一套 base 前缀
   const customHeadHtml = [
     renderHeadTags(headTagsWithBase(config.head, base), 'config'),
+    renderHeadTags(headTagsWithBase(input.pluginHead, base), 'config'),
+    renderHeadTags(headTagsWithBase(input.pluginPageHead, base), 'page'),
     renderHeadTags(headTagsWithBase(input.extraHead, base), 'config'),
     renderHeadTags(headTagsWithBase(input.head, base), 'page'),
   ]

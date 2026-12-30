@@ -1,6 +1,8 @@
 name: Release npm
 
-# 发布 oaspress 框架包到 npm registry（npm 2026 发布认证规则 + 发布前 CI 门禁口径）：
+# 发布本仓全部可发布包到 npm registry（oaspress 主包 + plugin-mermaid / plugin-katex
+# 两个官方插件包，共 3 包；发布顺序与幂等清单的单一事实源在 scripts/publish-packages.mjs；
+# npm 2026 发布认证规则 + 发布前 CI 门禁口径）：
 # - tag 触发（唯一正式发布通道）：verify-quality 先校验 tag 指向的提交在同仓库 CI（ci.yml）
 #   有 completed+success 记录（fail closed：无记录 / pending / failure / 异 SHA 一律不放行），
 #   publish 再校验「tag v<版本> 解析到已验证提交 + 与 packages/oaspress/package.json version 一致」，
@@ -53,7 +55,7 @@ jobs:
       actions: read # 查询 CI run 状态的最小权限
     steps:
       - name: Checkout oaspress
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 同 SHA 完整 CI 全绿校验（判定矩阵见 scripts/release-check.mjs）
         env:
@@ -78,7 +80,7 @@ jobs:
       # 固定验证通过的提交（github.sha）：tag 若在验证后被移动，后续 tag=HEAD 校验会失败
       # 而不是发布到另一提交；fetch-depth: 0 完整历史：tag 解引用（v<版本>^{commit}）需要全部 tag
       - name: Checkout oaspress
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -104,13 +106,18 @@ jobs:
         with:
           body_path: release-notes.md
 
+      # pnpm/action-setup v6：显式 version 输入仍受支持（v6 支持 pnpm ≤12，12.5.1 显式锁定不变）
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 12.5.1
 
+      # setup-node v7：node-version / registry-url / package-manager-cache 参数语义均不变；
+      # 发布 job 保持关闭自动依赖缓存（package-manager-cache: false）——持有发布凭证的 job
+      # 不做依赖缓存，降低 cache 投毒风险；v7 移除的 dummy NODE_AUTH_TOKEN 回退不影响
+      # OIDC 发布（Trusted Publishing 不经 NODE_AUTH_TOKEN）
       - name: Setup Node & latest npm CLI
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24.x'
           registry-url: 'https://registry.npmjs.org'
@@ -122,10 +129,14 @@ jobs:
           npm install -g npm@latest
           npm --version
 
-      - name: Install, build & typecheck oaspress
+      # 发布产物就绪：主包与两个插件包都必须先构建出 dist（npm pack/publish 只收
+      # files 清单内的文件，缺 dist 的包会打出空 tarball）；typecheck（pnpm -r）覆盖全部 workspace 包
+      - name: Install, build & typecheck all publishable packages
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter oaspress build
+          pnpm --filter oaspress-plugin-mermaid build
+          pnpm --filter oaspress-plugin-katex build
           pnpm typecheck
 
       # 手动模式包版本自检（tag 模式的版本/一致性校验由上方 release-check 承担）
@@ -150,25 +161,13 @@ jobs:
       - name: Example site build smoke
         run: pnpm --filter oaspress-example build
 
-      - name: Pack tarball (dry run, no registry write)
+      # 三包逐目录 npm pack --dry-run 演练（零 registry 写入），清单与顺序由脚本维护
+      - name: Pack tarballs (dry run, no registry write)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run' }}
-        working-directory: packages/oaspress
-        run: |
-          npm pack --dry-run
+        run: node scripts/publish-packages.mjs --pack-dry-run
 
-      # 发布幂等：npm 已存在同版本则跳过后续发布（中途失败如 provenance 校验重跑不会 403）
-      - name: Skip publish if version already exists on npm
-        id: npm-version-check
-        working-directory: packages/oaspress
-        run: |
-          NAME=$(node -p "require('./package.json').name")
-          VERSION=$(node -p "require('./package.json').version")
-          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
-            echo "版本 $NAME@$VERSION 已存在于 npm registry——跳过发布（幂等重跑防护）"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
+      # （幂等已下放 scripts/publish-packages.mjs：逐包查同版本已存在则跳过，
+      # 旧的单包 npm-version-check 步随多包发布移除——三包各自幂等，单一 skip 输出不再适用）
 
       # stage 模式使用 GAT（granular token，Packages 读写权限，无需开启 bypass 2FA）写入暂存区；
       # 若 Secret NPM_TOKEN 未配置而包已配好允许 stage 的 OIDC trust，npm CLI 也会自动尝试 OIDC stage
@@ -180,8 +179,9 @@ jobs:
         run: npm stage publish
 
       # OIDC 模式不传 NODE_AUTH_TOKEN：npm CLI 自动检测 GitHub Actions OIDC 身份并交换短效发布 token
-      # （GitHub Release 已在本 job 前段创建——说明页先落袋，npm 失败重跑只补发本步）
-      - name: Publish via OIDC Trusted Publisher (npm publish)
-        if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'oidc')) && steps.npm-version-check.outputs.skip != 'true' }}
-        working-directory: packages/oaspress
-        run: npm publish --access public
+      # （GitHub Release 已在本 job 前段创建——说明页先落袋，npm 失败重跑只补发本步）。
+      # 多包幂等发布：顺序主包在前（插件 peer 依赖主包）、各包同版本已存在则跳过、
+      # 任一包失败立即非零退出并标明包名
+      - name: Publish via OIDC Trusted Publisher (multi-package, idempotent)
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'oidc') }}
+        run: node scripts/publish-packages.mjs

@@ -1,10 +1,7 @@
 ---
 title: المخططات والصيغ الرياضية
-description: الوصفة الرسمية لدمج مخططات Mermaid (تحميل على العميل عند الحاجة) والصيغ الرياضية KaTeX (تصيير SSR وقت البناء، بلا JavaScript على العميل) — وهذه الصفحة نفسها مثال حيّ
+description: الإضافات الرسمية لمخططات Mermaid (تحميل على العميل عند الحاجة) والصيغ الرياضية KaTeX (تصيير SSR وقت البناء، بلا JavaScript على العميل) — وهذه الصفحة نفسها مثال حيّ
 head:
-  - - link
-    - rel: stylesheet
-      href: /katex/katex.min.css
   - - style
     - {}
     - |
@@ -23,10 +20,10 @@ head:
 
 # المخططات والصيغ الرياضية
 
-وعد oaspress بـ«صفر إطار عمل على العميل» لا يستثني المحتوى الغني، والدمج الرسمي يأتي بشكلين:
+وعد oaspress بـ«صفر إطار عمل على العميل» لا يستثني المحتوى الغني، وهناك إضافتان رسميتان تُدمجان بسطر واحد:
 
-- **مخططات Mermaid ← تحميل على العميل عند الحاجة**: تصيّر SSR حاوية نائبة (div) مع شيفرة المصدر مهرَّبة ومضمَّنة؛ سكربت العميل يُحمَّل فقط في الصفحات التي تشير إليه، ومحرّك mermaid يُقسَّم عبر `import()` الديناميكي ويُجلب عند أول تصيير — فيبقى وعد الصفر-تشغيل سليمًا؛
-- **صيغ KaTeX ← SSR وقت البناء**: تُصيَّر الصيغ أثناء `build` إلى HTML وCSS ساكنين (مع مخرجات MathML لإمكانية الوصول) عبر إضافة markdown-it — فتحمل الصفحات **صفر JavaScript للصيغ**، وهي الصيغة المثلى للصفر-تشغيل.
+- **`oaspress-plugin-mermaid` ← تحميل على العميل عند الحاجة**: تصيّر SSR حاوية نائبة (div) مع شيفرة المصدر مهرَّبة ومضمَّنة؛ سكربت التصيير مُضمَّن في حزمة العميل (<3KB حجمه، ويلتعمل بلا أي أثر في الصفحات بلا مخططات)، ومحرّك mermaid يُقسَّم عبر `import()` الديناميكي ويُجلب عند أول تصيير — فيبقى وعد الصفر-تشغيل سليمًا؛
+- **`oaspress-plugin-katex` ← SSR وقت البناء**: تُصيَّر الصيغ أثناء `build` إلى HTML وCSS ساكنين (مع مخرجات MathML لإمكانية الوصول) — فتحمل الصفحات **صفر JavaScript للصيغ**، وهي الصيغة المثلى للصفر-تشغيل؛ الأنماط تُحقن تلقائيًا في صفحات الصيغ فقط، وملفات katex تُوفَّر من الإضافة نفسها.
 
 هذه الصفحة نفسها مثال حيّ مُصيَّر بالوصفة ذاتها: المخططان والصيغتان أدناه من تطبيق هذا الموقع الفعلي (dogfooding).
 
@@ -70,173 +67,43 @@ $$
 | --- | --- | --- |
 | وقت التصيير | على العميل عند الحاجة (وقت التشغيل) | SSR وقت البناء (مرة واحدة) |
 | سبب الشكل | الناتج SVG معقد؛ توليده على العميل يحافظ على تتبّع الوضع الداكن والتفاعلات المستقبلية | الناتج تنضيد ساكن حتمي؛ إنجازه مرة واحدة وقت البناء هو الأرخص، والصفحة بلا JavaScript للصيغ |
-| وعد الصفر-تشغيل | متوافق: سكربت الدخول <3KB يُحمَّل في الصفحات المشيرة فقط، وESM الخاص بـ mermaid يُقسَّم ويُجلب وقت التشغيل | الأفضل: CSS فقط وخطوط تُحمَّل عند الحاجة |
-| الصفحات بلا مخططات / صيغ | صفر طلبات | صفر طلبات |
+| وعد الصفر-تشغيل | متوافق: سكربت التصيير (<3KB حجمه) مضمَّن في حزمة العميل (يلتعمل في الصفحات بلا مخططات)، وESM الخاص بـ mermaid يُقسَّم ويُجلب وقت التشغيل | الأفضل: CSS فقط وخطوط تُحمَّل عند الحاجة، وفي صفحات الصيغ فقط |
+| الصفحات بلا مخططات / صيغ | صفر طلبات مخططات | صفر طلبات |
 | نمط الفشل | تدهور وقت التشغيل (تحذير + إبقاء نص المصدر، لا تنكسر الصفحة) | اعتراض وقت البناء (خطأ الصياغة يُفشل البناء، فلا يُنشر شيء معطوب) |
 
-## الخطوة 1: تثبيت الاعتماديات
+## الإعداد: تثبيت الإضافتين وسطر plugins واحد
 
 ```sh
-pnpm add mermaid
-pnpm add @vscode/markdown-it-katex
+pnpm add oaspress-plugin-mermaid oaspress-plugin-katex
 ```
 
-حزمة `katex` نفسها اعتمادية للإضافة ولا تحتاج تثبيتًا منفصلًا. الإصدارات المُتحقَّق منها: mermaid 13.0.0 و‏@vscode/markdown-it-katex 1.1.2 (يجلب katex ^0.16.4).
-
-## الخطوة 2: تسجيل الإضافة وسياج mermaid (في `oaspress.config.ts`)
-
-تُنفَّذ `markdown.config(md)` **بعد** كل القواعد المدمجة (بما فيها مُصيِّر تظليل الشيفرات المدمج)، لذا فالتجاوز آمن. وهذا هو التطبيق نفسه المستخدم في هذا الموقع حرفيًا:
-
 ```ts
-import type { DocsConfig } from 'oaspress'
-import katexPluginImport from '@vscode/markdown-it-katex'
-
-// @vscode/markdown-it-katex is TS-compiled CJS (exports.default = fn):
-// a Node ESM import yields the whole exports object; the real function sits on .default
-const katexPlugin =
-  typeof katexPluginImport === 'function'
-    ? katexPluginImport
-    : ((katexPluginImport as unknown as { default?: typeof katexPluginImport }).default ??
-      katexPluginImport)
+// oaspress.config.ts
+import { mermaid } from 'oaspress-plugin-mermaid'
+import { katex } from 'oaspress-plugin-katex'
 
 export default {
-  // ...rest of the site config
-  markdown: {
-    config(md) {
-      // KaTeX: $...$ inline / $$...$$ block rendered to static HTML at build time
-      md.use(katexPlugin)
-
-      // Mermaid: keep the built-in fence renderer (code highlight); non-mermaid
-      // fences fall through untouched. Forward via the standard renderer-rule
-      // signature (markdown-it 15 types env with an index-signature constraint —
-      // rebuilding the args from the md instance fails to typecheck)
-      const defaultFence = md.renderer.rules.fence
-      md.renderer.rules.fence = (tokens, idx, options, env, self) => {
-        const token = tokens[idx]!
-        const lang = token.info.trim().split(/\s+/)[0] ?? ''
-        if (lang !== 'mermaid' || !defaultFence) {
-          return defaultFence
-            ? defaultFence(tokens, idx, options, env, self)
-            : self.renderToken(tokens, idx, options)
-        }
-        // Escape the source and inline it into a placeholder div: without JS it
-        // shows readable source text; the client replaces it with an <svg>
-        const source = md.utils.escapeHtml(token.content)
-        return `<div class="mermaid">${source}</div>\n`
-      }
-    },
-  },
+  // ...بقية إعدادات الموقع
+  plugins: [mermaid(), katex()],
 } satisfies DocsConfig
 ```
 
-نقاط أساسية: الشيفرة داخل الحاوية النائبة تُهرَّب عبر `md.utils.escapeHtml` وتُضمَّن سطريًا؛ بعد تحليل المتصفح لها يكون `textContent` هو النص الأصلي؛ والحاوية بلا `<a href>` فلا تتأثر فحوصات الروابط الميتة. تفاصيل حقل `markdown` تجدها في [مرجع الإعدادات](/guide/configuration).
+انتهى. كل إضافة تتولّى حلقة الوصفة اليدوية القديمة كاملة:
 
-## الخطوة 3: تصيير mermaid عند الحاجة عبر سكربت الصفحة
+- **إضافة mermaid**: تتجاوز مُصيِّر السياج (سياج mermaid ← حاوية نائبة SSR، وسائر السياجات تعود للمُظلِّل المدمج)؛ سكربت التصيير مضمَّن في حزمة العميل (بلا حاجة لإشارة `<script>` على مستوى الصفحة)، ويشمل التصيير عند الحاجة وإعادة الرسم عند تغيّر الوضع الداكن وحقن `<title>` لإمكانية الوصول؛
+- **إضافة katex**: تسجّل إضافة الصيغ (تصيير وقت البناء؛ أخطاء الصياغة تُفشل البناء)؛ تحقن رابط أنماط KaTeX تلقائيًا في الصفحات الحاوية لصيغ فقط (بلا حاجة لـ head في frontmatter)؛ وCSS وخطوط katex تُنتقى من حزمة katex وقت بناء الإضافة وتُوفَّر تلقائيًا إلى `/katex/` في التطوير والبناء — بلا نسخ يدوي.
 
-أنشئ `assets/scripts/mermaid-render.ts` (آلية سكربتات الصفحات في [كتابة الصفحات](/guide/authoring)):
+بعدها اكتب سياج ` ```mermaid ` وصيغ `$...$` / `$$...$$` في صفحاتك مباشرةً. تفاصيل التنفيذ في README كل إضافة وفي [المصدر على GitHub](https://github.com/openappsys/oaspress/tree/main/packages/plugin-mermaid).
 
-```ts
-/**
- * Mermaid 按需渲染（页面级模块脚本配方）。
- * 脚本本体 <3KB，仅在被 <script src> 引用的页面加载；mermaid ESM 经动态 import
- * 拆为独立 chunk，首次执行到 import() 时才请求。无 mermaid 的页面零请求。
- * 暗色主题：oaspress 主题态由 html.dark class 承载，MutationObserver 监听后重渲染。
- * 失败模式（devWarn）：parse 校验失败 console.warn 并保留源码文本，不炸页。
- * 接入教程见 /guide/diagrams-math。
- */
+## تفاصيل استخدام Mermaid
 
-const nodes = Array.from(document.querySelectorAll<HTMLElement>('div.mermaid'))
-if (nodes.length > 0) {
-  const { default: mermaid } = await import('mermaid')
+**اصطلاح alt**: يقبل سطر معلومات السياج `alt="نص بديل"` (كما في المخططين أعلى هذه الصفحة)؛ بعد التصيير على العميل يُحقن كـ `<title>` داخل svg — ناتج mermaid يحمل `role="img"` بلا نص بديل، وحقن اسم قابل للوصول متطلب صارم لإمكانية الوصول (axe‏ `svg-img-alt`)؛ وبلا alt يعود إلى «مخطط + نوعه».
 
-  const isDark = (): boolean => document.documentElement.classList.contains('dark')
-  const theme = (): 'dark' | 'default' => (isDark() ? 'dark' : 'default')
+**العودة بلا JS**: ما يُضمَّن في الحاوية النائبة هو المصدر المهرَّب HTML؛ في بيئة بلا JavaScript (زواحف أو تعطيل السكربتات) يظهر كنص مصدر مقروء — تدرّج وظيفي لا فراغ؛ والحاوية بلا `<a href>` فلا تتأثر فحوصات الروابط الميتة.
 
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme() })
+**تتبّع الوضع الداكن**: حالة سمة الموقع يحملها صنف `html.dark`؛ يراقب السكربت هذا الصنف وعند تغيّره يعيد `initialize` ويعيد رسم الدفعة كاملة (لا يستطيع mermaid إعادة تلوين المخططات المصيَّرة وقت التشغيل؛ و`mermaid.render` ليس آمنًا للتزامن فانتظر مخططًا واحدًا في كل مرة؛ ويُخزَّن المصدر قبل أول تصيير كي لا تعيد إعادة الرسم قراءة نص svg الداخلي).
 
-  let renderSeq = 0
-
-  // 原始源码缓存：首次渲染后占位 div 里已是 svg，重渲染（主题切换）时
-  // textContent 读到的会是 svg 内文本而非源码——首渲染前缓存一份
-  const sources = new Map<HTMLElement, string>()
-  const sourceOf = (node: HTMLElement): string => {
-    let s = sources.get(node)
-    if (s === undefined) {
-      // SSR 占位里是 HTML 转义后的源码，浏览器解析后 textContent 即原文
-      s = node.textContent ?? ''
-      sources.set(node, s)
-    }
-    return s
-  }
-
-  const renderOne = async (node: HTMLElement): Promise<void> => {
-    const source = sourceOf(node)
-    try {
-      const ok = await mermaid.parse(source, { suppressErrors: true }).catch(() => false)
-      if (ok === false) {
-        console.warn(
-          '[mermaid] 图表语法错误，已保留源码文本（页面其余内容不受影响）:',
-          source.split('\n')[0]?.slice(0, 60) ?? '(空)',
-        )
-        return
-      }
-      const { svg } = await mermaid.render(`oas-mermaid-${++renderSeq}`, source)
-      node.innerHTML = svg
-      // 无障碍可及名：mermaid 产物 svg 带 role="img" 但无替代文本（axe svg-img-alt），
-      // 渲染后统一注入 <title>——优先取占位 div 的 data-alt（围栏行 alt="…" 声明，
-      // 见 /guide/diagrams-math），缺省回退「图表 + 类型」。
-      const svgEl = node.querySelector('svg')
-      if (svgEl && svgEl.querySelector('title') === null) {
-        const alt = node.dataset.alt?.trim()
-        const kind = svgEl.getAttribute('aria-roledescription') ?? 'chart'
-        const title = document.createElementNS('http://www.w3.org/2000/svg', 'title')
-        title.textContent = alt && alt !== '' ? alt : `图表：${kind}`
-        svgEl.insertBefore(title, svgEl.firstChild)
-      }
-      // 标记渲染完成 + 当时主题（dark/default），供主题切换后的重渲染同步与测试探针等待
-      node.dataset.mermaidRendered = theme()
-    } catch (err) {
-      // 渲染期意外失败同样降级为源码文本，不炸页面
-      console.warn('[mermaid] 渲染失败，已保留源码文本:', err)
-    }
-  }
-
-  const renderAll = async (): Promise<void> => {
-    for (const node of nodes) await renderOne(node)
-  }
-
-  await renderAll()
-
-  // 暗色切换 → 主题变化 → 串行清空重渲染（mermaid 不支持运行时换 theme 重入，直接重画；
-  // mermaid.render 并发调用不安全，必须逐张 await）
-  let lastDark = isDark()
-  const observer = new MutationObserver(() => {
-    const dark = isDark()
-    if (dark !== lastDark) {
-      lastDark = dark
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme() })
-      void renderAll()
-    }
-  })
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
-}
-
-// 空导出：把本文件标成 ES 模块——顶层 await 需要（tsc）；对 Vite 打包无影响
-export {}
-```
-
-أشر إليه في نهاية متن الصفحات التي تحتاج مخططات (وسم `<script src>` لا يظهر إلا في الصفحات التي تحتاج mermaid فعلًا — تُجمَّع السكربتات وتُحزَّم حسب إشارة كل صفحة، وهذا أول مستويات «عند الحاجة»؛ تعيد البناء كتابته بمسار منتج مُبهم بالتجزئة، ويعاد تنفيذه عند تنقّل SPA مع إعادة بناء منطقة المحتوى، وتُحزَّم مرة واحدة مهما تعددت الصفحات المشيرة):
-
-````md
-```mermaid
-flowchart TD
-    A[Start] --> B[End]
-```
-
-<script type="module" src="/assets/scripts/mermaid-render.ts"></script>
-````
-
-أنماط مقترحة للحاوية النائبة (توسيط + تمرير أفقي عند الفيض + أسطر مقروءة في حالة نص المصدر بلا JS):
+**أنماط الحاوية النائبة** (تخصيص اختياري للموقع، مستخدم في هذه الصفحة): لا تفرض الإضافة سياسة المحاذاة والفيض لموقعك؛ عند الحاجة أضف ما يلي إلى `head` في frontmatter للصفحة أو إلى `site.css` للموقع:
 
 ```css
 .docs-content .mermaid {
@@ -252,47 +119,17 @@ flowchart TD
 }
 ```
 
-## الخطوة 4: وضع ملفات KaTeX في `public/katex/`
+## تفاصيل استخدام KaTeX
 
-انسخ CSS وخطوط katex إلى مجلد `public/` لموقعك (katex اعتمادية للإضافة؛ تحت pnpm تجدها في `node_modules/.pnpm` بجذر المستودع):
+**الصياغة**: `$E = mc^2$` سطرية (تحاذي النص المحيط)، و`$$...$$` كتلية (فقرة مستقلة في الوسط).
 
-```powershell
-# PowerShell (run at the workspace root; standalone projects drop the workspace part)
-$k = Get-ChildItem node_modules\.pnpm -Filter 'katex@*' -Directory | Select-Object -First 1 -ExpandProperty Name
-New-Item -ItemType Directory -Force -Path public\katex | Out-Null
-Copy-Item "node_modules\.pnpm\$k\node_modules\katex\dist\katex.min.css" public\katex\
-Copy-Item "node_modules\.pnpm\$k\node_modules\katex\dist\fonts" public\katex\fonts -Recurse
-```
+**الحقن لكل صفحة**: تستخدم الإضافة قاعدة core للتأشير أثناء التصيير لكشف ما إذا كانت الصفحة تحوي token صيغ (`math_inline` / `math_block` وما يشابهها) وتعيد رابط أنماط KaTeX لتلك الصفحات فقط — الصفحات بلا صيغ تجلب صفر موارد KaTeX، وهي الصورة المؤتمتة لوصفة «head على مستوى الصفحة» اليدوية القديمة.
 
-```sh
-# sh
-K=$(ls -d node_modules/.pnpm/katex@*/node_modules/katex/dist | head -n1)
-mkdir -p public/katex
-cp "$K/katex.min.css" public/katex/
-cp -r "$K/fonts" public/katex/fonts
-```
+**توفير الملفات**: `publicAssets` يحوي `katex.min.css` و`fonts/` فقط (تصريحات font-face في CSS تُحمَّل عند الحاجة؛ صفحة الصيغ تجلب عادة نحو 4 ملفات woff2 فقط؛ ومسارات الخطوط داخل CSS نسبية إلى `fonts/` فبنية المجلد كما هي لا تحتاج تعديل CSS).
 
-انسخ مجموعة الخطوط كاملة: تصريحات font-face في CSS تُحمَّل عند الحاجة، وصفحة الصيغ تجلب عادة نحو 4 ملفات woff2 فقط؛ ومسارات الخطوط داخل CSS نسبية إلى `fonts/`، فنسخ بنية المجلد كما هي لا يحتاج تعديل CSS.
+## تفضّل وصفة يدوية؟
 
-## الخطوة 5: حقن أنماط KaTeX عبر head في frontmatter
-
-ضع رابط الأنماط في `head` على مستوى **الصفحة** (لا مستوى الإعدادات): صفحات الصيغ فقط تحقن CSS، والصفحات بلا صيغ تجلب صفر موارد KaTeX. ⚠️ عنصر head هو **مصفوفة `[tag, attrs, content]`** وليس كائنًا — الشكل الكائني يتخطاه مُنقّي head بصمت (انظر المشكلة 2 أدناه):
-
-```yaml
----
-title: صفحة الصيغ الخاصة بي
-head:
-  - - link
-    - rel: stylesheet
-      href: /katex/katex.min.css
----
-```
-
-## مشكلات شائعة
-
-**المشكلة 1: إضافة KaTeX من نوع CJS — فُكّ `.default` قبل `use`.** الحزمة `@vscode/markdown-it-katex` مُترجَمة من TS إلى CJS: الاستيراد عبر ESM في Node يعيد كائن exports كاملًا، واستدعاء `md.use(القيمة المستوردة)` مباشرةً يفشل مع `plugin.apply is not a function`. طريقة الفكّ في أول شيفرات الخطوة 2.
-
-**المشكلة 2: `head` في frontmatter على شكل مصفوفة — الشكل الكائني يفشل بصمت.** شكل العنصر هو `[tag, attrs?, content?]`؛ وكتابته `{ tag: 'link', attrs: {...} }` يتخطاها مُنقّي head **دون أي خطأ**، فلا يصل link إلى الناتج أبدًا. الشكل الصحيح هو مصفوفة القوائم المتداخلة في YAML الخطوة 5.
+الإضافتان تضمّنتا نقاط الفشل الثلاث في الوصفة اليدوية القديمة، وستعود كلها إن كتبتها بنفسك: **إضافة KaTeX من نوع CJS** (فُكّ `.default` قبل `md.use` وإلا فشل مع `plugin.apply is not a function`)؛ **عناصر head على الصفحة مصفوفات `[tag, attrs?, content?]`** (الشكل الكائني يتخطى بصمت بلا أي خطأ)؛ **ملفات katex تُنتقى وتوضع يدويًا** (انسخ `katex.min.css` و`fonts/` فقط، ونسخ مجموعة الخطوط كاملة مقبول). مصادر الإضافتين مرجع جاهز، انظر [GitHub](https://github.com/openappsys/oaspress/tree/main/packages/plugin-katex).
 
 ## أنماط الفشل
 
@@ -300,6 +137,4 @@ head:
 - **Mermaid: تدهور وقت التشغيل (devWarn).** المخطط الذي يفشل في `parse` (`suppressErrors: true`) يسجّل `console.warn` بملخص السطر الأول لتحديد موقعه؛ الحاوية النائبة تبقي نص المصدر المقروء وبقية الصفحة لا تتأثر؛ والرمي غير المتوقع في `render` يُلتقط ويُتدهور بالطريقة نفسها (شبكة أمان مزدوجة).
 - **تبديل السمة:** لا يستطيع mermaid إعادة تلوين المخططات المصيَّرة وقت التشغيل — راقب تغيّر صنف `html.dark` (الطريقة التي يحمل بها oaspress حالة السمة)، ثم أعد `initialize` وأعد رسم الدفعة كاملة؛ و`mermaid.render` ليس آمنًا للتزامن فانتظر دائمًا مخططًا واحدًا في كل مرة؛ وخزّن المصدر قبل أول تصيير (بعدها تحمل الحاوية النائبة svg، وإعادة قراءة `textContent` تعيد نص svg الداخلي فتفشل المعالجة زورًا).
 
-للمزيد: [مرجع الإعدادات](/guide/configuration) (حقل `markdown`)، [كتابة الصفحات](/guide/authoring) (سكربتات الصفحات وآلية الموارد)، [السمات](/guide/theming) (متغيرات الوضع الداكن وحالة السمة).
-
-<script type="module" src="/assets/scripts/mermaid-render.ts"></script>
+للمزيد: [مرجع الإعدادات](/guide/configuration) (حقل `plugins`)، [كتابة الصفحات](/guide/authoring) (سكربتات الصفحات وآلية الموارد)، [السمات](/guide/theming) (متغيرات الوضع الداكن وحالة السمة).

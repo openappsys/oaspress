@@ -53,12 +53,22 @@ function toImportPath(p: string): string {
 /**
  * 生成虚拟入口模块代码（见模块头注释的两种分支）。
  * 绝对路径经正斜杠归一 + JSON.stringify 写进模块源码，即合法字符串字面量。
+ * `clientScripts`（插件客户端脚本，保序去重）以副作用 import 排在样式之后、
+ * 站点入口分支之前——插件能力先于站点 boot 就位。
  */
-function virtualClientModuleCode(contentDir: string): string {
+function virtualClientModuleCode(contentDir: string, clientScripts: readonly string[] = []): string {
   // 两个分支共有的样式导入：基线样式在前、可选用户 site.css 覆写在后
   const lines: string[] = [`import ${JSON.stringify(toImportPath(packageStylesPath()))}`]
   const siteCss = userSiteCssPath(contentDir)
   if (existsSync(siteCss)) lines.push(`import ${JSON.stringify(toImportPath(siteCss))}`)
+  // 插件客户端脚本：裸模块说明符由 Vite 从站点 root 解析；保序去重
+  // （collectPluginClientScripts 已跨插件去重，此处再拦一道防调用方直传重复）
+  const seenScripts = new Set<string>()
+  for (const script of clientScripts) {
+    if (seenScripts.has(script)) continue
+    seenScripts.add(script)
+    lines.push(`import ${JSON.stringify(script)}`)
+  }
 
   const userEntry = userClientEntryPath(contentDir)
   if (existsSync(userEntry)) {
@@ -76,9 +86,12 @@ function virtualClientModuleCode(contentDir: string): string {
 
 /**
  * 创建客户端入口插件。dev 与 build 必须传同一 contentDir（buildSite /
- * createSiteViteServer 各自解析后传入），保证两侧入口行为一致。
+ * createSiteViteServer 各自解析后传入），保证两侧入口行为一致；
+ * `clientScripts` 为插件客户端脚本清单（已跨插件保序去重），
+ * 两侧同样同口径传入（buildSite 与 dev 各自 collectPluginClientScripts）。
  */
-export function createClientPlugin(options: { contentDir: string }): Plugin {
+export function createClientPlugin(options: { contentDir: string; clientScripts?: readonly string[] }): Plugin {
+  const clientScripts = [...(options.clientScripts ?? [])]
   return {
     name: 'oaspress:client-entry',
     resolveId(id) {
@@ -89,7 +102,7 @@ export function createClientPlugin(options: { contentDir: string }): Plugin {
     },
     load(id) {
       if (id !== RESOLVED_CLIENT_VIRTUAL_ID) return null
-      return virtualClientModuleCode(options.contentDir)
+      return virtualClientModuleCode(options.contentDir, clientScripts)
     },
   }
 }

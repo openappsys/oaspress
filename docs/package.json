@@ -17,9 +17,9 @@
     "@oas-ui/ui": "2.7.3"
   },
   "devDependencies": {
-    "@vscode/markdown-it-katex": "^1.1.2",
-    "mermaid": "^13.0.0",
     "oaspress": "workspace:*",
+    "oaspress-plugin-katex": "workspace:*",
+    "oaspress-plugin-mermaid": "workspace:*",
     "typescript": "~7.1.2"
   }
 }

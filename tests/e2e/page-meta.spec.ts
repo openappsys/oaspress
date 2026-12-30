@@ -675,6 +675,10 @@ test.describe('示例站 SEO 产物（og:image · hreflang · JSON-LD · SPA 换
           ogDescription: meta('meta[property="og:description"]'),
           ogImage: meta('meta[property="og:image"]'),
           ogImageCount: document.head.querySelectorAll('meta[property="og:image"]').length,
+          ogLocale: meta('meta[property="og:locale"]'),
+          ogLocaleAlternates: Array.from(
+            document.head.querySelectorAll('meta[property="og:locale:alternate"]'),
+          ).map((el) => el.getAttribute('content')),
           twitterImage: meta('meta[name="twitter:image"]'),
           twitterCard: meta('meta[name="twitter:card"]'),
           mdMirror:
@@ -725,6 +729,14 @@ test.describe('示例站 SEO 产物（og:image · hreflang · JSON-LD · SPA 换
       'zh 首页 twitter:card = summary_large_image（配图升级大图卡）',
       home.twitterCard === 'summary_large_image',
       `card=${home.twitterCard}`,
+    )
+    check(
+      'zh 首页 og:locale = zh_CN（OG 协议下划线形态）+ og:locale:alternate 恰 en/ar 两条',
+      home.ogLocale === 'zh_CN' &&
+        home.ogLocaleAlternates.length === 2 &&
+        home.ogLocaleAlternates.includes('en') &&
+        home.ogLocaleAlternates.includes('ar'),
+      `og:locale=${home.ogLocale} alternates=${JSON.stringify(home.ogLocaleAlternates)}`,
     )
     check(
       'zh 首页 canonical 与 og:url 同为站点根绝对 URL',

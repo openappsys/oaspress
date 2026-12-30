@@ -127,7 +127,8 @@ export default {
 
 ## 生命周期插件（`plugins`）
 
-配置 `plugins` 数组可挂生命周期插件（按数组顺序串行执行）：`transformHead` 注入
+配置 `plugins` 数组可挂插件（按数组顺序串行执行；同一数组也是内容能力钩子的
+接入点，见下方「插件（plugins）」）：`transformHead` 注入
 `<head>` 标签（配置级 `head` 之后、页级 frontmatter `head` 之前，SPA 换页自动同步、
 script 不重复执行）、`transformHtml` 改写整页 HTML（build 下发生在死链检查之前，
 插件注入的内部链接同样被死链检查覆盖）、`buildEnd` 仅 build 死链检查通过后执行
@@ -145,3 +146,18 @@ script 不重复执行）、`transformHtml` 改写整页 HTML（build 下发生�
 ## 许可
 
 MIT 或 Apache-2.0（任选其一），见 `LICENSE-MIT` 与 `LICENSE-APACHE`。
+## 插件（`plugins`）
+
+`plugins` 是 oaspress **唯一**的扩展机制：内容能力钩子（`markdownIt` / `clientScripts` /
+`head` / `pageHead(env)` / `publicAssets`）与生命周期钩子（`transformHead` /
+`transformHtml` / `buildEnd`）走同一数组同一契约（`OaspressPlugin`），npm 包导出的
+契约对象与站点内联对象混排均可。官方插件包 `oaspress-plugin-mermaid`（Mermaid 图表）
+与 `oaspress-plugin-katex`（KaTeX 公式）即以此契约一行接入：
+
+```ts
+import { mermaid } from 'oaspress-plugin-mermaid'
+import { katex } from 'oaspress-plugin-katex'
+export default { plugins: [mermaid(), katex()] }
+```
+
+**插件作者提示**：TS `module: NodeNext` 下依赖 CJS 包（如 `@vscode/markdown-it-katex`）时 default import 类型会退化为模块 namespace 导致 `md.use()` typecheck 失败——插件包 tsconfig 用 `moduleResolution: 'bundler'`（与框架 `loadConfigFromFile` 的真实消费口径一致）+ 运行时 `.default` 解包（参考 plugin-katex）。

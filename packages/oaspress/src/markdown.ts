@@ -785,6 +785,12 @@ export class MarkdownPipeline {
     this.md.use(footnotePlugin)
     // 用户 markdown-it 钩子最后执行：框架内置规则全部就位后，覆写与扩展才不被动覆盖
     this.siteConfig.markdown?.config?.(this.md)
+    // 插件的 markdownIt 扩展在站点 markdown.config 之后按数组序执行（契约见
+    // OaspressPlugin）：插件的覆写生效在用户配置之后；插件给 state.env 置标的
+    // 键随 render(src, env) 的 env 对象存活到渲染后，供 pageHead 按需注入 head
+    for (const plugin of this.siteConfig.plugins ?? []) {
+      plugin.markdownIt?.(this.md)
+    }
   }
 
   /**
@@ -1103,8 +1109,13 @@ export class MarkdownPipeline {
     return added
   }
 
-  /** 渲染一个 markdown 页面（locale 决定描述回退与界面文案；locale.ui 覆写生效）。 */
-  render(source: string, route: string, locale?: ResolvedLocale): RenderedPage {
+  /**
+   * 渲染一个 markdown 页面（locale 决定描述回退与界面文案；locale.ui 覆写生效）。
+   * `env` 为本次渲染独享的对象（框架按页创建并传入）：贯穿 markdown-it 全部
+   * core rules（插件可在其中置标），渲染后仍由调用方持有，供 plugins[].pageHead
+   * 按页收集 head；缺省自建空 env（历史调用方行为不变）。
+   */
+  render(source: string, route: string, locale?: ResolvedLocale, env: Record<string, unknown> = {}): RenderedPage {
     const { data, body } = parseFrontmatter(source)
     this.firstH1 = null
     this.codeGroupSeq = 0
@@ -1112,7 +1123,7 @@ export class MarkdownPipeline {
       ? effectiveUiStrings(locale)
       : uiStrings(this.siteConfig.lang ?? '')
     const { md, demos } = extractDemoBlocks(body)
-    const html = this.md.render(md)
+    const html = this.md.render(md, env)
     const bodyHtml = restoreDemoBlocks(html, demos)
     const title = data.title ?? this.firstH1 ?? route
     const description = data.description ?? locale?.description ?? this.siteConfig.description ?? ''
