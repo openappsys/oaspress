@@ -10,6 +10,7 @@ name: Deploy Pages
 
 on:
   workflow_dispatch:
+    inputs:
       base:
         description: '部署子路径前缀（自定义域名根路径留空；github.io 项目地址填如 /oaspress/）'
         required: false
