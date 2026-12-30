@@ -32,7 +32,7 @@ Below is the honest list for the current implementation. Each entry includes a w
 
 ## What's next
 
-The current release (0.1.0) focuses on making the everyday docs-site experience complete. These directions are under evaluation — none are kicked off or scheduled; they are driven by real user feedback:
+The current release (0.1.1) focuses on making the everyday docs-site experience complete. These directions are under evaluation — none are kicked off or scheduled; they are driven by real user feedback:
 
 - A blog system;
 - Compiled component-mixed markup syntax (the "HTML + Custom Elements" approach already covers the main scenarios — see the non-goals above);
