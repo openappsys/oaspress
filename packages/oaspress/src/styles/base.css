@@ -1145,11 +1145,11 @@ oaspress-demo .demo-title {
   color: var(--oas-color-text-secondary);
 }
 
-/* 预览区 = 原有子节点（header / source / 内联脚本之外）：
-   script 排除在外（保持 UA display:none）——带内联脚本的示例若把 script
-   设为 block 会让脚本源码以正文文本漏出 */
-oaspress-demo > :not(.demo-header):not(.demo-source):not(script) {
-  display: block;
+/* 预览区 = .demo-body 内距容器（客户端升级时把原有子节点收入其中）：
+   容器统一提供内距，子元素保持自然 display——不做 block 化（并排 / 行内布局
+   交还作者；此前逐子元素强制 block + 大 padding 已移除）。内联 script 收进
+   容器后仍保持 UA display:none（设为 block 会漏出源码文本），无需额外规则 */
+oaspress-demo .demo-body {
   padding: 20px 16px;
 }
 

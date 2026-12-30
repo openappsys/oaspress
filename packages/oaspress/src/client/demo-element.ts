@@ -4,7 +4,8 @@
  * 构建期框架已把示例源码注入 `data-source`（base64，内联脚本标签已剔除）、
  * 脚本标签体注入 `data-script-source`（base64）+ 语言标记 `data-script-lang`
  * （ts / js，缺省 js）；运行期负责壳（标题栏 + 源码开关），源码展示与复制
- * 交给 oas-code（HTML 块 + 脚本块，有脚本时两块都渲染），预览区是原有子节点。
+ * 交给 oas-code（HTML 块 + 脚本块，有脚本时两块都渲染），预览区 = 原有子节点
+ * 包一层 `.demo-body` 内距容器（子元素保持自然 display，不做 block 化）。
  * 文案按当前 `<html lang>` 取词表（SPA 换页后新元素按新语言初始化）；
  * 未知语言回落英文。
  *
@@ -293,11 +294,14 @@ export function defineDocsDemoElement(): void {
         toggle.setAttribute('aria-expanded', show ? 'true' : 'false')
       })
 
-      if (this.firstChild) {
-        this.insertBefore(header, this.firstChild)
-      } else {
-        this.append(header)
-      }
+      // 预览区包一层 .demo-body（内距容器）：原有子节点不再被基线强制 block 化——
+      // 行内 / 并排布局交还作者（并排组件无需再人工包 flex 容器），内距在容器层
+      // 统一提供；升级发生在解析完成后，此处搬移节点不影响已执行的内联脚本
+      const body = document.createElement('div')
+      body.className = 'demo-body'
+      while (this.firstChild) body.append(this.firstChild)
+      this.append(header)
+      this.append(body)
       this.append(sourceWrap)
     }
   }
