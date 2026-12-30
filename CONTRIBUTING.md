@@ -68,3 +68,5 @@ For user-visible changes, add an entry under the `## [未发布]` (unreleased) s
 ## License
 
 OASPress is dual-licensed under the MIT License and the Apache License 2.0, at your option — see [`LICENSE`](LICENSE), [`LICENSE-MIT`](LICENSE-MIT), and [`LICENSE-APACHE`](LICENSE-APACHE) (SPDX: `MIT OR Apache-2.0`). By contributing, you agree that your contributions are made available under the same dual license.
+
+**Copyright**: each contributor retains the copyright to their own contributions; there is no copyright assignment and no CLA. This is the default arrangement of most open-source projects without a CLA — the project license grants everyone (including the maintainers) broad usage rights, while authorship stays with the author. If your employer claims rights to your contributions, make sure you are authorized to contribute before opening a pull request.
