@@ -33,7 +33,7 @@ oaspress is a native, framework-agnostic documentation site framework: you write
 The framework CLI ships a non-interactive scaffold that generates a complete site skeleton with zero client files (the client runtime and baseline styles ship inside `oaspress`; the generated site contains no `assets/client.ts` / `assets/site.css`):
 
 ```bash
-oaspress init my-docs --title My Docs
+pnpm dlx oaspress init my-docs --title My Docs
 cd my-docs
 pnpm install
 pnpm dev        # http://localhost:4180

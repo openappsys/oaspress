@@ -35,7 +35,7 @@ oaspress 是一个原生、框架无关的文档站框架：你编写 Markdown�
 `assets/client.ts` / `assets/site.css`）：
 
 ```bash
-oaspress init my-docs --title 我的文档站
+pnpm dlx oaspress init my-docs --title 我的文档站
 cd my-docs
 pnpm install
 pnpm dev        # http://localhost:4180

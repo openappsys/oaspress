@@ -31,7 +31,7 @@
 要求 Node.js `^22.18.0 || ^24.0.0 || >=26.0.0`、pnpm >= 12。CLI 自带非交互脚手架（不读 stdin、可在 CI 中直接使用；`--force` 才允许覆盖已存在的目标文件）：
 
 ```bash
-oaspress init my-docs --title 我的文档站
+pnpm dlx oaspress init my-docs --title 我的文档站
 cd my-docs
 pnpm install
 pnpm dev        # http://localhost:4180
@@ -84,7 +84,7 @@ A native, framework-agnostic docs site framework. Write markdown and an `oaspres
 Requires Node.js `^22.18.0 || ^24.0.0 || >=26.0.0` and pnpm >= 12. The CLI ships a non-interactive scaffold (no stdin, CI-safe; `--force` is required to overwrite existing target files):
 
 ```bash
-oaspress init my-docs --title "My Docs"
+pnpm dlx oaspress init my-docs --title "My Docs"
 cd my-docs
 pnpm install
 pnpm dev        # http://localhost:4180

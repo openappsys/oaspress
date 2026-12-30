@@ -35,7 +35,7 @@ oaspress إطار عمل لمواقع التوثيق أصيل ومستقل عن 
 `assets/client.ts` / `assets/site.css`):
 
 ```bash
-oaspress init my-docs --title 我的文档站
+pnpm dlx oaspress init my-docs --title 我的文档站
 cd my-docs
 pnpm install
 pnpm dev        # http://localhost:4180
