@@ -44,7 +44,7 @@ pnpm dev        # http://localhost:4180
 ويمكن أيضًا تثبيت CLI عموميًا أولًا ثم استخدام أمر `oaspress` المجرد طوال الوقت:
 
 ```bash
-npm i -g oaspress
+pnpm i -g oaspress
 oaspress init my-docs --title 我的文档站
 cd my-docs
 pnpm install

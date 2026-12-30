@@ -42,7 +42,7 @@ pnpm dev        # http://localhost:4180
 Alternatively install the CLI globally and use the bare `oaspress` command throughout:
 
 ```bash
-npm i -g oaspress
+pnpm i -g oaspress
 oaspress init my-docs --title "My Docs"
 cd my-docs
 pnpm install
