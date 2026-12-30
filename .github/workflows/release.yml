@@ -91,12 +91,18 @@ jobs:
 
       # 先创建 GitHub Release（仅 tag 模式）：说明页在 npm 发布前落袋——npm 发布失败时
       # Release 已存在不丢失，重跑本 workflow 只会补发 npm（版本存在则跳过），本步骤按
-      # tag 幂等更新已发布的 Release，不会重复创建
+      # tag 幂等更新已发布的 Release，不会重复创建。
+      # notes 由 scripts/build-release-notes.mjs 按 commit 区间生成双语（中文 / 英文分节）版本，
+      # 替代 GitHub 自动生成的英文 commit 列表
+      - name: Build bilingual release notes (zh/en sections)
+        if: github.event_name == 'push'
+        run: node scripts/build-release-notes.mjs --tag "${GITHUB_REF_NAME}" --out release-notes.md
+
       - name: Create GitHub Release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: release-notes.md
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
