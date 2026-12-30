@@ -57,7 +57,7 @@ my-docs/
 ├── tsconfig.json           # Type-checks config and assets/*.ts
 ├── public/                 # Static files (favicon, og:image, CNAME; copied verbatim)
 │   ├── favicon.svg
-│   └── og-image.png
+│   └── og-image.jpg
 ├── index.md                # Home page (route /)
 ├── guide/                  # Guide pages (guide/xxx.md → /guide/xxx)
 ├── components/

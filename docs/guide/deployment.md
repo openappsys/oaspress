@@ -52,7 +52,7 @@ docs/dist/
 │   └── client-<hash>.js
 ├── pagefind/                      # Pagefind 搜索索引与运行文件（search !== false 时）
 ├── favicon.svg                    # public/ 下的文件原样复制到根
-├── og-image.png
+├── og-image.jpg
 ├── robots.txt                     # 总是生成
 ├── sitemap.xml                    # 仅配置了 siteUrl 时生成
 ├── llms.txt                       # llms !== false 时生成

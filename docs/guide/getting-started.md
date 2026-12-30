@@ -62,7 +62,7 @@ my-docs/
 ├── tsconfig.json           # 对配置文件与 assets/*.ts 做类型检查
 ├── public/                 # 纯静态资源（favicon、og:image、CNAME 等，原样复制进产物）
 │   ├── favicon.svg
-│   └── og-image.png
+│   └── og-image.jpg
 ├── index.md                # 首页（路由 /）
 ├── guide/                  # 指南页目录（guide/xxx.md → /guide/xxx）
 ├── components/

@@ -571,7 +571,7 @@ export default {
   siteUrl: 'https://oaspress.dev',
   favicon: '/favicon.svg',
   logo: '/logo.svg',
-  ogImage: '/og-image.png',
+  ogImage: '/og-image.jpg',
   author: 'OpenAppSys',
   search: true,
   shellLayout: 'sidebar-first',

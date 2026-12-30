@@ -62,7 +62,7 @@ my-docs/
 ├── tsconfig.json           # فحص أنواع لملف الإعدادات و assets/*.ts
 ├── public/                 # أصول ساكنة خالصة (favicon و og:image و CNAME وغيرها، تُنسخ كما هي إلى المنتج)
 │   ├── favicon.svg
-│   └── og-image.png
+│   └── og-image.jpg
 ├── index.md                # الصفحة الرئيسية (المسار /)
 ├── guide/                  # مجلد صفحات الدليل (guide/xxx.md → /guide/xxx)
 ├── components/

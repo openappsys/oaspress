@@ -629,7 +629,7 @@ export interface DocsConfig {
   version?: string | { text: string; href?: string }
   /**
    * 社交分享图：写入每页 head 的 `og:image` 与 `twitter:image`。
-   * 站内相对路径（如 '/og-image.png'）在有 `siteUrl` 时转绝对 URL，
+   * 站内相对路径（如 '/og-image.jpg'）在有 `siteUrl` 时转绝对 URL，
    * 外链（http(s): / 协议相对 //）原样输出；有值时 `twitter:card`
    * 升级为 `summary_large_image`，缺省 `summary`。
    */

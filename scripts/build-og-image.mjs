@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
  * OG 分享图生成脚本：按品牌版式（1200×630）用 Playwright Chromium 截图产出
- * `docs/public/og-image.png`。
+ * `docs/public/og-image.jpg`。
  *
  * - 版式：深蓝渐变背景 + 左上角品牌图标（docs/public/logo.svg 内联 SVG）与品牌名、
  *   两行大标题、副文本、三枚特性胶囊、右下角域名；
  * - 内联 SVG 直接嵌 HTML（不经 data URI 转义或 file:// 加载，避免资源拦截）；
- * - 输出路径默认 `docs/public/og-image.png`，可用第一个命令行参数覆盖；
+ * - 输出路径默认 `docs/public/og-image.jpg`，可用第一个命令行参数覆盖；
  * - 等待 document.fonts.ready 后截图，保证中文文本按最终字体渲染。
  *
  * 用法：node scripts/build-og-image.mjs [输出路径]
@@ -18,7 +18,7 @@ import { createRequire } from 'node:module'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const LOGO_PATH = path.join(ROOT, 'docs', 'public', 'logo.svg')
-const OUT_PATH = path.resolve(process.argv[2] ?? path.join(ROOT, 'docs', 'public', 'og-image.png'))
+const OUT_PATH = path.resolve(process.argv[2] ?? path.join(ROOT, 'docs', 'public', 'og-image.jpg'))
 
 const require = createRequire(path.join(ROOT, 'package.json'))
 const { chromium } = require('@playwright/test')
@@ -64,7 +64,7 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 })
     await page.setContent(buildHtml(), { waitUntil: 'load' })
     await page.evaluate(() => document.fonts.ready)
-    await page.screenshot({ path: OUT_PATH, width: 1200, height: 630 })
+    await page.screenshot({ path: OUT_PATH, type: "jpeg", quality: 85, width: 1200, height: 630 })
     console.log('[build-og-image] 已生成：' + OUT_PATH)
   } finally {
     await browser.close()

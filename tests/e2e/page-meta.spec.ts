@@ -631,7 +631,7 @@ test.describe('页面级 / 站点级文档元信息回归', () => {
 })
 
 /**
- * 示例站 SEO 产物族（共享 preview 4199 · docs/ 示例站已配 ogImage=/og-image.png、
+ * 示例站 SEO 产物族（共享 preview 4199 · docs/ 示例站已配 ogImage=/og-image.jpg、
  * siteUrl=SITE_ORIGIN 派生（默认 https://oaspress.dev，可被 OASPRESS_SITE_URL 注入）、
  * zh/en/ar 三语言）：审计 B 裸奔面补测——
  * og:image / twitter:image / twitter:card、hreflang alternates、JSON-LD 在
@@ -713,7 +713,7 @@ test.describe('示例站 SEO 产物（og:image · hreflang · JSON-LD · SPA 换
     const home = await readSeoHead()
     check(
       'zh 首页 og:image = siteUrl + ogImage 绝对 URL（站内路径自动拼装、恰好 1 条）',
-      home.ogImage === `${SITE_ORIGIN}/og-image.png` && home.ogImageCount === 1,
+      home.ogImage === `${SITE_ORIGIN}/og-image.jpg` && home.ogImageCount === 1,
       `og:image=${home.ogImage} count=${home.ogImageCount}`,
     )
     check(
@@ -898,7 +898,7 @@ test.describe('示例站 SEO 产物（og:image · hreflang · JSON-LD · SPA 换
     )
     check(
       'SPA introduction→demo：og:image / twitter:image / twitter:card 保持站点级不变',
-      demo.ogImage === `${SITE_ORIGIN}/og-image.png` &&
+      demo.ogImage === `${SITE_ORIGIN}/og-image.jpg` &&
         demo.twitterImage === demo.ogImage &&
         demo.twitterCard === 'summary_large_image',
       `og:image=${demo.ogImage} twitter:image=${demo.twitterImage} card=${demo.twitterCard}`,

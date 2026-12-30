@@ -52,7 +52,7 @@ docs/dist/
 │   └── client-<hash>.js
 ├── pagefind/                      # فهرس بحث Pagefind وملفات التشغيل (عندما search !== false)
 ├── favicon.svg                    # ملفات public/ تُنسخ كما هي إلى الجذر
-├── og-image.png
+├── og-image.jpg
 ├── robots.txt                     # يُولَّد دائمًا
 ├── sitemap.xml                    # لا يُولَّد إلا عند ضبط siteUrl
 ├── llms.txt                       # يُولَّد عندما llms !== false

@@ -27,7 +27,7 @@ export default {
   version: { text: 'v0.1.0', href: 'https://github.com/openappsys/oaspress/releases' },
   // 社交分享图（public/ 下的静态资源）：写入每页 og:image / twitter:image，
   // twitter:card 升级 summary_large_image；有 siteUrl 时站内相对路径转绝对 URL
-  ogImage: '/og-image.png',
+  ogImage: '/og-image.jpg',
   nav: [
     { text: '首页', link: '/' },
     { text: '指南', link: '/guide/getting-started' },

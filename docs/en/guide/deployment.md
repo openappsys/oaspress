@@ -52,7 +52,7 @@ docs/dist/
 │   └── client-<hash>.js
 ├── pagefind/                      # Pagefind index & runtime (when search !== false)
 ├── favicon.svg                    # Copied from public/
-├── og-image.png
+├── og-image.jpg
 ├── robots.txt                     # Always generated
 ├── sitemap.xml                    # Generated only when siteUrl is set
 ├── llms.txt                       # When llms !== false
