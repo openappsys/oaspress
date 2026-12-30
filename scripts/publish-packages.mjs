@@ -14,10 +14,14 @@
  * - 守卫：`private: true` 包拒绝进入发布通道（fail closed）；`version` 缺失或
  *   `0.0.0` 占位值拒绝发布（与 scripts/release-check.mjs 的占位值口径一致）；
  * - 演练：`--pack-dry-run` 对清单内各包目录跑 `npm pack --dry-run`
- *   （校验 files / tarball 内容，零 registry 写入，本地可用）。
+ *   （校验 files / tarball 内容，零 registry 写入，本地可用）；
+ * - 暂存：`--stage` 改跑 `npm stage publish`（推入 Staged Packages 待 npmjs.com
+ *   2FA 批准后才公开）——与发布同一清单/同一幂等跳过逻辑；stage 同样拒绝重复
+ *   推送已公开版本（npm 报 cannot publish over），故已存在的包一律跳过。
  *
  * 用法：
  *   node scripts/publish-packages.mjs                 # 幂等发布清单内全部包
+ *   node scripts/publish-packages.mjs --stage         # 逐包 npm stage publish（暂存待 2FA 批准）
  *   node scripts/publish-packages.mjs --pack-dry-run  # 仅逐包打包演练（不触网发布）
  */
 
@@ -71,12 +75,13 @@ function isPublished(name, version) {
 export function publishPackages({
   packages = PUBLISH_PACKAGES,
   packDryRun = false,
+  stage = false,
   readPackage = readPackageMeta,
   isPublished: checkPublished = isPublished,
   run = (command, cwd) => execSync(command, { cwd, stdio: 'inherit' }),
   log = (msg) => console.log(msg),
 } = {}) {
-  const summary = { packed: [], published: [], skipped: [] }
+  const summary = { packed: [], published: [], staged: [], skipped: [] }
 
   for (const dirName of packages) {
     const { name, version, private: isPrivate } = readPackage(dirName)
@@ -102,8 +107,14 @@ export function publishPackages({
         continue
       }
       if (checkPublished(name, version)) {
-        log(`✓ ${label} 已存在于 npm registry——跳过发布（幂等重跑防护）`)
+        log(`✓ ${label} 已存在于 npm registry——跳过（幂等重跑防护，重复 stage 亦会被 npm 拒绝）`)
         summary.skipped.push(label)
+        continue
+      }
+      if (stage) {
+        log(`📦 暂存: ${label}（packages/${dirName}）→ 待 npmjs.com 2FA 批准`)
+        run('npm stage publish', packageDir(dirName))
+        summary.staged.push(label)
         continue
       }
       log(`📦 发布: ${label}（packages/${dirName}）`)
@@ -118,6 +129,8 @@ export function publishPackages({
 
   if (packDryRun) {
     log(`打包演练完成：${summary.packed.length} 包（${summary.packed.join('、')}）`)
+  } else if (stage) {
+    log(`暂存流程完成：暂存 ${summary.staged.length} / 跳过 ${summary.skipped.length}（${[...summary.staged, ...summary.skipped].join('、')}）`)
   } else {
     const published = summary.published.length ? `（${summary.published.join('、')}）` : ''
     log(`发布流程完成：发布 ${summary.published.length} / 跳过 ${summary.skipped.length}${published}`)
@@ -125,31 +138,32 @@ export function publishPackages({
   return summary
 }
 
-/** 解析 CLI 参数：仅接受 --pack-dry-run / --help。未知参数直接报错（不静默忽略）。 */
+/** 解析 CLI 参数：仅接受 --pack-dry-run / --stage / --help。未知参数直接报错（不静默忽略）。 */
 function parseArgs(argv) {
   const flags = new Set(argv)
   if (flags.has('--help') || flags.has('-h')) return { help: true }
-  const unknown = [...flags].filter((flag) => flag !== '--pack-dry-run')
+  const unknown = [...flags].filter((flag) => flag !== '--pack-dry-run' && flag !== '--stage')
   if (unknown.length > 0) {
-    throw new Error(`未知参数：${unknown.join(' ')}（仅支持 --pack-dry-run / --help）`)
+    throw new Error(`未知参数：${unknown.join(' ')}（仅支持 --pack-dry-run / --stage / --help）`)
   }
-  return { packDryRun: flags.has('--pack-dry-run') }
+  return { packDryRun: flags.has('--pack-dry-run'), stage: flags.has('--stage') }
 }
 
 // 纯逻辑自检可 import 本模块（无副作用）；仅直接执行时才触达 npm / 文件系统
 if (process.argv[1] && resolve(process.argv[1]) === SCRIPT_PATH) {
   try {
-    const { packDryRun, help } = parseArgs(process.argv.slice(2))
+    const { packDryRun, stage, help } = parseArgs(process.argv.slice(2))
     if (help) {
       console.log(
         [
-          '用法：node scripts/publish-packages.mjs [--pack-dry-run]',
+          '用法：node scripts/publish-packages.mjs [--pack-dry-run | --stage]',
           '  （缺省）            幂等发布清单内全部包（主包在前，已存在同版本则跳过）',
+          '  --stage             逐包 npm stage publish 推入暂存区（待 npmjs.com 2FA 批准）',
           '  --pack-dry-run      仅逐包 npm pack --dry-run 演练，不触网发布',
         ].join('\n'),
       )
     } else {
-      publishPackages({ packDryRun })
+      publishPackages({ packDryRun, stage })
     }
   } catch (err) {
     console.error(`✗ [publish-packages] ${err instanceof Error ? err.message : String(err)}`)

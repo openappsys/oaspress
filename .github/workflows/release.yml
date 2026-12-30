@@ -170,13 +170,14 @@ jobs:
       # 旧的单包 npm-version-check 步随多包发布移除——三包各自幂等，单一 skip 输出不再适用）
 
       # stage 模式使用 GAT（granular token，Packages 读写权限，无需开启 bypass 2FA）写入暂存区；
-      # 若 Secret NPM_TOKEN 未配置而包已配好允许 stage 的 OIDC trust，npm CLI 也会自动尝试 OIDC stage
-      - name: Stage package for 2FA approval (npm stage publish)
+      # 若 Secret NPM_TOKEN 未配置而包已配好允许 stage 的 OIDC trust，npm CLI 也会自动尝试 OIDC stage。
+      # 走 publish-packages.mjs --stage：与 OIDC 发布同一清单/同一拓扑序/同一幂等跳过
+      # （oaspress@0.1.1 已公开，重复 stage 会被 npm 拒绝——跳过已存在版本才能轮到插件包）
+      - name: Stage packages for 2FA approval (npm stage publish, multi-package)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'stage' }}
-        working-directory: packages/oaspress
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm stage publish
+        run: node scripts/publish-packages.mjs --stage
 
       # OIDC 模式不传 NODE_AUTH_TOKEN：npm CLI 自动检测 GitHub Actions OIDC 身份并交换短效发布 token
       # （GitHub Release 已在本 job 前段创建——说明页先落袋，npm 失败重跑只补发本步）。
