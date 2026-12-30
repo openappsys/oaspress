@@ -28,3 +28,15 @@ tests/
 - **进程纪律**：Windows 进程树强杀调用必须带 `win32` 平台守卫（`cross-platform-hygiene` 单测
   扫描 scripts/ 与 tests/ 下全部 mjs 强制校验）。
 - **门禁**：`pnpm test`（build + typecheck + unit + 全量 e2e）；`pnpm test:a11y` 单独跑无障碍全站扫描。
+
+## 文档站发布（维护者）
+
+站点（oaspress.dev）走 Cloudflare Workers 静态资产，与 oas-ui 同口径，**不引入 CI 部署 workflow**：
+
+1. 首次：`npx wrangler login`（浏览器授权）。
+2. 发布：`pnpm build`（全量：框架包 + 示例站，产物落 `docs/dist`）→ `npx wrangler deploy`
+   （根 `wrangler.jsonc` 的 `assets.directory` 即 `docs/dist`，上传即部署，`*.workers.dev` 立即可访）。
+3. 域名：Cloudflare 控制台 → Workers & Pages → oaspress → Custom Domains → 加 `oaspress.dev`
+   （DNS 与 HTTPS 自动配；`oaspress.com` 配 301 到主域）。站点 `siteUrl` 已默认 `https://oaspress.dev`，
+   域名绑定那一刻 canonical / sitemap / llms 全链路生效。
+4. 备选：`.github/workflows/deploy-pages.yml` 为 GitHub Pages 手动兜底（仅手动触发）。

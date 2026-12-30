@@ -1,0 +1,13 @@
+// wrangler.jsonc 定义 Cloudflare Workers 静态资产部署配置，文档站托管于 oaspress.dev。
+// 发布工序（本机执行，需先 npx wrangler login 授权）：
+//   pnpm build          # 全量构建（框架包 + 示例站，产物在 docs/dist）
+//   npx wrangler deploy # assets 目录上传为静态资产并自动部署；首次后在控制台 Custom Domains 绑定 oaspress.dev
+// 与 oas-ui 同口径（见 research 决策记录）：不引入 CI 部署 workflow，发布在维护者本机完成。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "oaspress",
+  "compatibility_date": "2026-12-30",
+  "assets": {
+    "directory": "docs/dist"
+  }
+}
