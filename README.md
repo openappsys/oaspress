@@ -2,11 +2,9 @@
 
 [![CI](https://github.com/openappsys/oaspress/actions/workflows/ci.yml/badge.svg)](https://github.com/openappsys/oaspress/actions/workflows/ci.yml)
 
-Native, framework-agnostic docs site framework. Markdown in, static HTML + Web Components out, zero client framework runtime.
-
-[English](#english) | [简体中文](#简体中文)
-
 ## 简体中文
+
+中文 | [English](#english)
 
 原生、框架无关的文档站框架。输入 markdown 与一份 `oaspress.config.ts`，
 输出静态 HTML / CSS + 原生 Web Components（壳层由 [oas-ui](https://oas-ui.dev/) 组件构成），
@@ -57,7 +55,11 @@ pnpm dev        # http://localhost:4180
 
 MIT 或 Apache-2.0 双许可（任选其一，与 `oas-ui` 一致），见 `LICENSE`、`LICENSE-MIT`、`LICENSE-APACHE`。
 
+---
+
 ## English
+
+[中文](#简体中文) | English
 
 A native, framework-agnostic docs site framework. Write markdown and an `oaspress.config.ts`; the build outputs static HTML / CSS plus native Web Components (the page shell is composed of [oas-ui](https://oas-ui.dev/) components) with **zero client framework runtime** — no JS framework beyond the component library ever ships to the page.
 
