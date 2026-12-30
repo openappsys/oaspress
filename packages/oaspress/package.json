@@ -17,7 +17,7 @@
     "url": "git+https://github.com/openappsys/oaspress.git",
     "directory": "packages/oaspress"
   },
-  "homepage": "https://github.com/openappsys/oaspress#readme",
+  "homepage": "https://oaspress.dev",
   "bugs": {
     "url": "https://github.com/openappsys/oaspress/issues"
   },
