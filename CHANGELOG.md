@@ -4,6 +4,8 @@
 
 ## [未发布]
 
+## [0.1.1] - 2026-12-31
+
 ### 新增
 
 - **plugins 统一扩展机制（`OaspressPlugin` 唯一契约）**：内容能力钩子（`markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets`）与生命周期钩子（`transformHead` / `transformHtml` / `buildEnd`）同一数组同一契约，npm 包契约对象与站点内联对象混排均可，一行接入（`plugins: [mermaid(), katex()]`）；执行顺序：内置规则 → 站点 `markdown.config` → plugins，head 次序「配置级 head → 插件静态 head → 插件按需 head（pageHead）→ 插件 transformHead → frontmatter head」。

@@ -1,6 +1,6 @@
 {
   "name": "oaspress-plugin-katex",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "oaspress 官方 KaTeX 插件：公式构建期 SSR（客户端零公式 JS）、公式页自动注入样式、katex 资产自动供给",
   "type": "module",
   "license": "MIT OR Apache-2.0",

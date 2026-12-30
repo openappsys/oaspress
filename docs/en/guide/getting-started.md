@@ -20,7 +20,7 @@ oaspress is a native, framework-agnostic documentation site framework: you write
 
 | Package | Purpose | Version notes |
 | --- | --- | --- |
-| `oaspress` | Framework package (npm name; the CLI command is still `oaspress`) | Currently `0.1.0`; exports `DocsConfig` types and programmatic APIs |
+| `oaspress` | Framework package (npm name; the CLI command is still `oaspress`) | Currently `0.1.1`; exports `DocsConfig` types and programmatic APIs |
 | `@oas-ui/ui` | Shell and page Web Components | The sidebar uses `oas-sidenav`, which needs a version containing it (first published in **`2.7.3`**) |
 | `@oas-ui/theme` | Design token theme CSS (light / dark variables) | Matching generation (`dev` resolves theme CSS and optional skin layers from here) |
 | `@oas-ui/icons` | Built-in icon registry (sidebar icons, top-bar icons) | Matching generation |
@@ -190,7 +190,7 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 | `--port <n>` | `dev` / `preview` | Integer `1`–`65535` (invalid ports throw); default `4180` for `dev`, `4181` for `preview` |
 | `--host <addr>` | `dev` / `preview` | Bind address, binds `127.0.0.1` by default (same for `dev` and `preview`; an explicit `'localhost'` is normalized to `127.0.0.1`); **bare `--host` (no value, or followed by another `--option`) is equivalent to `--host 0.0.0.0`** |
 | `--help` / `-h` | Global | Prints usage when passed as the first argument |
-| `--version` / `-v` | Global | Prints the package version (e.g. `0.1.0`) and exits; like `--help`, passed as the first argument |
+| `--version` / `-v` | Global | Prints the package version (e.g. `0.1.1`) and exits; like `--help`, passed as the first argument |
 
 Unknown commands and unknown options fail fast with a non-zero exit code (listing the available commands/options plus a `--help` hint) instead of being silently ignored — `oaspress foobar` and `oaspress dev --nope` both exit immediately; `build` does not accept `--port` / `--host`.
 

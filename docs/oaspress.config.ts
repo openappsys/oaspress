@@ -26,7 +26,7 @@ export default {
   // 监听地址：开放局域网 IP 访问（默认仅本机可删去此行；dev 下修改 host 会自动重绑监听，CLI --host 优先于配置）
   host: '0.0.0.0',
   // 版本标识：顶栏导航后、搜索前渲染版本徽标；外链自动 target=_blank rel=noopener
-  version: { text: 'v0.1.0', href: 'https://github.com/openappsys/oaspress/releases' },
+  version: { text: 'v0.1.1', href: 'https://github.com/openappsys/oaspress/releases' },
   // 社交分享图（public/ 下的静态资源）：写入每页 og:image / twitter:image，
   // twitter:card 升级 summary_large_image；有 siteUrl 时站内相对路径转绝对 URL
   ogImage: '/og-image.jpg',

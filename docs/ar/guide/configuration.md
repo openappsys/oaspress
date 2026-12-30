@@ -582,7 +582,7 @@ export default {
   langSwitch: 'icon',
   themeSwitch: 'icon',
   switchTrigger: 'hover',
-  version: { text: 'v0.1.0', href: 'https://github.com/openappsys/oaspress/releases' },
+  version: { text: 'v0.1.1', href: 'https://github.com/openappsys/oaspress/releases' },
   nav: [
     { text: '首页', link: '/' },
     { text: '快速开始', link: '/guide/getting-started' },

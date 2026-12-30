@@ -190,7 +190,7 @@ The repository ships two release pipelines (`.github/workflows/`) that work out 
 
 - **Auth & permissions**: the workflow declares `contents: read` + `id-token: write` (required for OIDC) and publishes with `npm` CLI inside the package directory on Node 24 (upgraded to `npm@latest` so npm >= 11.15.0 is available for `npm stage publish`).
 - **Three manual modes (`workflow_dispatch` input `mode`)**:
-  - `dry-run` (default): runs `npm pack --dry-run` only — no registry write (current package version is `0.1.0`);
+  - `dry-run` (default): runs `npm pack --dry-run` only — no registry write (current package version is `0.1.1`);
   - `stage`: runs `npm stage publish` into Staged Packages (Secret `NPM_TOKEN` = granular access token **without** bypass 2FA, Packages read/write, or OIDC with stage permission). A maintainer reviews it under personal **Account Settings → Staged Packages** on npmjs.com and approves with 2FA. On the very first stage of a new package, the registry automatically publishes a public `0.0.0-stage` placeholder to reserve the package name; the `0.1.0` contents go public only after approval;
   - `oidc`: publishes directly via OIDC Trusted Publisher with `npm publish --access public` (tokenless, automatic provenance). Prerequisites: the package already exists on npm and its Settings → Trusted Publisher lists this GitHub repo (`openappsys/oaspress`) and workflow filename `release.yml` with `npm publish` allowed; a newly configured Trusted Publisher must complete its first successful publish within **2 days** to verify binding.
 - **Tag release**: pushing a `v*` tag (e.g. `v0.1.0`) follows the same OIDC tokenless publish path as `oidc`.

@@ -184,7 +184,7 @@ server {
 
 - **المصادقة والصلاحيات**: صرّح workflow بـ `contents: read` + `id-token: write` (ضروريان لـ OIDC)، وتستخدم خطوة النشر CLI ‏`npm` في مجلد الحزمة موحدةً (Node 24 مع ترقية `npm@latest` ضمانًا لاستيفاء OIDC و`npm stage publish` المتطلب npm ≥ 11.15.0).
 - **ثلاثة أوضاع يدوية (`mode` في `workflow_dispatch`)**:
-  - `dry-run` (الافتراضي): ينفّذ `npm pack --dry-run` تحققًا للحزم فقط دون كتابة registry (الإصدار الحالي للمستودع `0.1.0`)؛
+  - `dry-run` (الافتراضي): ينفّذ `npm pack --dry-run` تحققًا للحزم فقط دون كتابة registry (الإصدار الحالي للمستودع `0.1.1`)؛
   - `stage`: ينفّذ `npm stage publish` دفعًا إلى منطقة الاستعداد (الـ Secret ‏`NPM_TOKEN` رمز وصول granular مضبوطًا دون bypass لـ 2FA وصلاحيات قراءة / كتابة Packages؛ أو عبر صلاحيات OIDC المسموحة لـ stage)، ويراجع المشرف في **Account Settings ← Staged Packages** على npmjs.com ويوافق بإدخال 2FA قبل النشر العلني؛ وعند أول stage لحزمة جديدة ينشر registry تلقائيًا إصدارًا نائبًا علنيًا `0.0.0-stage` لحجز اسم الحزمة، ويُنشر محتوى `0.1.0` علنيًا بعد الموافقة فقط؛
   - `oidc`: عبر OIDC Trusted Publisher دون token ينفّذ `npm publish --access public` (مع provenance تلقائيًا). الشروط: الحزمة موجودة في npm مسبقًا، وضُبط في إعداداتها Trusted Publisher هذا المستودع GitHub (`openappsys/oaspress`) واسم ملف workflow ‏`release.yml` مع تفعيل السماح لـ `npm publish`؛ ويلزم Trusted Publisher المضبوط حديثًا إتمام أول نشر ناجح **خلال يومين** لإتمام التحقق الربطي.
 - **النشر الرسمي بالوسم**: push وسم `v*` (مثل `v0.1.0`) يسلك مع وضع `oidc` المسار نفسه نشرًا مباشرًا عبر OIDC دون token.

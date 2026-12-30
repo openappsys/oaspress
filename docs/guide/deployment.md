@@ -186,7 +186,7 @@ server {
 
 - **认证与权限**：workflow 已声明 `contents: read` + `id-token: write`（OIDC 必需），发布步骤统一在包目录用 `npm` CLI（Node 24 并升级 `npm@latest` 确保满足 OIDC 与 `npm stage publish` 所需的 npm ≥ 11.15.0）。
 - **三种手动模式（`workflow_dispatch` 的 `mode`）**：
-  - `dry-run`（默认）：只执行 `npm pack --dry-run` 打包核验，不写 registry（仓库当前版本 `0.1.0`）；
+  - `dry-run`（默认）：只执行 `npm pack --dry-run` 打包核验，不写 registry（仓库当前版本 `0.1.1`）；
   - `stage`：执行 `npm stage publish` 推入暂存区（Secret `NPM_TOKEN` 配不开 bypass 2FA 的 granular access token，Packages 读写权限；也可走允许 stage 的 OIDC 权限），由维护者到 npmjs.com 个人 **Account Settings → Staged Packages** 审阅并输 2FA 批准后才公开；新包首次 stage 时 registry 会自动发布公开的 `0.0.0-stage` 占位版本占住包名，`0.1.0` 内容在批准后才公开；
   - `oidc`：走 OIDC Trusted Publisher 免 token 执行 `npm publish --access public`（自动带 provenance 来源证明）。前置：包已存在于 npm，且其 Settings → Trusted Publisher 配好本 GitHub 仓（`openappsys/oaspress`）与 workflow 文件名 `release.yml` 并勾选允许 `npm publish`；新配的 Trusted Publisher 须在 **2 天内**完成首次成功发布以完成绑定验证。
 - **tag 正式发布**：push `v*` tag（如 `v0.1.0`）与 `oidc` 模式同路径走 OIDC 免 token 直发。

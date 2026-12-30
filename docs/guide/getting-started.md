@@ -20,7 +20,7 @@ oaspress 是一个原生、框架无关的文档站框架：你编写 Markdown�
 
 | 包名 | 作用 | 版本要求与说明 |
 | --- | --- | --- |
-| `oaspress` | 框架本体（npm 包名；CLI 命令名仍为 `oaspress`） | 当前版本 `0.1.0`；导出 `DocsConfig` 等类型与编程接口 |
+| `oaspress` | 框架本体（npm 包名；CLI 命令名仍为 `oaspress`） | 当前版本 `0.1.1`；导出 `DocsConfig` 等类型与编程接口 |
 | `@oas-ui/ui` | 壳层与正文的 Web Components | 侧栏使用 `oas-sidenav`，需要包含该组件的版本（自 **`2.7.3`** 起提供正式版） |
 | `@oas-ui/theme` | 设计 token 主题 CSS（含浅色 / 深色变量） | 与 `@oas-ui/ui` 同代版本（dev 下主题 CSS 与皮肤层从这里解析） |
 | `@oas-ui/icons` | 内置图标注册表（侧栏图标、顶栏图标按钮） | 与 `@oas-ui/ui` 同代版本 |
@@ -204,7 +204,7 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 | `--port <n>` | `dev` / `preview` | 监听端口，`1`–`65535` 整数，非法端口抛错；`dev` 默认 `4180`，`preview` 默认 `4181` |
 | `--host <addr>` | `dev` / `preview` | 监听地址，缺省绑定 `127.0.0.1`（dev 与 preview 同口径，显式 `'localhost'` 同样归一为 `127.0.0.1`）；**裸 `--host`（后无值或下一个参数是另一个 `--选项`）等价 `--host 0.0.0.0`** |
 | `--help` / `-h` | 全局 | 打印用法说明（在子命令位置以外作为首个参数传入） |
-| `--version` / `-v` | 全局 | 打印包版本号（如 `0.1.0`）后退出；与 `--help` 一样作为首个参数传入 |
+| `--version` / `-v` | 全局 | 打印包版本号（如 `0.1.1`）后退出；与 `--help` 一样作为首个参数传入 |
 
 未知命令与未知选项会直接报错并以非零退出码退出（列出可用命令 / 选项清单并提示 `--help`），不会静默忽略——`oaspress foobar` 与 `oaspress dev --nope` 都会立即失败；`build` 不接受 `--port` / `--host`。
 
