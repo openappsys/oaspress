@@ -5,6 +5,7 @@
   "type": "module",
   "license": "MIT OR Apache-2.0",
   "keywords": [
+    "oaspress",
     "docs",
     "documentation",
     "static-site-generator",
