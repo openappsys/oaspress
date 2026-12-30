@@ -597,6 +597,11 @@ oas-anchor.docs-anchor {
 }
 
 .docs-toc-heading {
+  /* 行首内联列表图标（装饰性，随标题色 token 变色）：flex 行内垂直居中，图标与文字
+     间距 6px；行首侧仍退开竖线 16px（与一级条目文字同列对齐在轨道右侧） */
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 600;
   color: var(--oas-color-text-secondary);
   /* 组件 nav 弹性布局行间隙为 4px（--oas-space-1），标题自身补 4px 外距后
@@ -604,6 +609,10 @@ oas-anchor.docs-anchor {
      标题文字与一级条目文字（链接行首内距 16px）同列对齐在轨道右侧 */
   margin-bottom: 4px;
   margin-inline-start: var(--oas-space-4);
+}
+
+.docs-toc-heading-icon {
+  flex-shrink: 0;
 }
 
 /* 客户端路由换页后程序化聚焦 main（焦点位移提示读屏器），视觉上不画轮廓 */

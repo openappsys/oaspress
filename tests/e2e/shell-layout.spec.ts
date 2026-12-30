@@ -981,10 +981,11 @@ test.describe('壳层骨架域', () => {
         }
       }
 
-      /* ── 14. 右栏本页目录（TOC）轨道 / 标题 / 条目几何回归 ──────────────────
-         轨道竖线是 shadow 内 nav::before（absolute 2px）；标题（.docs-toc-heading）
-         应独立于轨道竖直跨度上方、文字与轨道不同 x 轴；一级条目文字距轨道净间距
-         12~20px（逻辑属性驱动，RTL 自动镜像）；标题与一级条目文字对齐 ≤1.5px。
+      /* ── 14. 右栏本页目录（TOC）轨道 / 标题（含行首列表图标）/ 条目几何回归 ────
+         轨道竖线是 shadow 内 nav::before（absolute 2px）；标题（.docs-toc-heading，
+         行首带装饰性列表 SVG 图标）应独立于轨道竖直跨度上方、文字与轨道不同 x 轴；
+         一级条目文字距轨道净间距 12~20px（逻辑属性驱动，RTL 自动镜像）；标题盒
+         leading 缘（LTR 左 / RTL 右）与一级条目文字缘对齐 ≤1.5px。
          亮 / 暗 / RTL / SPA 换页后逐一量测，附 axe 扫描与 console 零告警。 */
       {
         const tocCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
@@ -1046,8 +1047,9 @@ test.describe('壳层骨架域', () => {
                 content: cs.content,
               }
               const headingRect = headingLight.getBoundingClientRect()
+              const headingIcon = document.querySelector('.docs-toc-heading-icon')
               // 标题盒直接用元素盒（被 slot 投影的 light DOM 元素跨 shadow 边界取 Range
-              // 盒会得到 NaN；纯文本标题无 padding/border，元素盒与文字盒等价）
+              // 盒会得到 NaN；标题无 padding/border，leading 缘 = 图标缘 = 旧行首文字缘）
               const hb = { left: headingRect.left, right: headingRect.right }
               // 外壳假轨道应已移除：.docs-toc::before 不再有 content
               const asideBeforeContent = getComputedStyle(aside, '::before').content
@@ -1062,6 +1064,15 @@ test.describe('壳层骨架域', () => {
                 rail,
                 asideBeforeContent,
                 heading: { left: hb.left, right: hb.right, top: headingRect.top, bottom: headingRect.bottom },
+                icon:
+                  headingIcon !== null
+                    ? {
+                        ariaHidden: headingIcon.getAttribute('aria-hidden'),
+                        width: Math.round(headingIcon.getBoundingClientRect().width * 10) / 10,
+                        height: Math.round(headingIcon.getBoundingClientRect().height * 10) / 10,
+                        display: getComputedStyle(headingIcon).display,
+                      }
+                    : null,
                 linkText: textRect(link1),
                 level2Text: textRect(link2),
                 lastLinkBottom: lastBox ? lastBox.bottom : null,
@@ -1096,6 +1107,16 @@ test.describe('壳层骨架域', () => {
             }
           }
           const checkTocGeom = (label, m) => {
+            check(
+              `TOC（${label}）：标题行首列表图标存在且为装饰性（aria-hidden、14×14）`,
+              m !== null &&
+                m.icon !== null &&
+                m.icon.ariaHidden === 'true' &&
+                m.icon.width === 14 &&
+                m.icon.height === 14 &&
+                m.icon.display !== 'none',
+              JSON.stringify(m === null ? null : m.icon),
+            )
             check(
               `TOC（${label}）：结构内聚——标题经 slot="heading" 投影进组件 shadow 导航容器（assignedSlot 命中、容器显示且有高度）`,
               m !== null &&

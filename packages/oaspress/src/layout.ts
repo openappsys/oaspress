@@ -1044,7 +1044,7 @@ export function renderLayout(input: LayoutInput): string {
   const tocHtml =
     anchorVm.length > 0
       ? `
-    <oas-anchor class="docs-anchor" items='${jsonAttr(anchorVm)}'><div slot="heading" class="docs-toc-heading">${escapeHtml(t.tocHeading)}</div></oas-anchor>
+    <oas-anchor class="docs-anchor" items='${jsonAttr(anchorVm)}'><div slot="heading" class="docs-toc-heading"><svg class="docs-toc-heading-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>${escapeHtml(t.tocHeading)}</div></oas-anchor>
   `
       : ''
 
