@@ -14,7 +14,7 @@
     }
   },
   "scripts": {
-    "dev": "pnpm --filter oaspress build && pnpm --filter oaspress-example dev",
+    "dev": "pnpm --filter oaspress build && pnpm --filter oaspress-plugin-mermaid build && pnpm --filter oaspress-plugin-katex build && pnpm --filter oaspress-example dev",
     "build": "pnpm -r build",
     "preview": "pnpm --filter oaspress-example preview",
     "typecheck": "pnpm -r typecheck",

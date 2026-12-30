@@ -15,6 +15,8 @@
 - 扩展类型统一：`DocsPlugin` / `DocsPluginContext` / `DocsPluginBuildEndContext` 更名并入 `OaspressPlugin` / `OaspressPluginContext` / `OaspressPluginBuildEndContext`。
 
 ### 修复
+- 修复全新克隆下 `pnpm dev` 与 CI node-compat 作业缺官方插件包构建导致 `oaspress-plugin-*` 入口解析失败（docs 站自插件批起依赖两插件包的 dist）
+
 
 - demo 块开标签与内联 script 正则引号感知（`title="…<use> 引用"` 不再截断）；dead-links 与 page-scripts 同款截断同法修复。
 - `@oas-ui/*` 四个 peer 下限统一 `>=2.7.3`（只在 2.7.3 实测，未验证版本不声称可用）。
@@ -45,7 +47,9 @@
 
 - 扩展类型统一：`DocsPlugin` / `DocsPluginContext` / `DocsPluginBuildEndContext` 更名并入 `OaspressPlugin` / `OaspressPluginContext` / `OaspressPluginBuildEndContext`。
 
-### 修复与改进（首个版本发布前的完善批次）
+### 修复
+- 修复全新克隆下 `pnpm dev` 与 CI node-compat 作业缺官方插件包构建导致 `oaspress-plugin-*` 入口解析失败（docs 站自插件批起依赖两插件包的 dist）
+与改进（首个版本发布前的完善批次）
 
 - **壳层**：未配置内容侧栏（`sidebar: []`）的站点不再渲染幽灵侧栏列与空抽屉入口；顶栏 / 抽屉按站点级侧栏存在性门控，SPA 换页壳层不重建不丢入口。
 - **CLI 与 dev 健壮性**：`preview` 缺省仅绑 `127.0.0.1`（与文档「仅本机」口径对齐，显式 `host` / `--host` 仍可放宽）；端口占用与非法监听地址输出友好中文报错并以非零码退出（不再裸栈崩）；dev 配置热重载把 `host` 写坏时回滚保留旧服务继续运行（兑现「失败保留旧服务」承诺）；修复 dev 启动失败后进程因 Pagefind 子进程挂住不退出。
