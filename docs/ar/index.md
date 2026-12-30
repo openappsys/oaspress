@@ -14,7 +14,7 @@ next: false
 <div class="home-b-copy">
 <h1 class="home-b-title" id="home-b-title">إطار عمل أصيل ومستقل<br><span class="home-b-accent">لمواقع التوثيق</span></h1>
 <p class="home-b-lead">Markdown إلى HTML ثابت، دون أي إطار عمل على المتصفح.</p>
-<div class="home-b-install"><span class="home-b-prompt" aria-hidden="true">$</span><code class="home-b-cmd" id="home-install-cmd">pnpm add -D oaspress</code><button type="button" class="home-b-copybtn" id="home-install-copy" data-label="نسخ" data-done="تم النسخ" aria-describedby="home-install-cmd">نسخ</button></div>
+<div class="home-b-install"><span class="home-b-prompt" aria-hidden="true">$</span><code class="home-b-cmd" id="home-install-cmd">pnpm dlx oaspress init my-docs</code><button type="button" class="home-b-copybtn" id="home-install-copy" data-label="نسخ" data-done="تم النسخ" aria-describedby="home-install-cmd">نسخ</button></div>
 <div class="home-b-ctas"><a class="home-b-btn-primary" href="/ar/guide/introduction">مقدمة</a><a class="home-b-link" href="/ar/guide/getting-started">البدء السريع</a></div>
 </div>
 <div class="home-b-visual">

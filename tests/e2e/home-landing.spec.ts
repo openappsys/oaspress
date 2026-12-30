@@ -227,7 +227,7 @@ test.describe('门面首页与三语介绍页域', () => {
         )
         check(
           '首页结构：安装命令文本、无指标条与 Bento 残留（.home-metrics/.home-bcard = 0）、6 张特性卡且无底部 mono 小标签、区块标题「功能特性」、卡片链接逐一对应该表、LTR 箭头 →（CSS 伪元素）',
-          homeState.installCmd === 'pnpm add -D oaspress' && homeState.metricsCount === 0 && homeState.bcardCount === 0 &&
+          homeState.installCmd === 'pnpm dlx oaspress init my-docs' && homeState.metricsCount === 0 && homeState.bcardCount === 0 &&
             homeState.featCardCount === 6 && homeState.featTagCount === 0 && homeState.secHeadTitle === '功能特性' &&
             JSON.stringify(homeState.featHrefs) === JSON.stringify(['/guide/authoring', '/components/demo', '/guide/configuration', '/guide/deployment', '/guide/configuration', '/guide/deployment']) &&
             zhArrow === '→',
@@ -442,7 +442,7 @@ test.describe('门面首页与三语介绍页域', () => {
           JSON.stringify({ d1440: cg1440, d1920: cg1920, m390: cgMobile }),
         )
 
-        await copyInteraction('pnpm add -D oaspress', '已复制', '复制')
+        await copyInteraction('pnpm dlx oaspress init my-docs', '已复制', '复制')
         const axeHomeLight = await new AxeBuilder({ page: hp }).withTags(HOME_AXE_TAGS).analyze()
         check('首页 axe（亮色）0 violation', axeHomeLight.violations.length === 0, JSON.stringify(axeHomeLight.violations.map((v) => ({ id: v.id, nodes: v.nodes.length }))))
 
@@ -534,7 +534,7 @@ test.describe('门面首页与三语介绍页域', () => {
             backHome.brandHref === '/' && backHome.brandVisible && backHome.brandLogoWidth === 28 && backHome.titlePartDisplay === 'none',
           JSON.stringify(backHome),
         )
-        await copyInteraction('pnpm add -D oaspress', '已复制', '复制')
+        await copyInteraction('pnpm dlx oaspress init my-docs', '已复制', '复制')
         await hp.evaluate(() => document.documentElement.classList.add('dark'))
         await hp.waitForTimeout(400)
         const axeHomeDark = await new AxeBuilder({ page: hp }).withTags(HOME_AXE_TAGS).analyze()
@@ -588,7 +588,7 @@ test.describe('门面首页与三语介绍页域', () => {
             enHome.featCardCount === 6 && enHome.featHrefs.every((href) => href.startsWith('/en/')),
           JSON.stringify({ enHome, nowrapSamples }),
         )
-        await copyInteraction('pnpm add -D oaspress', 'Copied', 'Copy')
+        await copyInteraction('pnpm dlx oaspress init my-docs', 'Copied', 'Copy')
         const axeEnHome = await new AxeBuilder({ page: hp }).withTags(HOME_AXE_TAGS).analyze()
         check('英文首页 axe 0 violation', axeEnHome.violations.length === 0, JSON.stringify(axeEnHome.violations.map((v) => ({ id: v.id, nodes: v.nodes.length }))))
 

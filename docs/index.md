@@ -14,7 +14,7 @@ next: false
 <div class="home-b-copy">
 <h1 class="home-b-title" id="home-b-title">原生、框架无关的<br><span class="home-b-accent">文档站框架</span></h1>
 <p class="home-b-lead">Markdown 进、静态 HTML 出，客户端零框架运行时。</p>
-<div class="home-b-install"><span class="home-b-prompt" aria-hidden="true">$</span><code class="home-b-cmd" id="home-install-cmd">pnpm add -D oaspress</code><button type="button" class="home-b-copybtn" id="home-install-copy" data-label="复制" data-done="已复制" aria-describedby="home-install-cmd">复制</button></div>
+<div class="home-b-install"><span class="home-b-prompt" aria-hidden="true">$</span><code class="home-b-cmd" id="home-install-cmd">pnpm dlx oaspress init my-docs</code><button type="button" class="home-b-copybtn" id="home-install-copy" data-label="复制" data-done="已复制" aria-describedby="home-install-cmd">复制</button></div>
 <div class="home-b-ctas"><a class="home-b-btn-primary" href="/guide/getting-started">快速开始</a><a class="home-b-link" href="/guide/introduction">阅读介绍</a></div>
 </div>
 <div class="home-b-visual">

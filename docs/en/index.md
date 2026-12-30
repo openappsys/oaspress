@@ -14,7 +14,7 @@ next: false
 <div class="home-b-copy">
 <h1 class="home-b-title" id="home-b-title"><span class="home-b-nowrap">Framework-agnostic</span><br><span class="home-b-accent">docs site framework</span></h1>
 <p class="home-b-lead">Markdown in, static HTML out, zero framework runtime on the client.</p>
-<div class="home-b-install"><span class="home-b-prompt" aria-hidden="true">$</span><code class="home-b-cmd" id="home-install-cmd">pnpm add -D oaspress</code><button type="button" class="home-b-copybtn" id="home-install-copy" data-label="Copy" data-done="Copied" aria-describedby="home-install-cmd">Copy</button></div>
+<div class="home-b-install"><span class="home-b-prompt" aria-hidden="true">$</span><code class="home-b-cmd" id="home-install-cmd">pnpm dlx oaspress init my-docs</code><button type="button" class="home-b-copybtn" id="home-install-copy" data-label="Copy" data-done="Copied" aria-describedby="home-install-cmd">Copy</button></div>
 <div class="home-b-ctas"><a class="home-b-btn-primary" href="/en/guide/getting-started">Get started</a><a class="home-b-link" href="/en/guide/introduction">Introduction</a></div>
 </div>
 <div class="home-b-visual">
