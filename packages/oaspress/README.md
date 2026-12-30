@@ -1,5 +1,7 @@
 # oaspress
 
+中文 | [English](#english)
+
 原生、框架无关的文档站框架：输入 Markdown 与一份 `oaspress.config.ts`，构建期输出静态 HTML / CSS 与原生 Web Components（壳层由 `@oas-ui/ui` 组件构成），**客户端零前端框架运行时**。
 
 ## 安装
@@ -161,3 +163,131 @@ export default { plugins: [mermaid(), katex()] }
 ```
 
 **插件作者提示**：TS `module: NodeNext` 下依赖 CJS 包（如 `@vscode/markdown-it-katex`）时 default import 类型会退化为模块 namespace 导致 `md.use()` typecheck 失败——插件包 tsconfig 用 `moduleResolution: 'bundler'`（与框架 `loadConfigFromFile` 的真实消费口径一致）+ 运行时 `.default` 解包（参考 plugin-katex）。
+
+## English
+
+[中文](#oaspress) | English
+
+A native, framework-agnostic docs site framework: feed it Markdown and an `oaspress.config.ts`, and the build outputs static HTML / CSS plus native Web Components (the page shell is composed of `@oas-ui/ui` components) with **zero client framework runtime**.
+
+### Installation
+
+```bash
+pnpm add -D oaspress
+```
+
+Requirements: Node.js `^22.18.0 || ^24.0.0 || >=26.0.0` (the 22 / 24 LTS lines and 26+ are supported) and pnpm `>=12`.
+
+### Creating a new site (init scaffold)
+
+The framework CLI ships a non-interactive scaffold (zero client files to start from; reads no stdin, CI-friendly):
+
+```bash
+oaspress init my-docs --title "My Docs"
+cd my-docs
+pnpm install
+pnpm dev        # http://localhost:4180
+```
+
+- `dir` defaults to the current directory; `--title` defaults to the target directory name; only `--force` allows overwriting existing target files of the same name (without `--force` the whole batch is checked up front, and any conflict aborts with an error before anything is written to disk).
+- The generated site contains no client files: the client runtime and baseline styles are built into the framework package; to customize the look, just add an `assets/site.css` pure-CSS override.
+
+Peer dependencies (install them in the host project yourself):
+
+- `@oas-ui/ui` (sidebar SSR rendering depends on `oas-sidenav`; use a release that includes this component, e.g. `>=2.7.3`)
+- `@oas-ui/theme`, `@oas-ui/icons`, `@oas-ui/i18n` (`>=2.7.0`, keeping theme tokens, icon resolution, and built-in component strings in sync with the site language)
+- `typescript` (optional, `>=5.6`)
+
+> Version note: the `@oas-ui/ui` peer lower bound was tightened to `>=2.7.3` together with the `oas-ui@2.7.3` release; if you use a local unreleased build from this repository, make sure `@oas-ui/ui`'s `dist` has been built first.
+
+### Client runtime and baseline styles (built in)
+
+After installation **no client files are needed**: the framework auto-loads the in-package client runtime through an entry virtual module (on-demand component registration, SPA routing, in-site search, theme switching, etc.; body images are progressively enhanced into `oas-image` click-to-preview by default — SSR keeps native `<img>`, the component loads dynamically on demand and stays out of the first-screen static dependency graph) together with the baseline styles (`oaspress/styles.css`, loaded in the order theme tokens → optional skin layer → baseline styles → optional site overrides). Two optional exits:
+
+- **Style overrides**: put them in `assets/site.css` (loaded after the baseline; pure CSS overrides, no framework files to copy);
+- **Advanced custom entry**: put an `assets/client.ts` in place to take over the client JS boot logic (the baseline styles and `assets/site.css` are still auto-loaded by the framework; it can be combined with the in-package boot function):
+
+  ```ts
+  import { bootDocsClient } from 'oaspress/client'
+
+  await bootDocsClient()
+  // Register your own site extension logic here
+  ```
+
+### CLI
+
+```bash
+oaspress dev     [--config <path>] [--port <n>] [--host <addr>]   # dev server (default port 4180)
+oaspress build   [--config <path>]                                # build the static site into the output directory
+oaspress preview [--config <path>] [--port <n>] [--host <addr>]   # preview the build output (default port 4181)
+oaspress init    [dir] [--title <title>] [--force]                # scaffold a new site (defaults to the current directory; conflicts need --force)
+```
+
+- `--host <addr>`: listen address, default `'localhost'` (local loopback only); `--host 0.0.0.0` or a bare `--host` opens LAN access, and `--host` takes precedence over the configured `host`.
+- Once configured in `package.json` scripts, simply invoke them as `pnpm dev` / `pnpm build` / `pnpm preview`.
+
+### Configuration example
+
+`oaspress.config.ts` (bundled and loaded via Vite `loadConfigFromFile`; supports standard TypeScript and local relative module imports; under dev, changing the config or its local dependency files automatically restarts the server and refreshes the page, and a broken config keeps the current server running with a warning only):
+
+```ts
+import type { DocsConfig } from 'oaspress'
+
+export default {
+  title: 'My Docs',
+  description: 'A framework-agnostic docs site',
+  siteUrl: 'https://oaspress.dev',
+  lang: 'zh-CN',
+  // Brand icon (a static asset under public/): upgrades the brand area to "icon + site title"
+  // (effective in both shells; URLs automatically get the base prefix; can share one icon file with the favicon)
+  logo: '/logo.svg',
+  sidebar: [
+    { text: 'Guide', items: [{ text: 'Introduction', link: '/' }] },
+  ],
+} satisfies DocsConfig
+```
+
+For the full list of config fields, page shells (`shellLayout`), page geometry (`spacing`), sidebar tree lines (`sidebarTreeLines`), top-bar switch appearance (`langSwitch` / `themeSwitch` / `switchTrigger`), and i18n, see the repository root [README](https://github.com/openappsys/oaspress#readme).
+
+### Sub-path deployment (`base`)
+
+When the site lives under a sub-path of a domain (e.g. a GitHub Pages project URL), configure `base` (e.g. `base: '/oaspress/'`; the value is normalized automatically): the output still sits flat in the `outDir` root, and you mount the output directory as a whole under the server's sub-path; all site-internal output URLs (navigation / sidebar / SEO / sitemap / llms / search index, etc.) are automatically prefixed, and dev / preview strip the prefixed requests back to core routes. Division of labor with `siteUrl`: `siteUrl` only carries protocol + domain root, while path prefixes are expressed via `base`. When unset, deployment stays at the root path and behavior is unchanged. See the root README's "Sub-path deployment (base)".
+
+### Demo block source viewing and download
+
+`<oaspress-demo>` (the framework's built-in demo container) lazy-loads `oas-code` on demand in its "view source" panel to show the source: when a demo contains both HTML and an inline script, it offers HTML / TS(JS) tab switching (click and left/right arrow keys, `Home` / `End` to jump to first/last, with tabs and panel fully bidirectionally ARIA-associated); a single source is shown directly without a tab bar; each code block has its own copy button. The source toolbar provides a "Download HTML" button that downloads, in one click, a standalone single file containing the preview HTML and the inline script (closing tags inside the script are uniformly escaped to prevent premature truncation); after saving, double-click it to run offline, with zero external-network dependencies and no code sent out.
+
+### Build-time dead-link checking
+
+After the output is written, `build` by default scans internal `<a href>` in the rendered output (page routes / static files / in-page anchors; external links and any protocol links are skipped; text inside `<script>` / `<style>` / comments produces no false positives) and, on finding a dead link, fails the build outright while listing the source page, link, and reason one by one. `ignoreDeadLinks` is configurable: `true` skips checking entirely; a string array is an exemption list (exact match against the full href or the path portion; a trailing `*` means prefix matching).
+
+### Multi-version docs (`versions`)
+
+Configure `versions` to let historical versions coexist with the current one: local versions take `label` + `prefix` + `dir` (the version content directory, relative to the config file directory), external versions take `label` + `href` (choose one of the two). The top-bar version badge upgrades into a version-switcher dropdown (the current item is checked; when a page is missing, the fallback chain resolves to a route that actually exists in that version; empty version directories generate no menu items); version routes look like `/v0.9/...` and `/en/v0.9/...` (the version prefix comes after the language prefix), and version pages keep sidebar / prev-next / breadcrumbs closed within the version space, sitemap / canonical cover version pages, and llms and the `.md` mirrors focus on the current main version. A local version's `prefix` must not collide with a top-level path segment of the main content (including first segments under each language directory): build or dev startup reports the name conflict explicitly, and dev hot reload keeps the currently running server and emits a warning when it hits a conflict. When unset, the previous plain `version` text badge behavior is kept unchanged. See the root README's "Multi-version docs (versions)".
+
+### Lifecycle plugins (`plugins`)
+
+Configure the `plugins` array to attach plugins (executed serially in array order; the same array is also the integration point for content-capability hooks, see "Plugins (`plugins`)" below): `transformHead` injects `<head>` tags (after config-level `head` and before page-level frontmatter `head`, synced automatically across SPA navigations with scripts not re-executed), `transformHtml` rewrites whole-page HTML (under build it runs before dead-link checking, and internal links injected by plugins are covered by dead-link checking too), `buildEnd` runs exactly once after the build's dead-link check passes (not triggered in dev; suitable for producing RSS and other extra files). A hook throwing makes the build fail with the error message pinpointing the plugin name and cause; under dev, editing a plugin function body hot-reloads on save. See the root README's "Plugins and lifecycle hooks".
+
+### Programmatic API
+
+The package root exports types such as `DocsConfig` as well as APIs like `loadConfig`, `buildSite`, `startDevServer`, and `startPreviewServer` (see `dist/types/index.d.ts` for details). There are also subpath exports:
+
+- `oaspress/client`: the client boot function `bootDocsClient()` (for custom entries);
+- `oaspress/styles.css`: the in-package baseline styles.
+
+### License
+
+MIT or Apache-2.0 (your choice), see `LICENSE-MIT` and `LICENSE-APACHE`.
+
+### Plugins (`plugins`)
+
+`plugins` is oaspress's **only** extension mechanism: content-capability hooks (`markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets`) and lifecycle hooks (`transformHead` / `transformHtml` / `buildEnd`) share one array and one contract (`OaspressPlugin`); contract objects exported from npm packages and inline objects in the site can be mixed freely. The official plugin packages `oaspress-plugin-mermaid` (Mermaid diagrams) and `oaspress-plugin-katex` (KaTeX math) plug in with a single line via this contract:
+
+```ts
+import { mermaid } from 'oaspress-plugin-mermaid'
+import { katex } from 'oaspress-plugin-katex'
+export default { plugins: [mermaid(), katex()] }
+```
+
+**Note for plugin authors**: under TS `module: NodeNext`, the default-import type of a CJS dependency (such as `@vscode/markdown-it-katex`) degrades to a module namespace and breaks the `md.use()` typecheck — use `moduleResolution: 'bundler'` in the plugin package's tsconfig (matching the real consumption mode of the framework's `loadConfigFromFile`) plus a runtime `.default` unwrap (see plugin-katex).
