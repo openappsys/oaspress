@@ -197,6 +197,9 @@ importers:
       oaspress:
         specifier: workspace:*
         version: link:../packages/oaspress
+      oaspress-plugin-d2:
+        specifier: workspace:*
+        version: link:../packages/plugin-d2
       oaspress-plugin-katex:
         specifier: workspace:*
         version: link:../packages/plugin-katex
@@ -250,6 +253,22 @@ importers:
         specifier: ~7.1.2
         version: 7.1.2
 
+  packages/plugin-d2:
+    dependencies:
+      '@d2lang/d2':
+        specifier: ^0.5.1
+        version: 0.5.1
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      oaspress:
+        specifier: workspace:*
+        version: link:../oaspress
+      typescript:
+        specifier: ~7.1.2
+        version: 7.1.2
+
   packages/plugin-katex:
     dependencies:
       '@vscode/markdown-it-katex':
@@ -298,6 +317,10 @@ packages:
     engines: {node: '>=22.12.0'}
     peerDependencies:
       playwright-core: '>= 1.0.0'
+
+  '@d2lang/d2@0.5.1':
+    resolution: {integrity: sha512-H+mwQ3J1nyFcWughe5KcqY4Hg8bP/p5koetyA/O6Xpwp0Vau0+8QHLt1KarZ5pgFvUlc6AFumqXeC7k1+UQNCQ==}
+    hasBin: true
 
   '@jridgewell/resolve-uri@3.1.3':
     resolution: {integrity: sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g==}
@@ -1373,6 +1396,8 @@ snapshots:
     dependencies:
       axe-core: 4.14.1
       playwright-core: 1.66.1
+
+  '@d2lang/d2@0.5.1': {}
 
   '@jridgewell/resolve-uri@3.1.3': {}
 

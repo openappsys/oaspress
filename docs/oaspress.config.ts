@@ -3,6 +3,7 @@
  * 注意：配置经 Vite loadConfigFromFile 打包加载，支持标准 TypeScript 与本地相对模块 import。
  */
 import type { DocsConfig } from 'oaspress'
+import { d2 } from 'oaspress-plugin-d2'
 import { katex } from 'oaspress-plugin-katex'
 import { mermaid } from 'oaspress-plugin-mermaid'
 
@@ -32,9 +33,10 @@ export default {
   ogImage: '/og-image.jpg',
   // 官方插件包一行接入：Mermaid 图表（SSR 占位、客户端按需渲染、暗色跟随、svg
   // 无障碍标题）+ KaTeX 公式（构建期 SSR 零客户端 JS、公式页自动注入样式、katex
-  // 资产由插件包自动供给）。插件的 markdownIt 钩子在站点 markdown 配置之后执行；
+  // 资产由插件包自动供给）+ D2 文本制图（```d2 围栏构建期渲染内联 SVG，零客户端
+  // JS、暗色双份切换）。插件的 markdownIt 钩子在站点 markdown 配置之后执行；
   // 接入教程见 /guide/diagrams-math，包内实现见各包 README
-  plugins: [mermaid(), katex()],
+  plugins: [mermaid(), katex(), d2()],
   nav: [
     { text: '首页', link: '/' },
     { text: '指南', link: '/guide/getting-started' },
@@ -58,6 +60,7 @@ export default {
         { text: '配置参考', link: '/guide/configuration' },
         { text: '页面编写', link: '/guide/authoring' },
         { text: '图表与数学公式', link: '/guide/diagrams-math' },
+        { text: '编写你的第一个插件', link: '/guide/plugin-author' },
         { text: '换肤与定制', link: '/guide/theming' },
         { text: '多语言与 RTL', link: '/guide/i18n' },
         { text: '站内搜索', link: '/guide/search' },
@@ -126,6 +129,7 @@ export default {
             { text: 'Configuration reference', link: '/guide/configuration' },
             { text: 'Writing pages', link: '/guide/authoring' },
             { text: 'Diagrams & Math', link: '/guide/diagrams-math' },
+            { text: 'Write your first plugin', link: '/guide/plugin-author' },
             { text: 'Theming', link: '/guide/theming' },
             { text: 'i18n & RTL', link: '/guide/i18n' },
             { text: 'Site search', link: '/guide/search' },
@@ -172,6 +176,7 @@ export default {
             { text: 'مرجع الإعدادات', link: '/guide/configuration' },
             { text: 'كتابة الصفحات', link: '/guide/authoring' },
             { text: 'المخططات والصيغ الرياضية', link: '/guide/diagrams-math' },
+            { text: 'اكتب إضافتك الأولى', link: '/guide/plugin-author' },
             { text: 'تخصيص السمة', link: '/guide/theming' },
             { text: 'تعدد اللغات و RTL', link: '/guide/i18n' },
             { text: 'البحث في الموقع', link: '/guide/search' },

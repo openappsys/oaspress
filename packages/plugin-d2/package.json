@@ -1,0 +1,60 @@
+{
+  "name": "oaspress-plugin-d2",
+  "version": "0.1.2",
+  "description": "oaspress 官方 D2 文本制图插件：```d2 围栏构建期渲染为内联 SVG（SSR，零客户端 JavaScript），暗色双份自动切换",
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "author": "zandy <znadyo@gmail.com>",
+  "keywords": [
+    "oaspress",
+    "oaspress-plugin",
+    "d2",
+    "diagrams",
+    "text-to-diagram",
+    "markdown",
+    "documentation"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openappsys/oaspress.git",
+    "directory": "packages/plugin-d2"
+  },
+  "homepage": "https://oaspress.dev",
+  "bugs": {
+    "url": "https://github.com/openappsys/oaspress/issues"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.0.0 || >=26.0.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@d2lang/d2": "^0.5.1"
+  },
+  "peerDependencies": {
+    "oaspress": ">=0.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "oaspress": "workspace:*",
+    "typescript": "~7.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

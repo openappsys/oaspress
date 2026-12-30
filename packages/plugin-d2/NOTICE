@@ -1,0 +1,15 @@
+oaspress-plugin-d2
+Copyright 2026 the oaspress authors
+
+本发行物包含 d2 文本制图引擎的官方 WebAssembly 构建 @d2lang/d2：
+
+  组件: d2（https://d2lang.com）
+  包名: @d2lang/d2
+  许可: Mozilla Public License 2.0 (MPL-2.0)
+  源码: https://github.com/terrastruct/d2（项目现迁移至 https://github.com/d2lang/d2）
+  许可证全文: 以 npm 包 @d2lang/d2 随包分发的 LICENSE.txt（也可在
+  https://www.mozilla.org/media/MPL/2.0/index.txt 获取）
+
+本插件未修改 d2 源码；@d2lang/d2 以 npm 原始包形式作为依赖引入、未做任何改动。
+@d2lang/d2 以独立包名义单独分发，MPL-2.0 对其自身的许可条款不向外传染至本插件的
+源代码（详见 MPL-2.0 第 3 条「Larger Work」）。
