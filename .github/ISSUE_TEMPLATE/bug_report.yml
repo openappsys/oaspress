@@ -1,0 +1,75 @@
+name: Bug report
+description: Report a problem with OASPress
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please search [existing issues](https://github.com/openappsys/oaspress/issues?q=is%3Aissue) first, and fill in the details below. Security vulnerabilities should go through [private reporting](https://github.com/openappsys/oaspress/security/advisories/new) instead — see SECURITY.md.
+  - type: input
+    id: oaspress-version
+    attributes:
+      label: OASPress version
+      description: Output of `oaspress --version`, or the version in your `package.json`.
+      placeholder: e.g. 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: node-version
+    attributes:
+      label: Node.js version
+      description: Output of `node -v`.
+      placeholder: e.g. v24.5.0
+    validations:
+      required: true
+  - type: input
+    id: pnpm-version
+    attributes:
+      label: pnpm version
+      description: Output of `pnpm -v`.
+      placeholder: e.g. 12.5.1
+    validations:
+      required: true
+  - type: textarea
+    id: repro-steps
+    attributes:
+      label: Reproduction steps
+      description: Minimal steps to reproduce the problem. Relevant `oaspress.config.ts` snippets and markdown samples help a lot.
+      placeholder: |
+        1. Create a site with `pnpm dlx oaspress init my-docs`
+        2. Add `...` to `oaspress.config.ts`
+        3. Run `oaspress build`
+        4. Open `dist/index.html` — see ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What actually happened — include error messages, warnings, or unexpected output.
+    validations:
+      required: true
+  - type: input
+    id: reproduction-repo
+    attributes:
+      label: Minimal reproduction repository
+      description: A public repository link isolating the bug is the fastest way to get it fixed. Optional but strongly recommended.
+      placeholder: https://github.com/<you>/<repo>
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues for a duplicate report.
+          required: true
+        - label: The bug reproduces with the latest released version of OASPress.
+          required: true
