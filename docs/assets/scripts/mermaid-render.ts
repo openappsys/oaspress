@@ -1,0 +1,87 @@
+/**
+ * Mermaid 按需渲染（页面级模块脚本配方）。
+ * 脚本本体 <3KB，仅在被 <script src> 引用的页面加载；mermaid ESM 经动态 import
+ * 拆为独立 chunk，首次执行到 import() 时才请求。无 mermaid 的页面零请求。
+ * 暗色主题：oaspress 主题态由 html.dark class 承载，MutationObserver 监听后重渲染。
+ * 失败模式（devWarn）：parse 校验失败 console.warn 并保留源码文本，不炸页。
+ * 接入教程见 /guide/diagrams-math。
+ */
+
+const nodes = Array.from(document.querySelectorAll<HTMLElement>('div.mermaid'))
+if (nodes.length > 0) {
+  const { default: mermaid } = await import('mermaid')
+
+  const isDark = (): boolean => document.documentElement.classList.contains('dark')
+  const theme = (): 'dark' | 'default' => (isDark() ? 'dark' : 'default')
+
+  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme() })
+
+  let renderSeq = 0
+
+  // 原始源码缓存：首次渲染后占位 div 里已是 svg，重渲染（主题切换）时
+  // textContent 读到的会是 svg 内文本而非源码——首渲染前缓存一份
+  const sources = new Map<HTMLElement, string>()
+  const sourceOf = (node: HTMLElement): string => {
+    let s = sources.get(node)
+    if (s === undefined) {
+      // SSR 占位里是 HTML 转义后的源码，浏览器解析后 textContent 即原文
+      s = node.textContent ?? ''
+      sources.set(node, s)
+    }
+    return s
+  }
+
+  const renderOne = async (node: HTMLElement): Promise<void> => {
+    const source = sourceOf(node)
+    try {
+      const ok = await mermaid.parse(source, { suppressErrors: true }).catch(() => false)
+      if (ok === false) {
+        console.warn(
+          '[mermaid] 图表语法错误，已保留源码文本（页面其余内容不受影响）:',
+          source.split('\n')[0]?.slice(0, 60) ?? '(空)',
+        )
+        return
+      }
+      const { svg } = await mermaid.render(`oas-mermaid-${++renderSeq}`, source)
+      node.innerHTML = svg
+      // 无障碍可及名：mermaid 产物 svg 带 role="img" 但无替代文本（axe svg-img-alt），
+      // 渲染后统一注入 <title>——优先取占位 div 的 data-alt（围栏行 alt="…" 声明，
+      // 见 /guide/diagrams-math），缺省回退「图表 + 类型」。
+      const svgEl = node.querySelector('svg')
+      if (svgEl && svgEl.querySelector('title') === null) {
+        const alt = node.dataset.alt?.trim()
+        const kind = svgEl.getAttribute('aria-roledescription') ?? 'chart'
+        const title = document.createElementNS('http://www.w3.org/2000/svg', 'title')
+        title.textContent = alt && alt !== '' ? alt : `图表：${kind}`
+        svgEl.insertBefore(title, svgEl.firstChild)
+      }
+      // 标记渲染完成 + 当时主题（dark/default），供主题切换后的重渲染同步与测试探针等待
+      node.dataset.mermaidRendered = theme()
+    } catch (err) {
+      // 渲染期意外失败同样降级为源码文本，不炸页面
+      console.warn('[mermaid] 渲染失败，已保留源码文本:', err)
+    }
+  }
+
+  const renderAll = async (): Promise<void> => {
+    for (const node of nodes) await renderOne(node)
+  }
+
+  await renderAll()
+
+  // 暗色切换 → 主题变化 → 串行清空重渲染（mermaid 不支持运行时换 theme 重入，直接重画；
+  // mermaid.render 并发调用不安全，必须逐张 await）
+  let lastDark = isDark()
+  const observer = new MutationObserver(() => {
+    const dark = isDark()
+    if (dark !== lastDark) {
+      lastDark = dark
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme() })
+      void renderAll()
+    }
+  })
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+}
+
+// 空导出：把本文件标成 ES 模块——顶层 await 需要（tsc）；对 Vite 打包无影响
+export {}
