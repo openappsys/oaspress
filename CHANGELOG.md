@@ -2,6 +2,23 @@
 
 本文件记录 `oaspress` 的版本变更，遵循语义化版本。
 
+## [未发布]
+
+### 新增
+
+- **图表与数学官方接入范式**（`/guide/diagrams-math`，zh/en/ar 三语）：Mermaid 走 `markdown.config` 覆写 fence + 页面级模块脚本按需渲染（不破坏零客户端运行时，暗色跟随），KaTeX 选官方维护的 `@vscode/markdown-it-katex` 纯 SSR（产物直出静态公式，客户端零 JS）；指南页自身即活 demo（本站 dogfood 同一配方）。
+- **「5 分钟换肤」快速指南**（`/guide/theming`，zh/en/ar 三语）：devtools 即时预览 → `assets/site.css` 覆写 → 全站几何 → 双主题分支写法，token 事实全部源码核实。
+
+### 修复
+
+- demo 块开标签与内联 script 正则引号感知（`title="…<use> 引用"` 不再截断）；dead-links 与 page-scripts 同款截断同法修复。
+- `@oas-ui/*` 四个 peer 下限统一 `>=2.7.3`（只在 2.7.3 实测，未验证版本不声称可用）。
+
+### 文档
+
+- README 与 getting-started 三语：init 脚手架并列 `pnpm dlx` 与 `pnpm i -g` 两种姿势（CLI 运行期依赖 peer，pnpm 全局自动补装）；og-image 转 JPEG q85（343.8KB → 57KB）；roadmap 补两项方向与发版节奏承诺。
+- `.gitattributes` 锁定 CNAME 逐字节形态（修 Windows runner 检出 CRLF 导致的 CI 红）。
+
 ## [0.1.0]
 
 首个公开初始版本。
