@@ -4,6 +4,8 @@
  * （`en/index.md` → `/en`、`en/components/demo.md` → `/en/components/demo`）。
  */
 
+import { brotliCompressSync, gzipSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
 import { readdir, readFile, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -268,6 +270,25 @@ function findClientManifestEntry(
   )
 }
 
+/** 文本产物预压缩旁车（.gz / .br）：静态分发按 Accept-Encoding 协商。 */
+async function precompressStaging(dir: string): Promise<void> {
+  const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.txt', '.xml', '.md'])
+  const walk = async (current: string): Promise<void> => {
+    for (const entry of await readdir(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name)
+      if (entry.isDirectory()) {
+        await walk(full)
+        continue
+      }
+      if (!COMPRESSIBLE.has(path.extname(entry.name).toLowerCase())) continue
+      const content = await readFile(full)
+      await writeFile(`${full}.gz`, gzipSync(content))
+      await writeFile(`${full}.br`, brotliCompressSync(content))
+    }
+  }
+  await walk(dir)
+}
+
 /** 静态构建结果（build 驱动返回值）。 */
 export interface BuildSiteResult {
   /** 构建输出目录绝对路径。 */
@@ -297,6 +318,8 @@ export interface BuildSiteResult {
  * Node 服务）；`writeStaticArtifacts` 落盘静态产物形态（页面 / 404 / sitemap /
  * robots / llms / 镜像）。死链检查与 `plugins.buildEnd` 是 build 驱动专属门禁。
  */
+/** 文本产物预压缩旁车（.gz / .br）：静态分发按 Accept-Encoding 协商。 */
+
 export interface SiteRenderer {
   /** 主站 + 本地版本页的全部路由（不含 404）。 */
   routes(): readonly string[]
@@ -841,6 +864,9 @@ export async function buildSite(options: {
   await renderer.buildAssets()
   await renderer.writeStaticArtifacts()
   const outDir = resolvePaths(options.config, options.configDir).outDir
+
+  // 文本产物预压缩旁车（.gz / .br）：静态分发按 Accept-Encoding 协商
+  await precompressStaging(outDir)
 
   // ── 站内搜索索引（Pagefind）：全部 HTML / 发现文件写完后对 dist 建索引 ──
   // 页面内容边界由 layout 写入的声明式属性控制（正文 data-pagefind-body、404 整页
