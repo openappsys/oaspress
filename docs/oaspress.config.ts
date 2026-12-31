@@ -3,6 +3,7 @@
  * 注意：配置经 Vite loadConfigFromFile 打包加载，支持标准 TypeScript 与本地相对模块 import。
  */
 import type { DocsConfig } from 'oaspress'
+import { chart } from 'oaspress-plugin-chart'
 import { d2 } from 'oaspress-plugin-d2'
 import { katex } from 'oaspress-plugin-katex'
 import { mermaid } from 'oaspress-plugin-mermaid'
@@ -34,9 +35,10 @@ export default {
   // 官方插件包一行接入：Mermaid 图表（SSR 占位、客户端按需渲染、暗色跟随、svg
   // 无障碍标题）+ KaTeX 公式（构建期 SSR 零客户端 JS、公式页自动注入样式、katex
   // 资产由插件包自动供给）+ D2 文本制图（```d2 围栏构建期渲染内联 SVG，零客户端
-  // JS、暗色双份切换）。插件的 markdownIt 钩子在站点 markdown 配置之后执行；
-  // 接入教程见 /guide/diagrams-math，包内实现见各包 README
-  plugins: [mermaid(), katex(), d2()],
+  // JS、暗色双份切换）+ 数据图表（```chart 围栏 Chart.js 客户端按需渲染、
+  // 视口内才拉引擎、站点 token 主题感知与暗色跟随）。插件的 markdownIt 钩子在
+  // 站点 markdown 配置之后执行；接入教程见 /guide/diagrams-math，包内实现见各包 README
+  plugins: [mermaid(), katex(), d2(), chart()],
   nav: [
     { text: '首页', link: '/' },
     { text: '指南', link: '/guide/getting-started' },

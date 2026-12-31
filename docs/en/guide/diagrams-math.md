@@ -20,7 +20,7 @@ head:
 
 # Diagrams & Math
 
-oaspress's "zero client framework runtime" promise does not exclude rich content. Three official plugins, wired with one line:
+oaspress's "zero client framework runtime" promise does not exclude rich content. Four official plugins, wired with one line:
 
 - **`oaspress-plugin-mermaid` → client-side on-demand**: SSR emits a placeholder div (escaped source inlined); the render script is bundled into the client bundle (<3KB itself, a no-op with zero side effects on pages without diagrams), and the mermaid engine is split into chunks via dynamic `import()` fetched at first render — the zero-runtime promise stays intact;
 - **`oaspress-plugin-katex` → SSR at build time**: formulas are rendered to static HTML + CSS (with MathML accessibility output) during `build` — pages carry **zero formula JavaScript**, the optimal shape for zero runtime; styles are injected only on formula pages automatically, and the katex assets are supplied by the plugin package itself.
@@ -145,6 +145,37 @@ Live example of the `alt` convention (write `alt="alternative text"` on the fenc
 ```
 
 **Failure mode**: syntax errors never break the build — the diagram position outputs an error block (`oaspress-d2-error`, with d2 diagnostics) and the rest of the page is unaffected. **Dark mode**: every diagram is rendered twice at build time (light/dark variants) and toggled by the site theme (`html.dark`); exactly one variant is in the accessibility tree at a time. **License**: the plugin bundles the official d2 WASM build (MPL-2.0, unmodified); the NOTICE file ships with the package. To write your own plugin (the fence renderer, pageHead and transformHtml are all hook points), see [Write your first plugin](/guide/plugin-author).
+
+## Chart data charts
+
+The official plugin `oaspress-plugin-chart` (one line: `plugins: [chart()]`): a ` ```chart ` fence holds an oas-chart component dialect JSON (`type` / `data` / `options`) and outputs an `<oas-chart>` element at build time — a pure syntax adapter with **zero client-side code and zero third-party engine**; the chart is rendered by the self-developed SVG chart component from the site's `@oas-ui/ui` (>=2.7.3, 11 chart types, upgraded automatically on SPA insertion). All colors follow the site design tokens (live light/dark following), `"options": { "label": true }` turns on persistent data labels in one line, and pages without charts make zero chart requests.
+
+Live example — bar chart (fence info line `alt="alternative text"` → element `aria-label`, same convention as the mermaid plugin; no on-canvas numbers by default, readings come from the built-in axis ticks):
+
+```chart alt="Quarterly revenue bar chart"
+{
+  "type": "bar",
+  "data": {
+    "labels": ["Q1", "Q2", "Q3", "Q4"],
+    "series": [{ "name": "Revenue", "data": [12, 19, 8, 15] }]
+  }
+}
+```
+
+Live example — line chart (`"options": { "label": true }` turns on persistent data labels in one line, values printed right at the data points):
+
+```chart
+{
+  "type": "line",
+  "data": {
+    "labels": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+    "series": [{ "name": "Visits", "data": [42, 58, 35, 71, 63] }]
+  },
+  "options": { "label": true }
+}
+```
+
+**Failure mode**: config JSON parse failures / non-object payloads never break the page — the position degrades to an error block (`oaspress-chart-error`) and the rest of the page is unaffected; invalid data falls through to the component's built-in empty state.
 
 ## KaTeX usage notes
 

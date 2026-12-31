@@ -108,6 +108,13 @@ export function ensureCollapsible(): Promise<void> {
   return collapsiblePromise
 }
 
+let chartPromise: Promise<void> | null = null
+/** `<oas-chart>`：```chart 围栏经 plugin-chart 输出的数据图表（自研 SVG 组件）。 */
+export function ensureChart(): Promise<void> {
+  chartPromise ??= import('@oas-ui/ui/data/chart').then(() => undefined)
+  return chartPromise
+}
+
 /* ── 内容组件按 DOM 扫描升级 ──────────────────────────────────────────── */
 
 /**
@@ -124,6 +131,8 @@ export function ensureContentComponents(root: ParentNode): Promise<void> {
   if (root.querySelector('oas-alert') !== null) tasks.push(ensureAlert())
   if (root.querySelector('oas-collapsible') !== null) tasks.push(ensureCollapsible())
   if (root.querySelector('oas-button') !== null) tasks.push(ensureButton())
+  // oas-chart：```chart 围栏元素（plugin-chart 适配层输出），SPA 插入即升级
+  if (root.querySelector('oas-chart') !== null) tasks.push(ensureChart())
   // dropdown / select 是壳层级组件（顶栏控件与导航分组），按全文档判定；
   // select 额外按壳层外观配置（body data 属性）判定
   if (document.querySelector('oas-dropdown') !== null) tasks.push(ensureDropdown())

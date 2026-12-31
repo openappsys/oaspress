@@ -1,0 +1,60 @@
+{
+  "name": "oaspress-plugin-chart",
+  "version": "0.1.2",
+  "description": "oaspress 官方数据图表插件：` ```chart ` 围栏构建期输出 <oas-chart> 元素（纯语法适配层，零客户端代码、零第三方引擎）——图表由站点 @oas-ui/ui 的自研 SVG 组件渲染，token 主题亮暗热跟随",
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "author": "zandy <znadyo@gmail.com>",
+  "keywords": [
+    "oaspress",
+    "oaspress-plugin",
+    "chart",
+    "charts",
+    "data-viz",
+    "oas-chart",
+    "oas-ui",
+    "markdown",
+    "documentation"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openappsys/oaspress.git",
+    "directory": "packages/plugin-chart"
+  },
+  "homepage": "https://oaspress.dev",
+  "bugs": {
+    "url": "https://github.com/openappsys/oaspress/issues"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.0.0 || >=26.0.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@oas-ui/ui": ">=2.7.3",
+    "oaspress": ">=0.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "markdown-it": "^15.2.2",
+    "oaspress": "workspace:*",
+    "typescript": "~7.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

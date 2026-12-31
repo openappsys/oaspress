@@ -22,6 +22,8 @@
 
 - **官方插件包 `oaspress-plugin-d2`**（文本制图）：构建期 SSR 出 SVG（亮暗双份随站点主题切换，含图页零客户端 JS 增量）——与 mermaid 客户端按需形成第二种形态；依赖 d2（MPL-2.0，NOTICE 随包分发，未修改其源码）；语法错降级为错误块不中断构建；围栏行 `alt="…"` 注入 `<title>` + `role="img"` 同无障碍口径。
 - **「编写你的第一个插件」指南页**（/guide/plugin-author，zh/en/ar）：契约八钩子两张表、五分钟最小插件、npm 包化四模式（clientScripts / pageHead(env) / publicAssets / markdownIt 透传）、作者须知（moduleResolution 坑、暗色约定、alt 约定、许可注意）。
+- **官方插件包 `oaspress-plugin-chart`**（数据图表，纯语法适配层）：```chart 围栏写 oas-chart 组件方言 JSON（`type` / `data` / `options`），构建期输出 `<oas-chart>` 元素——插件零客户端代码、零第三方引擎，图表由站点 `@oas-ui/ui`（>=2.7.3）的自研 SVG 组件渲染（token 主题亮暗热跟随、内建 ARIA 可及名与空态，SPA 插入即升级，无图页面零请求）；围栏行 `alt="…"` 进 `aria-label` 同无障碍口径；`options.label: true` 一键开启常驻数据标签（默认关闭：坐标刻度读数不上屏数字）；坏 JSON 降级错误块不炸页。
+- **修复 SPA 导航后插件图表不渲染**：框架换页后派发 `oaspress:navigate` 事件（写进插件作者指南契约），mermaid 客户端监听并幂等初始化新占位（chart 为 `<oas-chart>` 元素适配层，SPA 插入即由 oas-ui 组件体系自动升级，无需 navigate 处理）；新增 e2e 回归（真实点击导航断言渲染）。
 ### 破坏性变更（0.x 线不承诺稳定，TS 用户改 import 即可）
 
 - 扩展类型统一：`DocsPlugin` / `DocsPluginContext` / `DocsPluginBuildEndContext` 更名并入 `OaspressPlugin` / `OaspressPluginContext` / `OaspressPluginBuildEndContext`。
@@ -59,19 +61,7 @@
 
 - 文档站重构：README 重写为中英双语对照；新增站内搜索、多语言与 RTL、无障碍、路线图四个指南页（中文、英文、阿拉伯语三语齐备）；补齐阿拉伯语快速开始 / 配置参考 / 页面编写 / 构建与部署四个基页，阿语站指南九页完整；路线图页已知限制随实现消减同步更新（三语）。
 
-### Changed（依赖）
-
-- 构建与运行时依赖升级：katex `^0.16` → `^0.19.4`（跨大版本，SSR 渲染与资产管线全量验证）、markdown-it `15.2.1` → `^15.2.2`、markdown-it-footnote `^4.1.0` → `^4.2.0`、shiki `4.8.2` → `^4.8.3`（含 `@shikijs/transformers`）、vite `8.4.5` → `^8.4.6`、`@types/node` `^26.0.0` → `^26.6.12`。
-
-- **官方插件包 `oaspress-plugin-d2`**（文本制图）：构建期 SSR 出 SVG（亮暗双份随站点主题切换，含图页零客户端 JS 增量）——与 mermaid 客户端按需形成第二种形态；依赖 d2（MPL-2.0，NOTICE 随包分发，未修改其源码）；语法错降级为错误块不中断构建；围栏行 `alt="…"` 注入 `<title>` + `role="img"` 同无障碍口径。
-- **「编写你的第一个插件」指南页**（/guide/plugin-author，zh/en/ar）：契约八钩子两张表、五分钟最小插件、npm 包化四模式（clientScripts / pageHead(env) / publicAssets / markdownIt 透传）、作者须知（moduleResolution 坑、暗色约定、alt 约定、许可注意）。
-### 破坏性变更（0.x 线不承诺稳定，TS 用户改 import 即可）
-
-- 扩展类型统一：`DocsPlugin` / `DocsPluginContext` / `DocsPluginBuildEndContext` 更名并入 `OaspressPlugin` / `OaspressPluginContext` / `OaspressPluginBuildEndContext`。
-
-### 修复
-- 修复全新克隆下 `pnpm dev` 与 CI node-compat 作业缺官方插件包构建导致 `oaspress-plugin-*` 入口解析失败（docs 站自插件批起依赖两插件包的 dist）
-与改进（首个版本发布前的完善批次）
+### 修复与改进（首个版本发布前的完善批次）
 
 - **壳层**：未配置内容侧栏（`sidebar: []`）的站点不再渲染幽灵侧栏列与空抽屉入口；顶栏 / 抽屉按站点级侧栏存在性门控，SPA 换页壳层不重建不丢入口。
 - **CLI 与 dev 健壮性**：`preview` 缺省仅绑 `127.0.0.1`（与文档「仅本机」口径对齐，显式 `host` / `--host` 仍可放宽）；端口占用与非法监听地址输出友好中文报错并以非零码退出（不再裸栈崩）；dev 配置热重载把 `host` 写坏时回滚保留旧服务继续运行（兑现「失败保留旧服务」承诺）；修复 dev 启动失败后进程因 Pagefind 子进程挂住不退出。
