@@ -40,9 +40,10 @@ export {
   renderHeadTags,
   renderSocialLinks,
 } from './layout.js'
-export type { BuildSiteResult } from './ssg.js'
+export type { BuildSiteResult, SiteRenderer } from './ssg.js'
 export {
   buildSite,
+  createSiteRenderer,
   groupRoutesByLocale,
   resolvePaths,
   routeFromPath,
@@ -50,6 +51,7 @@ export {
 } from './ssg.js'
 export { startDevServer } from './dev.js'
 export { startPreviewServer } from './preview.js'
+export { startServeServer, type ServeServerHandle } from './serve.js'
 export { buildSearchIndex, type SearchIndexResult } from './search-index.js'
 export { collectDeadLinks, type DeadLinkIssue, type DeadLinksCheckResult } from './dead-links.js'
 export {

@@ -208,12 +208,22 @@ async function main(): Promise<void> {
       port: options.port,
       host: options.host ?? config.host,
     })
-    // 长驻进程优雅退出：SIGINT（Ctrl+C）/ SIGTERM（编排器停止）→ 关监听与内容监听后退出
-    const shutdown = (): void => {
-      void handle.close().then(() => process.exit(0))
+    // 长驻进程优雅退出：SIGINT（Ctrl+C）/ SIGTERM（编排器停止）→ 关监听与内容监听后退出；
+    // 关闭失败 → 记录错误并以非零码退出；重复信号 → 立即强制退出（130）
+    let shuttingDown = false
+    const shutdown = (signal: string): void => {
+      if (shuttingDown) process.exit(130)
+      shuttingDown = true
+      handle.close().then(
+        () => process.exit(0),
+        (error) => {
+          console.error(`[oaspress] serve 退出清理失败：${error instanceof Error ? error.message : String(error)}`)
+          process.exit(1)
+        },
+      )
     }
-    process.once('SIGINT', shutdown)
-    process.once('SIGTERM', shutdown)
+    process.once('SIGINT', () => shutdown('SIGINT'))
+    process.once('SIGTERM', () => shutdown('SIGTERM'))
     return
   }
   // command 已收窄为 'preview'

@@ -4,22 +4,28 @@
  * 定位：与静态形态同一渲染核的「服务端实时形态」——页面请求走
  * `renderRoute` 逐请求新鲜渲染（含插件 head / html 钩子，内容改动即上线）；
  * 静态资产（Vite 产物 / Pagefind 索引 / llms / sitemap / robots / 404 快照）
- * 构建进独立 staging 目录，内容变更后 A/B 轮换原子切换。渲染核与 build 完全
+ * 构建进独立 staging 目录，内容变更后原子切换服务根。渲染核与 build 完全
  * 同源（createSiteRenderer：单管线、双驱动，永不漂移）。
  *
  * 行为口径：
- * - 页面类请求（无扩展名 / .html）→ 按需渲染（未知路由渲染 404 页，status 404）；
- *   渲染结果带内存缓存（内容刷新后整体失效重建，上限 200 页 LRU）；
- * - 资源类请求 → 从当前 staging 目录静态分发（含 /pagefind/* 索引包）；
+ * - 仅 GET / HEAD（其余 405 + Allow）；页面类请求（无扩展名 / .html）→ 按需
+ *   渲染（未知路由渲染 404 页，status 404）；渲染结果带 200 页 LRU 缓存
+ *   （按渲染代际失效，旧代在途结果绝不回填新代）；
+ * - 资源类请求 → 从当前 staging 目录静态分发；缓存策略由渲染核 manifest 决定：
+ *   仅确认带 hash 的 /assets/* 产物 immutable（public/ 与插件固定名资产
+ *   no-cache），/pagefind/* 索引包短缓存；
  * - 内容变更（contentDir + versions 本地版本目录递归监听）→ 防抖 200ms →
- *   新 staging 构建（资产 / 快照 / SEO / pagefind 全量自包含）→ 原子切换服务根；
- *   刷新失败保留当前 staging 继续服务，错误打印到终端；旧 staging 延迟清理；
+ *   串行刷新队列构建新 staging（资产 / 快照 / SEO / pagefind 全量自包含）→
+ *   原子切换服务根；刷新失败保留当前 staging 继续服务，错误打印到终端；
+ *   旧 staging 延迟 2.5s 删除（在途请求读旧文件的宽限窗口）；
+ * - **从不写静态产物目录 outDir**——静态 build 产物与实时 staging 彻底分离；
+ *   staging 放系统临时目录按实例隔离（mkdtemp 唯一目录），多实例互不干扰；
  * - 配置文件变更需重启进程（dev 才有配置热重载）；
- * - base 子路径 / 302 归一 / 本机回环归一 / 友好监听错误复用 preview 同口径；
- * - **从不写静态产物目录 outDir**——静态 build 产物与实时 staging 彻底分离。
+ * - base 子路径（Unicode 安全：解码路径匹配 + 预编码 Location）/ 302 归一 /
+ *   本机回环归一 / 友好监听错误复用 preview 同口径。
  */
 
-import { createReadStream, existsSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'
+import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
@@ -47,14 +53,14 @@ export interface ServeServerHandle {
   server: Server
   /** 手动触发一次内容刷新（重建渲染器 + 快照 / SEO / 索引更新）。 */
   rebuild(): Promise<void>
-  /** 停止内容监听并关闭 HTTP 服务器（长驻进程的优雅退出）。 */
+  /** 停止内容监听并关闭 HTTP 服务器（长驻进程的优雅退出；幂等）。 */
   close(): Promise<void>
 }
 
 /**
  * 启动 serve 服务器：渲染核初始化 + 资产 / 快照 / SEO / 索引一次生成 →
- * 按请求实时渲染。初始初始化失败直接抛出（CLI 非零退出）；刷新失败保留
- * 当前渲染核继续服务。配置文件变更需重启进程（不热重载）。
+ * 按请求实时渲染。初始初始化失败清理 staging 后原样抛出（CLI 非零退出）；
+ * 刷新失败保留当前 staging 继续服务。配置文件变更需重启进程（不热重载）。
  */
 export async function startServeServer(options: {
   /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
@@ -66,33 +72,72 @@ export async function startServeServer(options: {
   const { config, configDir } = options
   const { contentDir } = resolvePaths(config, configDir)
   const staticOutDir = resolvePaths(config, configDir).outDir
-  // staging 放系统临时目录（按进程隔离）——**绝不能放 contentDir 内**：
-  // serve 递归监听 contentDir，staging 写盘会自己触发自己 → 无限刷新循环
-  const stageParent = path.join(tmpdir(), `oaspress-serve-${process.pid}`)
+  // staging 放系统临时目录 mkdtemp（按实例唯一）——**绝不能放 contentDir 内**
+  // （serve 递归监听 contentDir，staging 写盘会自己触发自己 → 无限刷新循环），
+  // 也不能与静态产物目录 outDir 重合（互相覆盖）
+  const stageParent = mkdtempSync(path.join(tmpdir(), 'oaspress-serve-'))
 
-  // A/B staging 轮换（原子交换）：serve **从不写静态产物目录 outDir**——每次刷新
-  // 构建进独立 staging（自包含：Vite 资产 / pagefind / 页面快照 / SEO 全在里面），
-  // 成功后仅切换「服务根」指针（原子操作），旧目录延迟删除。静态 build 产物与
-  // 实时产物彻底分离，互不覆盖、互不空窗。
-  let activeIsA = false
-  let activeDir = ''
-  let current: SiteRenderer
-  let root = ''
   const stagedDirs = new Set<string>()
+  const timers = new Set<ReturnType<typeof setTimeout>>()
+  let stageSeq = 0
+  let closing = false
+  let closed = false
+  let pendingRefresh = false
+  let refreshChain: Promise<void> = Promise.resolve()
+  let watchers: FSWatcher[] = []
+  let debounce: ReturnType<typeof setTimeout> | null = null
+  let activeDir = ''
+  let current: SiteRenderer | null = null
+  let swapGeneration = 0
+  let queuedSeq = 0
+  let ranSeq = 0
+  const cache = new Map<string, { status: number; html: string; generation: number }>()
+  const CACHE_MAX = 200
 
+  /** 定时器登记（close 时统一清理，防延迟删除在关闭后触发）。 */
+  const later = (fn: () => void, ms: number): void => {
+    const timer = setTimeout(() => {
+      timers.delete(timer)
+      fn()
+    }, ms)
+    timers.add(timer)
+  }
+  const clearTimers = (): void => {
+    for (const timer of timers) clearTimeout(timer)
+    timers.clear()
+  }
+  /** 最佳努力删目录（失败忽略——下次轮换前会先清空）。 */
+  const removeDir = (dir: string): void => {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+    } catch {
+      /* 忽略 */
+    }
+  }
+  /** 当前渲染核取用（未初始化即抛错——状态显式化）。 */
+  const rendererOf = (): SiteRenderer => {
+    if (current === null) throw new Error('渲染核未就绪（初始构建未完成）')
+    return current
+  }
+
+  /** 下一个 staging 目录：单调递增代际（永不复用，杜绝轮换撞名误删）。 */
   const nextStagingDir = (): string => {
-    activeIsA = !activeIsA
-    const dir = path.join(stageParent, activeIsA ? 'a' : 'b')
+    stageSeq += 1
+    const dir = path.join(stageParent, `staging-${stageSeq}`)
     stagedDirs.add(dir)
     return dir
   }
 
   /** 构建进指定 staging 目录（清空 → 渲染核 → 资产 → 静态产物 → pagefind 索引）。 */
   const bootInto = async (dir: string): Promise<SiteRenderer> => {
-    rmSync(dir, { recursive: true, force: true })
+    if (path.resolve(dir) === path.resolve(staticOutDir)) {
+      throw new Error('staging 目录不得与静态产物目录（outDir）重合')
+    }
+    if (dir === activeDir) throw new Error(`staging 目录 ${dir} 正在服务，禁止清空重建`)
+    removeDir(dir)
     const renderer = await createSiteRenderer({ config: { ...config, outDir: dir }, configDir })
-    // 资产随刷新无条件重建（全站 Vite 构建秒级；语言/脚本集合变化由
-    // structuralSignature 反映——不复用任何旧资产，保证形态变化不拿到旧产物）
+    // 资产随刷新无条件重建（全站 Vite 构建秒级——每个 staging 自包含全量产物，
+    // 语言/脚本集合变化由 structuralSignature 反映，保守起见不复用任何旧资产）
     await renderer.buildAssets()
     await renderer.writeStaticArtifacts()
     if (config.search !== false) {
@@ -102,73 +147,86 @@ export async function startServeServer(options: {
     return renderer
   }
 
-  // 初始启动：构建进首个 staging 并切为服务根
-  activeDir = nextStagingDir()
-  current = await bootInto(activeDir)
-  root = activeDir
-
-  /** 页面渲染缓存：route → HTML（内容刷新后整体失效重建；上限 200 页 LRU）。 */
-  const cache = new Map<string, { status: number; html: string }>()
-  const CACHE_MAX = 200
-
-  /** 页面请求解析：缓存命中直接返回；未命中 → 按需渲染并回填。 */
+  /**
+   * 页面请求解析：代际匹配的缓存命中直接返回（LRU 触碰）；未命中或过代 →
+   * 按当前渲染核重渲染（换核瞬间在途的旧代渲染**不回填**新代缓存，
+   * 且换代瞬间完成的旧代响应会再用当前渲染核重渲染一次，保证资产可达）。
+   */
   const renderCached = async (route: string): Promise<{ status: number; html: string }> => {
+    const renderer = rendererOf()
+    const generation = swapGeneration
     const cached = cache.get(route)
-    if (cached !== undefined) return cached
-    const fresh = await current.renderRoute(route)
+    if (cached !== undefined && cached.generation === swapGeneration) {
+      cache.delete(route)
+      cache.set(route, cached) // LRU 触碰
+      return cached
+    }
+    const fresh = await renderer.renderRoute(route)
+    // 渲染期间发生换代：用新渲染核再渲染一次（旧代 HTML 引用的旧 hash 资产
+    // 已不在新 staging 里），避免响应带上 404 的资产引用
+    if (generation !== swapGeneration) {
+      const retry = await rendererOf().renderRoute(route)
+      if (retry.status === 200) {
+        if (cache.size >= CACHE_MAX && !cache.has(route)) {
+          const oldest = cache.keys().next().value
+          if (oldest !== undefined) cache.delete(oldest)
+        }
+        cache.set(route, { status: retry.status, html: retry.html, generation: swapGeneration })
+      }
+      return retry
+    }
+    // 仅缓存 200：404 不占 LRU 槽位（防爬虫随机路径稀释真实页面缓存）
+    if (fresh.status !== 200) return fresh
     if (cache.size >= CACHE_MAX && !cache.has(route)) {
       const oldest = cache.keys().next().value
       if (oldest !== undefined) cache.delete(oldest)
     }
-    cache.set(route, fresh)
+    cache.set(route, { status: fresh.status, html: fresh.html, generation: swapGeneration })
     return fresh
   }
 
-  /** 内容刷新：构建进新 staging → 成功后原子切换服务根，旧 staging 延迟删除。 */
-  const refresh = async (): Promise<void> => {
+  /** 内容刷新一轮：构建进新 staging → 成功后原子切换服务根 + 代际号，旧 staging 延迟删除。 */
+  const doRefresh = async (): Promise<void> => {
     const started = Date.now()
     const nextDir = nextStagingDir()
     const next = await bootInto(nextDir)
-    // 原子切换：先换服务根与渲染核（指针赋值），旧 staging 延迟删除
+    // 原子切换：指针赋值（渲染缓存随代际号整体失效）；旧 staging 延迟删除
     // （在途请求仍在读旧文件——2.5s 宽限后清理）
     const prevDir = activeDir
     activeDir = nextDir
     current = next
     root = nextDir
-    // 渲染缓存整体失效（新核按需重渲染；消失路由自然不会再被请求）
+    swapGeneration += 1
     cache.clear()
     console.log(`oaspress serve：内容变更已上线（staging 原子切换，${Date.now() - started}ms）`)
-    setTimeout(() => {
-      try {
-        rmSync(prevDir, { recursive: true, force: true })
-      } catch {
-        // 旧 staging 清理失败不影响服务（下次轮换重用前会先清空）
-      }
-    }, 2500)
+    later(() => removeDir(prevDir), 2500)
   }
 
-  // 串行刷新队列：多次变更合并（pending 去重）、不并发构建、rebuild() 语义 =
-  // 「等在途刷新完成后必然再跑一次」（渲染当轮最新内容）；失败保留旧核继续服务
-  let pendingRefresh = false
-  let chain: Promise<void> = Promise.resolve()
+  /**
+   * 串行刷新队列（按请求序号去重）：多次变更合并为一次；rebuild() 语义 =
+   * 「等在途刷新完成后必然再跑一轮」（渲染当轮最新内容）；失败保留旧核继续
+   * 服务，错误打印到终端，且**不清除后续请求的待刷标记**（失败后排队的刷新
+   * 仍会执行）。
+   */
   const requestRefresh = (): Promise<void> => {
-    pendingRefresh = true
-    const run = chain.then(async () => {
-      if (!pendingRefresh) return
-      pendingRefresh = false
-      await refresh()
+    const seq = ++queuedSeq
+    const run = refreshChain.then(async () => {
+      if (ranSeq >= seq) return
+      ranSeq = seq
+      await doRefresh()
     })
-    const settled = run.catch((error) => {
-      pendingRefresh = false
-      console.error(
-        `oaspress serve：内容刷新失败（继续服务上一次内容）——${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
-      )
-    })
-    chain = settled
+    const settled = run.then(
+      () => undefined,
+      (error) => {
+        console.error(
+          `oaspress serve：内容刷新失败（继续服务上一次内容）——${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
+        )
+      },
+    )
+    refreshChain = settled
     return settled
   }
 
-  let debounce: ReturnType<typeof setTimeout> | null = null
   const scheduleDebounced = (): void => {
     if (debounce !== null) clearTimeout(debounce)
     debounce = setTimeout(() => {
@@ -177,9 +235,200 @@ export async function startServeServer(options: {
     }, 200)
   }
 
-  // 内容监听：主内容目录 + 全部本地版本目录（递归）；平台不支持时降级为
-  // 启动时快照（无监听），日志告知
-  const watchers: FSWatcher[] = []
+  const noSlash = baseNoSlash(config.base)
+  const base = config.base
+  // Unicode 安全的 base 形态：解码（用于路径匹配，含段边界）与百分号编码
+  // （用于 Location 头，Node 对非 ASCII 头会抛 ERR_INVALID_CHAR）
+  let basePrefix = ''
+  let encodedBasePrefix = ''
+  if (base !== undefined && base !== '' && base !== '/') {
+    try {
+      basePrefix = decodeURIComponent(base).replace(/\/+$/, '')
+    } catch {
+      basePrefix = base.replace(/\/+$/, '')
+    }
+    encodedBasePrefix = encodeURI(basePrefix)
+  }
+  const noSlashEncoded = encodeURI(baseNoSlash(base))
+  const hostOption = options.host === '' ? undefined : options.host
+  const host = normalizeLoopbackBind(hostOption)
+  const hostExplicit = hostOption !== undefined
+  const port = options.port ?? 4182
+  // 服务根：始终指向「当前正在服务的 staging 目录」（刷新成功后原子切换）
+  let root = ''
+
+  // 初始启动：构建进首个 staging 并切为服务根（失败清理 staging 后原样抛出）
+  try {
+    const dir = nextStagingDir()
+    const renderer = await bootInto(dir)
+    activeDir = dir
+    current = renderer
+    root = dir
+  } catch (error) {
+    removeDir(stageParent)
+    throw error
+  }
+
+  const server = createServer((req, res) => {
+    try {
+      // 仅 GET / HEAD：其余方法 405 + Allow（SSR 服务器通行口径）
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.statusCode = 405
+        res.setHeader('Allow', 'GET, HEAD')
+        res.end('Method Not Allowed')
+        return
+      }
+      const parsed = new URL(req.url ?? '/', 'http://localhost')
+      const rawPath = parsed.pathname
+      let pathname: string
+      try {
+        pathname = decodeURIComponent(rawPath)
+      } catch {
+        res.statusCode = 400
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        res.end('Bad Request')
+        return
+      }
+      if (pathname.includes('\0') || pathname.includes('\\')) {
+        res.statusCode = 400
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        res.end('Bad Request')
+        return
+      }
+      // 子路径部署（Unicode 安全）：base 匹配走解码后的 pathname（含段边界），
+      // Location 头统一用预编码形态（不把原始配置串直接写响应头）
+      if (basePrefix !== '') {
+        const redirect = (location: string): void => {
+          res.statusCode = 302
+          res.setHeader('Location', location)
+          res.end()
+        }
+        if (rawPath === '/' || rawPath === noSlashEncoded) {
+          redirect(`${encodedBasePrefix}/${parsed.search}`)
+          return
+        }
+        if (pathname === basePrefix || pathname.startsWith(basePrefix + '/')) {
+          pathname = pathname.slice(basePrefix.length) || '/'
+        } else if (isPageRequest(pathname)) {
+          redirect(`${encodedBasePrefix}${rawPath}${parsed.search}`)
+          return
+        }
+      }
+
+      // 页面类请求：按需 SSR（renderRoute 逐请求新鲜渲染 + 代际化 LRU 缓存）
+      if (isPageRequest(pathname)) {
+        void (async () => {
+          try {
+            const route = current!.normalizeRoute(pathname === '' ? '/' : pathname)
+            const { status, html } = await renderCached(route)
+            res.statusCode = status
+            res.setHeader('Content-Type', MIME['.html'] ?? 'text/html; charset=utf-8')
+            // 实时形态：HTML 永远回源验证（任何代理/浏览器缓存不得隐藏新内容）
+            res.setHeader('Cache-Control', 'no-cache')
+            res.end(html)
+          } catch (error) {
+            console.error(
+              `oaspress serve：页面渲染失败——${error instanceof Error ? error.message : String(error)}`,
+            )
+            if (!res.headersSent) {
+              res.statusCode = 500
+              res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+              res.end('Internal Server Error')
+            } else if (!res.writableEnded) {
+              res.end()
+            }
+          }
+        })()
+        return
+      }
+
+      // 资源类请求：从当前 staging 静态分发（Vite 产物 / pagefind 索引包），
+      // 目录穿越防御与 preview 同口径；单次 stat + ENOENT 转 404
+      // （staging 延迟删除窗口内文件消失时，正确回 404 而非误报 500）
+      let filePath = path.resolve(root, `.${pathname.startsWith('/') ? pathname : '/' + pathname}`)
+      const rel = path.relative(root, filePath)
+      if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+        res.statusCode = 403
+        res.end('Forbidden')
+        return
+      }
+      let stat: import('node:fs').Stats | undefined
+      try {
+        stat = statSync(filePath)
+      } catch {
+        stat = undefined
+      }
+      if (stat?.isDirectory()) filePath = path.join(filePath, 'index.html')
+      let fileStat: import('node:fs').Stats | undefined
+      try {
+        fileStat = statSync(filePath)
+      } catch {
+        fileStat = undefined
+      }
+      if (!fileStat?.isFile()) {
+        res.statusCode = 404
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        res.end('404 Not Found')
+        return
+      }
+      const ext = path.extname(filePath).toLowerCase()
+      res.setHeader('Content-Type', MIME[ext] ?? 'application/octet-stream')
+      // 缓存策略由渲染核 manifest 决定：仅确认带 hash 的 /assets/* 产物 immutable
+      // （public/assets/* 与插件固定名资产 → no-cache，内容更新不被长缓存卡住）；
+      // /pagefind/* 索引包短缓存
+      const cacheControl = pathname.startsWith('/pagefind/')
+        ? 'public, max-age=300'
+        : rendererOf().cacheControlFor(pathname)
+      res.setHeader('Cache-Control', cacheControl)
+      createReadStream(filePath).on('error', () => {
+        if (!res.writableEnded) res.destroy()
+      }).pipe(res)
+    } catch {
+      // 任何未预期异常绝不冒泡成进程级 uncaughtException 打崩 serve：统一回 500
+      if (!res.headersSent) {
+        res.statusCode = 500
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        res.end('Internal Server Error')
+      } else if (!res.writableEnded) {
+        res.end()
+      }
+    }
+  })
+
+  // 监听：错误翻译成友好中文（复用 preview 口径）；失败时清理 staging 防泄漏
+  try {
+    await new Promise<void>((resolvePromise, rejectPromise) => {
+      const onListenError = (error: Error): void => {
+        rejectPromise(friendlyListenError(error, port, host))
+      }
+      server.once('error', onListenError)
+      server.listen(port, host, () => {
+        server.removeListener('error', onListenError)
+        server.on('error', (error) => {
+          console.error(`[oaspress] serve 服务器错误：${error instanceof Error ? error.message : String(error)}`)
+        })
+        resolvePromise()
+      })
+    })
+  } catch (error) {
+    removeDir(stageParent)
+    throw error
+  }
+  const rootDisplay = withBase(config.base, '/')
+  console.log(`oaspress serve → http://localhost:${port}${rootDisplay}`)
+  if (host === '0.0.0.0' || host === '::') {
+    for (const address of lanIpv4Addresses()) {
+      console.log(`oaspress serve 局域网地址 → http://${address}:${port}${rootDisplay}`)
+    }
+  } else if (hostExplicit && host !== 'localhost' && host !== '127.0.0.1') {
+    console.log(`oaspress serve 监听地址 → http://${host}:${port}${rootDisplay}`)
+  } else if (!hostExplicit) {
+    console.log('oaspress serve 仅本机可访问；`--host 0.0.0.0` 开放局域网')
+  }
+
+  // 内容监听（listen 成功后建立，防启动失败泄漏 watcher）：
+  // 主内容目录 + 全部本地版本目录（递归）；平台不支持时降级为启动时快照
+  watchers = []
   const watchRoots = [contentDir, ...resolveLocalVersions(config, configDir).map((v) => v.dirAbs)]
   for (const root of watchRoots) {
     try {
@@ -200,170 +449,32 @@ export async function startServeServer(options: {
     }
   }
 
-  // 路由源签名预填：首次请求即有基线（后续源文件写入变化自然失效）
-  // （route → 渲染器内部持有映射，这里只做请求时渲染，无需预读源文件）
-
-  const noSlash = baseNoSlash(config.base)
-  const base = config.base
-  const hostOption = options.host === '' ? undefined : options.host
-  const host = normalizeLoopbackBind(hostOption)
-  const hostExplicit = hostOption !== undefined
-  const port = options.port ?? 4182
-
-  const server = createServer((req, res) => {
-    try {
-      const parsed = new URL(req.url ?? '/', 'http://localhost')
-      const rawPath = parsed.pathname
-      let pathname: string
-      try {
-        pathname = decodeURIComponent(rawPath)
-      } catch {
-        res.statusCode = 400
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-        res.end('Bad Request')
-        return
-      }
-      if (pathname.includes('\0') || pathname.includes('\\')) {
-        res.statusCode = 400
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-        res.end('Bad Request')
-        return
-      }
-      // 子路径部署：先把请求归位到产物根坐标（与 preview 逐字同口径）
-      if (base !== undefined && base !== '' && base !== '/') {
-        const redirect = (location: string): void => {
-          res.statusCode = 302
-          res.setHeader('Location', location)
-          res.end()
-        }
-        if (rawPath === '/' || rawPath === noSlash) {
-          redirect(`${base}${parsed.search}`)
-          return
-        }
-        if (rawPath.startsWith(base)) {
-          const decodedBase = decodeURIComponent(base)
-          pathname = stripBase(decodedBase, pathname)
-        } else if (isPageRequest(pathname)) {
-          redirect(`${withBase(base, rawPath)}${parsed.search}`)
-          return
-        }
-      }
-
-      // 页面类请求：按需 SSR（renderRoute 逐请求新鲜渲染 + 缓存）
-      if (isPageRequest(pathname)) {
-        void (async () => {
-          try {
-            const route = pathname.endsWith('/') && pathname !== '/'
-              ? pathname.slice(0, -1)
-              : pathname
-            const { status, html } = await renderCached(route === '' ? '/' : route)
-            res.statusCode = status
-            res.setHeader('Content-Type', MIME['.html'] ?? 'text/html; charset=utf-8')
-            // HTML 永远回源验证（内容实时形态：任何代理/浏览器缓存不得隐藏新内容）
-            res.setHeader('Cache-Control', 'no-cache')
-            res.end(html)
-          } catch (error) {
-            console.error(
-              `oaspress serve：页面渲染失败——${error instanceof Error ? error.message : String(error)}`,
-            )
-            if (!res.headersSent) {
-              res.statusCode = 500
-              res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-              res.end('Internal Server Error')
-            } else if (!res.writableEnded) {
-              res.end()
-            }
-          }
-        })()
-        return
-      }
-
-      // 资源类请求：静态分发（Vite 产物 / pagefind 索引包），含目录穿越防御
-      let filePath = path.resolve(root, `.${pathname.startsWith('/') ? pathname : '/' + pathname}`)
-      const rel = path.relative(root, filePath)
-      if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
-        res.statusCode = 403
-        res.end('Forbidden')
-        return
-      }
-      if (statSync(filePath, { throwIfNoEntry: false })?.isDirectory()) {
-        filePath = path.join(filePath, 'index.html')
-      }
-      if (!existsSync(filePath) || !statSync(filePath).isFile()) {
-        res.statusCode = 404
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-        res.end('404 Not Found')
-        return
-      }
-      const ext = path.extname(filePath).toLowerCase()
-      res.setHeader('Content-Type', MIME[ext] ?? 'application/octet-stream')
-      // 缓存口径（通行做法）：/assets/* 为带 hash 的不可变产物 → 长缓存 immutable；
-      // /pagefind/* 索引包短缓存；其余（快照 HTML / llms / 镜像）回源验证
-      const cacheControl = pathname.startsWith('/assets/')
-        ? 'public, max-age=31536000, immutable'
-        : pathname.startsWith('/pagefind/')
-          ? 'public, max-age=300'
-          : 'no-cache'
-      res.setHeader('Cache-Control', cacheControl)
-      createReadStream(filePath).on('error', () => {
-        if (!res.writableEnded) res.destroy()
-      }).pipe(res)
-    } catch {
-      // 任何未预期异常绝不冒泡成进程级 uncaughtException 打崩 serve：统一回 500
-      if (!res.headersSent) {
-        res.statusCode = 500
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-        res.end('Internal Server Error')
-      } else if (!res.writableEnded) {
-        res.end()
-      }
-    }
-  })
-
-  // 监听：错误翻译成友好中文（复用 preview 口径）；成功后换后备监听防打崩
-  await new Promise<void>((resolvePromise, rejectPromise) => {
-    const onListenError = (error: Error): void => {
-      rejectPromise(friendlyListenError(error, port, host))
-    }
-    server.once('error', onListenError)
-    server.listen(port, host, () => {
-      server.removeListener('error', onListenError)
-      server.on('error', (error) => {
-        console.error(`[oaspress] serve 服务器错误：${error instanceof Error ? error.message : String(error)}`)
-      })
-      resolvePromise()
-    })
-  })
-  const rootDisplay = withBase(config.base, '/')
-  console.log(`oaspress serve → http://localhost:${port}${rootDisplay}`)
-  if (host === '0.0.0.0' || host === '::') {
-    for (const address of lanIpv4Addresses()) {
-      console.log(`oaspress serve 局域网地址 → http://${address}:${port}${rootDisplay}`)
-    }
-  } else if (hostExplicit && host !== 'localhost' && host !== '127.0.0.1') {
-    console.log(`oaspress serve 监听地址 → http://${host}:${port}${rootDisplay}`)
-  } else if (!hostExplicit) {
-    console.log('oaspress serve 仅本机可访问；`--host 0.0.0.0` 开放局域网')
-  }
-
   const close = async (): Promise<void> => {
+    if (closed) return
+    closing = true
     if (debounce !== null) clearTimeout(debounce)
+    debounce = null
     for (const watcher of watchers.splice(0)) watcher.close()
+    clearTimers()
+    // 等在途刷新链收尾（上限 10s，防编排器无限等待），随后强制收尾连接
+    await Promise.race([
+      refreshChain,
+      new Promise<void>((resolve) => setTimeout(resolve, 10_000)),
+    ])
     server.closeIdleConnections?.()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-    // staging 目录最佳努力清理（进程退出即消失；异常残留下次轮换前会先清空）
-    for (const dir of stagedDirs) {
-      try {
-        rmSync(dir, { recursive: true, force: true })
-      } catch {
-        /* 忽略 */
-      }
-    }
+    await Promise.race([
+      new Promise<void>((resolve) => server.close(() => resolve())),
+      new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
+    ])
+    server.closeAllConnections?.()
+    removeDir(stageParent)
+    closed = true
   }
 
   return {
     server,
     rebuild: async (): Promise<void> => {
+      if (closing || closed) throw new Error('serve 已关闭，无法触发内容刷新')
       await requestRefresh()
     },
     close,

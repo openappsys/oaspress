@@ -300,14 +300,23 @@ export interface BuildSiteResult {
 export interface SiteRenderer {
   /** 主站 + 本地版本页的全部路由（不含 404）。 */
   routes(): readonly string[]
-  /** 按请求渲染单页完整 HTML：未路由 → 404 页（status 404）。 */
+  /**
+   * 按请求渲染单页完整 HTML：未路由 → 404 页（status 404）。
+   * 路由匹配顺序：先精确匹配（覆盖 `foo.html` 这类真实路由），
+   * 再做归一（trailing slash / index.html / .html alias）。
+   */
   renderRoute(pathname: string): Promise<{ status: number; html: string }>
   /** 404 页完整 HTML。 */
   render404(): Promise<string>
-  /** 一次 Vite 资产构建 + manifest 映射 + 按页脚本 src 改写 + 插件资产拷贝。 */
+  /** 一次 Vite 资产构建 + manifest 映射 + 按页脚本 src 改写 + 插件资产拷贝。
+   *  渲染核为 one-shot：重复 / 并发调用直接抛错（重刷新请新建渲染器实例）。 */
   buildAssets(): Promise<void>
   /** 静态产物落盘：逐页 HTML（含 flatHtml 双写）+ 404 + sitemap / robots / llms / 镜像。 */
   writeStaticArtifacts(): Promise<void>
+  /** 路由归一（trailing slash / index.html / .html alias → 路由键；serve 缓存键同源）。 */
+  normalizeRoute(pathname: string): string
+  /** 静态资源缓存策略：manifest 可确认的 hash 产物 → immutable 长缓存；其余 → no-cache。 */
+  cacheControlFor(pathname: string): string
   /** 结构签名（高亮语言集合 + 页面脚本集合）：serve 判断是否需要重建资产。 */
   structuralSignature(): string
   /** 构建页数（不含 404）。 */
@@ -431,8 +440,13 @@ export async function createSiteRenderer(options: {
   }
 
   // 资产构建状态：manifest / 客户端入口产物 / 按页脚本 css —— buildAssets 后有效，
-  // renderRoute（serve 按需渲染）与 writeStaticArtifacts（build 落盘）共用
+  // renderRoute（serve 按需渲染）与 writeStaticArtifacts（build 落盘）共用。
+  // one-shot 门禁：渲染核渲染态（bodyHtml 已按 hash 改写）随 buildAssets 一次性固化，
+  // 重复 / 并发调用会静默提供旧引用——直接抛错显式化（serve 重刷新请新建实例）。
+  let assetsBuilt = false
   let entry: ManifestEntry | undefined
+  /** manifest 可确认的带 hash 产物（/assets/<file>）：仅这些允许 immutable 长缓存。 */
+  const immutableUrls = new Set<string>()
   const clientJsFiles = new Set<string>()
   const clientCssFiles: string[] = []
   const pageScriptCssByRoute = new Map<string, string[]>()
@@ -444,6 +458,8 @@ export async function createSiteRenderer(options: {
   // ── 资产构建：一次 Vite 构建（客户端入口 + 页面级模块脚本 + 插件客户端脚本）
   //    + 插件 public 资产拷贝 + manifest 映射与按页脚本 src 改写 ──
   const buildAssets = async (): Promise<void> => {
+    if (assetsBuilt) throw new Error('buildAssets 只能运行一次（内容刷新请创建新的渲染器实例）')
+    assetsBuilt = true
   const scriptInputs: Record<string, string> = { client: CLIENT_VIRTUAL_ID }
   let pageScriptIndex = 0
   for (const file of pageScripts.bySrc.values()) {
@@ -474,6 +490,12 @@ export async function createSiteRenderer(options: {
   entry = findClientManifestEntry(manifest)
   if (!entry) {
     throw new Error('构建产物缺少客户端入口（manifest 未找到 client 入口）')
+  }
+  // immutable 白名单：仅 manifest 中落在 assets/ 下的 hash 产物允许长缓存；
+  // public/assets/* 与插件拷贝的同名固定文件绝不进白名单（内容变更不得被
+  // 浏览器一年缓存卡住）
+  for (const item of Object.values(manifest)) {
+    if (item.file.startsWith('assets/')) immutableUrls.add(`/${item.file}`)
   }
   // 首屏静态依赖图（沿 manifest imports 递归，排除 dynamicImports 懒加载分包）：
   // 供构建方 / 性能预算门禁精确统计首屏阻断 JS 与 CSS 产物文件
@@ -529,6 +551,16 @@ export async function createSiteRenderer(options: {
       )
     }
   }
+  }
+
+  // 路由归一（serve 缓存键与 renderRoute 匹配同源）：
+  const normalizeRoutePath = (pathname: string): string => {
+    let route = pathname
+    if (route.endsWith('/index.html')) route = route.slice(0, -'index.html'.length)
+    else if (route.endsWith('.html')) route = route.slice(0, -'.html'.length)
+    if (route.length > 1 && route.endsWith('/')) route = route.slice(0, -1)
+    if (route === '') route = '/'
+    return route
   }
 
   // 每页套 layout 写 HTML（资源用页面深度对应的相对路径）
@@ -765,18 +797,19 @@ export async function createSiteRenderer(options: {
   return {
     routes: () => pages.map((page) => page.route),
     renderRoute: async (pathname: string): Promise<{ status: number; html: string }> => {
-      let route = pathname
-      if (route.endsWith('/index.html')) route = route.slice(0, -'index.html'.length)
-      else if (route.endsWith('.html')) route = route.slice(0, -'.html'.length)
-      if (route.length > 1 && route.endsWith('/')) route = route.slice(0, -1)
-      if (route === '') route = '/'
-      const page = pagesByRoute.get(route)
+      // 先精确匹配（覆盖 `foo.html` 这类真实路由），再归一匹配
+      const exact = pagesByRoute.get(pathname)
+      if (exact !== undefined) return { status: 200, html: await renderPageHtml(exact) }
+      const page = pagesByRoute.get(normalizeRoutePath(pathname))
       if (page !== undefined) return { status: 200, html: await renderPageHtml(page) }
       return { status: 404, html: await render404Html() }
     },
     render404: async (): Promise<string> => render404Html(),
     buildAssets: async (): Promise<void> => buildAssets(),
     writeStaticArtifacts: async (): Promise<void> => writeStaticArtifacts(),
+    normalizeRoute: (pathname: string): string => normalizeRoutePath(pathname),
+    cacheControlFor: (pathname: string): string =>
+      immutableUrls.has(pathname) ? 'public, max-age=31536000, immutable' : 'no-cache',
     structuralSignature: (): string =>
       JSON.stringify({
         langs: [...languageList].sort(),
