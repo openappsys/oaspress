@@ -234,7 +234,8 @@ Notes:
 
 - Pages without placeholders: the script spins up and exits, with zero DOM / network side effects — this is how "zero requests on pages without diagrams" is achieved;
 - Render failures degrade to keeping the placeholder source text plus a `console.warn`, never breaking the page;
-- In the client bundle, plugin scripts are placed before the site entry — plugin capabilities are in place before the site boots.
+- In the client bundle, plugin scripts are placed before the site entry — plugin capabilities are in place before the site boots;
+- **SPA navigation**: in-site navigation swaps only the content area and never restarts client scripts — after every content swap the framework dispatches the `oaspress:navigate` event (`detail.route` is the new page's pathname; dev content hot-updates dispatch it too, the SSR first load does not). Client scripts should listen for it to re-scan and initialize new placeholders (idempotently skipping already-initialized ones); the official mermaid / chart plugins do exactly this — copy them and the SPA scenario is covered.
 
 ### pageHead(env): per-need head injection
 

@@ -234,7 +234,8 @@ const plugin: OaspressPlugin = {
 
 - 无占位的页面：脚本空转退出，零 DOM / 网络副作用——「无图页面零请求」就是这么来的；
 - 渲染失败降级为保留占位源码文本 + `console.warn`，不炸页面；
-- client bundle 中插件脚本排在站点入口之前——插件能力先于站点启动就位。
+- client bundle 中插件脚本排在站点入口之前——插件能力先于站点启动就位；
+- **SPA 换页**：站内导航只替换内容区、不重启客户端脚本——框架在每次内容替换完成后派发 `oaspress:navigate` 事件（`detail.route` 为新页 pathname；dev 内容热更新同样派发，SSR 首载不派发）。客户端脚本应监听它重扫新占位并初始化（幂等跳过已初始化的占位），官方 mermaid / chart 插件即此做法，照抄即可覆盖 SPA 场景。
 
 ### pageHead(env)：按需 head 注入
 

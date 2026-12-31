@@ -9,7 +9,9 @@
  *   宿主的公开属性（items / label / value / expanded，桌面 + 抽屉两棵，见
  *   syncSideNavs）、title 与 head SEO 元信息
  *   （description / canonical / OG / twitter / JSON-LD）
- * - 换页前派发 oaspress:before-leave（移动抽屉等浮层据此收起）
+ * - 换页前派发 oaspress:before-leave（移动抽屉等浮层据此收起）；内容替换完成后
+ *   派发 oaspress:navigate（detail.route = 新页 pathname）——插件客户端脚本据此
+ *   重扫新内容里的占位并按需初始化（SSR 首载不派发）
  * - dev 内容热更新：refreshCurrentPageAsync 对当前路由原地换内容（不滚动、
  *   不移动焦点、不写 history，保留阅读位置），由 client.ts 的 HMR 事件触发；
  *   路由已不存在 / fetch 失败回退整页刷新
@@ -581,6 +583,11 @@ function replaceDocument(doc: Document, url: URL): HTMLElement | null {
   syncHeadMeta(doc)
   // 壳层同步完成（折叠按钮标签已拷贝等）：client 据此重刷按钮可见状态
   document.dispatchEvent(new CustomEvent('oaspress:after-swap'))
+  // 内容替换完成通知插件客户端脚本：mermaid / chart 等按需渲染插件据此重扫
+  // 新占位并初始化（detail.route = 新页 pathname）。SSR 首载不派发（插件保留
+  // 各自的首载初始化路径）；dev 内容热更新同样经本函数派发——热更新的新内容
+  // 里的占位同样需要初始化。
+  document.dispatchEvent(new CustomEvent('oaspress:navigate', { detail: { route: url.pathname } }))
   return newMain
 }
 
