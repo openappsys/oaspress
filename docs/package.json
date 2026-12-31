@@ -1,6 +1,6 @@
 {
   "name": "oaspress-example",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "oaspress 自托管示例站（dogfood）",

@@ -1,8 +1,8 @@
 name: Release npm
 
-# 发布本仓全部可发布包到 npm registry（oaspress 主包 + plugin-mermaid / plugin-katex
-# 两个官方插件包，共 3 包；发布顺序与幂等清单的单一事实源在 scripts/publish-packages.mjs；
-# npm 2026 发布认证规则 + 发布前 CI 门禁口径）：
+# 发布本仓全部可发布包到 npm registry（oaspress 主包 + plugin-mermaid / plugin-katex /
+# plugin-d2 / plugin-chart 四个官方插件包，共 5 包；发布顺序与幂等清单的单一事实源在
+# scripts/publish-packages.mjs；npm 2026 发布认证规则 + 发布前 CI 门禁口径）：
 # - tag 触发（唯一正式发布通道）：verify-quality 先校验 tag 指向的提交在同仓库 CI（ci.yml）
 #   有 completed+success 记录（fail closed：无记录 / pending / failure / 异 SHA 一律不放行），
 #   publish 再校验「tag v<版本> 解析到已验证提交 + 与 packages/oaspress/package.json version 一致」，
@@ -159,13 +159,13 @@ jobs:
       - name: Example site build smoke
         run: pnpm --filter oaspress-example build
 
-      # 三包逐目录 npm pack --dry-run 演练（零 registry 写入），清单与顺序由脚本维护
+      # 五包逐目录 npm pack --dry-run 演练（零 registry 写入），清单与顺序由脚本维护
       - name: Pack tarballs (dry run, no registry write)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run' }}
         run: node scripts/publish-packages.mjs --pack-dry-run
 
       # （幂等已下放 scripts/publish-packages.mjs：逐包查同版本已存在则跳过，
-      # 旧的单包 npm-version-check 步随多包发布移除——三包各自幂等，单一 skip 输出不再适用）
+      # 旧的单包 npm-version-check 步随多包发布移除——五包各自幂等，单一 skip 输出不再适用）
 
       # stage 模式使用 GAT（granular token，Packages 读写权限，无需开启 bypass 2FA）写入暂存区；
       # 若 Secret NPM_TOKEN 未配置而包已配好允许 stage 的 OIDC trust，npm CLI 也会自动尝试 OIDC stage。

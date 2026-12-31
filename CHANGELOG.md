@@ -2,12 +2,20 @@
 
 本文件记录 `oaspress` 的版本变更，遵循语义化版本。
 
-## [未发布]
+## [0.1.2] - 2026-12-31
 
 ### 新增
 
 - **`oaspress serve` 生产级按需 SSR 部署**：单渲染核双驱动——`createSiteRenderer` / `renderRoute` 进公共 API（build 全量驱动与 serve 按需驱动共用同一渲染管线，永不漂移）；页面请求逐请求新鲜渲染（含插件 head / html 钩子）+ 200 页 LRU 缓存、未知路由渲染 404 页；内容监听（contentDir + versions 本地版本目录递归）防抖 200ms → **A/B staging 原子切换**（资产 / pagefind / 页面快照 / SEO 全量自包含 staging，秒级上线，刷新失败保留旧版继续服务；staging 落系统临时目录按进程隔离，**绝不写 outDir**）；部署口径：HTML `no-cache`、`/assets/*` immutable 长缓存、`/pagefind/*` 短缓存，SIGINT / SIGTERM 优雅退出；serve 全站 e2e 覆盖（初始上线 / no-cache / assets immutable / 内容热更新 / 404 / llms）。
 - **插件工厂选项**：`mermaid({ theme, autoDark, className })` 与 `katex({ macros, strict, trust })`——mermaid 主题透传 `mermaid.initialize`（缺省 `default`）、暗色跟随可关（`autoDark: false` 固定主题不重渲染，缺省开）、占位 div 附加类名；选项在构建期写进占位 div data 属性（`data-mermaid-theme` / `data-mermaid-auto-dark`）传给客户端脚本（框架 `clientScripts` 无参契约不变）。katex 三选项原生直通 katex 渲染（宏定义 / 严格模式 / 信任指令）。两工厂选项均带运行时校验（类型不符 / 未知键构建启动期抛错定位）。
+- **官方插件包 `oaspress-plugin-d2`**（文本制图）：构建期 SSR 出 SVG（亮暗双份随站点主题切换，含图页零客户端 JS 增量）——与 mermaid 客户端按需形成第二种形态；依赖 d2（MPL-2.0，NOTICE 随包分发，未修改其源码）；语法错降级为错误块不中断构建；围栏行 `alt="…"` 注入 `<title>` + `role="img"` 同无障碍口径。
+- **「编写你的第一个插件」指南页**（/guide/plugin-author，zh/en/ar）：契约八钩子两张表、五分钟最小插件、npm 包化四模式（clientScripts / pageHead(env) / publicAssets / markdownIt 透传）、作者须知（moduleResolution 坑、暗色约定、alt 约定、许可注意）。
+- **官方插件包 `oaspress-plugin-chart`**（数据图表，纯语法适配层）：```chart 围栏写 oas-chart 组件方言 JSON（`type` / `data` / `options`），构建期输出 `<oas-chart>` 元素——插件零客户端代码、零第三方引擎，图表由站点 `@oas-ui/ui`（>=2.7.3）的自研 SVG 组件渲染（token 主题亮暗热跟随、内建 ARIA 可及名与空态，SPA 插入即升级，无图页面零请求）；围栏行 `alt="…"` 进 `aria-label` 同无障碍口径；`options.label: true` 一键开启常驻数据标签（默认关闭：坐标刻度读数不上屏数字）；坏 JSON 降级错误块不炸页。
+
+### 修复
+
+- **修复 SPA 导航后插件图表不渲染**：框架换页后派发 `oaspress:navigate` 事件（写进插件作者指南契约），mermaid 客户端监听并幂等初始化新占位（chart 为 `<oas-chart>` 元素适配层，SPA 插入即由 oas-ui 组件体系自动升级，无需 navigate 处理）；新增 e2e 回归（真实点击导航断言渲染）。
+- 修复全新克隆下 `pnpm dev` 与 CI node-compat 作业缺官方插件包构建导致 `oaspress-plugin-*` 入口解析失败——CI 与发布通道的构建清单改为全量 workspace 构建（`pnpm --filter "./packages/*"`），新增官方插件不再需要手动同步清单。
 
 ## [0.1.1] - 2026-12-31
 
@@ -21,10 +29,6 @@
 
 - 构建与运行时依赖升级：katex `^0.16` → `^0.19.4`（跨大版本，SSR 渲染与资产管线全量验证）、markdown-it `15.2.1` → `^15.2.2`、markdown-it-footnote `^4.1.0` → `^4.2.0`、shiki `4.8.2` → `^4.8.3`（含 `@shikijs/transformers`）、vite `8.4.5` → `^8.4.6`、`@types/node` `^26.0.0` → `^26.6.12`。
 
-- **官方插件包 `oaspress-plugin-d2`**（文本制图）：构建期 SSR 出 SVG（亮暗双份随站点主题切换，含图页零客户端 JS 增量）——与 mermaid 客户端按需形成第二种形态；依赖 d2（MPL-2.0，NOTICE 随包分发，未修改其源码）；语法错降级为错误块不中断构建；围栏行 `alt="…"` 注入 `<title>` + `role="img"` 同无障碍口径。
-- **「编写你的第一个插件」指南页**（/guide/plugin-author，zh/en/ar）：契约八钩子两张表、五分钟最小插件、npm 包化四模式（clientScripts / pageHead(env) / publicAssets / markdownIt 透传）、作者须知（moduleResolution 坑、暗色约定、alt 约定、许可注意）。
-- **官方插件包 `oaspress-plugin-chart`**（数据图表，纯语法适配层）：```chart 围栏写 oas-chart 组件方言 JSON（`type` / `data` / `options`），构建期输出 `<oas-chart>` 元素——插件零客户端代码、零第三方引擎，图表由站点 `@oas-ui/ui`（>=2.7.3）的自研 SVG 组件渲染（token 主题亮暗热跟随、内建 ARIA 可及名与空态，SPA 插入即升级，无图页面零请求）；围栏行 `alt="…"` 进 `aria-label` 同无障碍口径；`options.label: true` 一键开启常驻数据标签（默认关闭：坐标刻度读数不上屏数字）；坏 JSON 降级错误块不炸页。
-- **修复 SPA 导航后插件图表不渲染**：框架换页后派发 `oaspress:navigate` 事件（写进插件作者指南契约），mermaid 客户端监听并幂等初始化新占位（chart 为 `<oas-chart>` 元素适配层，SPA 插入即由 oas-ui 组件体系自动升级，无需 navigate 处理）；新增 e2e 回归（真实点击导航断言渲染）。
 ### 破坏性变更（0.x 线不承诺稳定，TS 用户改 import 即可）
 
 - 扩展类型统一：`DocsPlugin` / `DocsPluginContext` / `DocsPluginBuildEndContext` 更名并入 `OaspressPlugin` / `OaspressPluginContext` / `OaspressPluginBuildEndContext`。
@@ -34,8 +38,6 @@
 - **示例块预览区不再干预内容布局**：基线样式移除「预览区每个直接子元素强制 `display: block` + 大内距」的旧规则，改为容器统一提供内距（`.demo-body` padding）、子元素保持自然 display——并排 / 行内布局交还作者，自带布局容器的 demo 不再需要多包一层绕行 div。视觉回归说明：示例块 chrome（标题栏 / 源码面板 / 页签）样式不变，仅预览区内多个块级子元素由纵向堆叠变为按自身 display 自然排布（原依赖纵向堆叠的既有 demo 观感可能变化）；内联 `<script>` 收进容器后仍保持 UA `display: none`（设为 block 会漏出源码文本）。
 
 ### 修复
-
-- 修复全新克隆下 `pnpm dev` 与 CI node-compat 作业缺官方插件包构建导致 `oaspress-plugin-*` 入口解析失败（docs 站自插件批起依赖两插件包的 dist）
 
 - demo 块开标签与内联 script 正则引号感知（`title="…<use> 引用"` 不再截断）；dead-links 与 page-scripts 同款截断同法修复。
 - `@oas-ui/*` 四个 peer 下限统一 `>=2.7.3`（只在 2.7.3 实测，未验证版本不声称可用）。

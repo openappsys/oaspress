@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
  * 多包幂等发布助手（release.yml publish 步专用，本地可手动演练，绝不隐式发布）：
- * - 清单与顺序：`PUBLISH_PACKAGES` 按依赖拓扑排列——主包 oaspress 在前、两个插件在后
- *   （插件 peerDependencies 声明 `oaspress >=0.1.1`，主包必须先存在于 registry）；
+ * - 清单与顺序：`PUBLISH_PACKAGES` 按依赖拓扑排列——主包 oaspress 在前、官方插件包在后
+ *   （插件 peerDependencies 声明 `oaspress >=0.1.2`，主包必须先存在于 registry）；
  * - 幂等：逐包先查 npm 官方源同版本是否已存在，已存在则跳过（发布中途失败如
  *   provenance 校验后重跑不会 403），缺失才在该包目录执行 `npm publish --access public`；
  *   存在性检查固定打官方源 https://registry.npmjs.org——安装源可能被本地/runner 配置为
  *   加速镜像，镜像元数据滞后会漏判已发布版本 → 二次发布 403；
+ *   （plugin-d2 / plugin-chart 的 0.1.2 由维护者本地手工首发，tag 通道跑到时自动跳过）；
  * - OIDC Trusted Publishing：本脚本不读取、不注入任何 token（不设置 NODE_AUTH_TOKEN），
  *   npm CLI 在 GitHub Actions 内自动以 OIDC 身份换取短效发布凭证
  *   （release.yml 的 publish job 已声明 `id-token: write`）；
@@ -35,10 +36,10 @@ const REPO_ROOT = resolve(dirname(SCRIPT_PATH), '..')
 
 /**
  * 发布清单（单一事实源；目录名相对 packages/）。顺序即发布顺序（依赖拓扑）：
- * oaspress（主包）必须先发布——plugin-mermaid / plugin-katex 的 peerDependencies
- * 声明 `oaspress >=0.1.1`，主包缺位时插件包的发布与安装校验都无法通过。
+ * oaspress（主包）必须先发布——各官方插件包的 peerDependencies
+ * 声明 `oaspress >=0.1.2`，主包缺位时插件包的发布与安装校验都无法通过。
  */
-export const PUBLISH_PACKAGES = ['oaspress', 'plugin-mermaid', 'plugin-katex']
+export const PUBLISH_PACKAGES = ['oaspress', 'plugin-mermaid', 'plugin-katex', 'plugin-d2', 'plugin-chart']
 
 /** 存在性检查的判定源：发布目标官方源（理由见文件头注释）。 */
 const NPM_REGISTRY = 'https://registry.npmjs.org'
