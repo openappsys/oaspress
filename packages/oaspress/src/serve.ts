@@ -27,6 +27,8 @@
 
 import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { createServer, type Server } from 'node:http'
+import { brotliCompressSync, gzipSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
 import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
 import type { DocsConfig } from './types.js'
@@ -35,6 +37,32 @@ import { buildSearchIndex } from './search-index.js'
 import { resolveLocalVersions } from './versions.js'
 import { MIME, friendlyListenError, isPageRequest, normalizeLoopbackBind } from './preview.js'
 import { createSiteRenderer, resolvePaths, type SiteRenderer } from './ssg.js'
+
+/** Accept-Encoding 协商：br 优先于 gzip（压缩率更高），q=0 视为显式拒绝。 */
+function pickEncoding(header: string | undefined): 'br' | 'gzip' | null {
+  if (!header) return null
+  let br = false
+  let gzip = false
+  for (const part of header.split(',')) {
+    const [token, ...params] = part.trim().split(';')
+    const name = token.trim().toLowerCase()
+    let q = 1
+    for (const param of params) {
+      const match = param.trim().match(/^q=([\d.]+)$/)
+      if (match) q = Number(match[1])
+    }
+    if (q === 0) {
+      if (name === 'br') br = false
+      if (name === 'gzip') gzip = false
+      continue
+    }
+    if (name === 'br') br = true
+    if (name === 'gzip') gzip = true
+  }
+  if (br) return 'br'
+  if (gzip) return 'gzip'
+  return null
+}
 
 /** 本机非回环 IPv4 地址列表（通配监听时的局域网地址提示）。 */
 function lanIpv4Addresses(): string[] {
@@ -402,6 +430,21 @@ export async function startServeServer(options: {
         ? 'public, max-age=300'
         : rendererOf().cacheControlFor(pathname)
       res.setHeader('Cache-Control', cacheControl)
+      // 压缩协商：客户端声明 br/gzip 且旁车文件存在 → 分发预压缩产物
+      const encoding = pickEncoding(req.headers['accept-encoding'])
+      const sidecar = encoding !== null
+        ? filePath + (encoding === 'br' ? '.br' : '.gz')
+        : null
+      if (sidecar !== null && existsSync(sidecar) && statSync(sidecar).isFile()) {
+        res.setHeader('Content-Encoding', encoding!)
+        res.setHeader('Content-Length', String(statSync(sidecar).size))
+        createReadStream(sidecar).on('error', () => {
+          if (!res.writableEnded) res.destroy()
+        }).pipe(res)
+        return
+      }
+      // 无旁车 / 客户端不支持压缩 → 原文件直传
+      res.setHeader('Content-Length', String(statSync(filePath).size))
       createReadStream(filePath).on('error', () => {
         if (!res.writableEnded) res.destroy()
       }).pipe(res)
