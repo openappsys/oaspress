@@ -129,14 +129,12 @@ jobs:
           npm install -g npm@latest
           npm --version
 
-      # 发布产物就绪：主包与两个插件包都必须先构建出 dist（npm pack/publish 只收
-      # files 清单内的文件，缺 dist 的包会打出空 tarball）；typecheck（pnpm -r）覆盖全部 workspace 包
+      # 发布产物就绪：全部可发布包（框架 + 官方插件）先构建出 dist（npm pack/publish
+      # 只收 files 清单内的文件，缺 dist 的包会打出空 tarball）；typecheck（pnpm -r）覆盖全部 workspace 包
       - name: Install, build & typecheck all publishable packages
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter oaspress build
-          pnpm --filter oaspress-plugin-mermaid build
-          pnpm --filter oaspress-plugin-katex build
+          pnpm --filter "./packages/*" build
           pnpm typecheck
 
       # 手动模式包版本自检（tag 模式的版本/一致性校验由上方 release-check 承担）
