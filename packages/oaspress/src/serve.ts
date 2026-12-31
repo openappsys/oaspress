@@ -4,23 +4,24 @@
  * 定位：与静态形态同一渲染核的「服务端实时形态」——页面请求走
  * `renderRoute` 逐请求新鲜渲染（含插件 head / html 钩子，内容改动即上线）；
  * 静态资产（Vite 产物 / Pagefind 索引 / llms / sitemap / robots / 404 快照）
- * 启动时一次性生成，内容变更后异步刷新。渲染核与 build 完全同源
- * （createSiteRenderer：单管线、双驱动，永不漂移）。
+ * 构建进独立 staging 目录，内容变更后 A/B 轮换原子切换。渲染核与 build 完全
+ * 同源（createSiteRenderer：单管线、双驱动，永不漂移）。
  *
  * 行为口径：
  * - 页面类请求（无扩展名 / .html）→ 按需渲染（未知路由渲染 404 页，status 404）；
- *   渲染结果带内存缓存（按源文件内容签名失效，上限 200 页 LRU）；
- * - 资源类请求 → 从产物目录静态分发（含 /pagefind/* 索引包）；
+ *   渲染结果带内存缓存（内容刷新后整体失效重建，上限 200 页 LRU）；
+ * - 资源类请求 → 从当前 staging 目录静态分发（含 /pagefind/* 索引包）；
  * - 内容变更（contentDir + versions 本地版本目录递归监听）→ 防抖 200ms →
- *   新渲染器就绪后原子切换 + 快照 / SEO 产物刷新 + Pagefind 索引异步重建；
- *   刷新失败保留当前渲染核继续服务，错误打印到终端；
+ *   新 staging 构建（资产 / 快照 / SEO / pagefind 全量自包含）→ 原子切换服务根；
+ *   刷新失败保留当前 staging 继续服务，错误打印到终端；旧 staging 延迟清理；
  * - 配置文件变更需重启进程（dev 才有配置热重载）；
- * - base 子路径 / 302 归一 / 本机回环归一 / 友好监听错误复用 preview 同口径。
+ * - base 子路径 / 302 归一 / 本机回环归一 / 友好监听错误复用 preview 同口径；
+ * - **从不写静态产物目录 outDir**——静态 build 产物与实时 staging 彻底分离。
  */
 
-import { createReadStream, existsSync, statSync, watch, type FSWatcher } from 'node:fs'
+import { createReadStream, existsSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { createServer, type Server } from 'node:http'
-import { networkInterfaces } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
 import type { DocsConfig } from './types.js'
 import { baseNoSlash, stripBase, withBase } from './base.js'
@@ -63,13 +64,48 @@ export async function startServeServer(options: {
   host?: string
 }): Promise<ServeServerHandle> {
   const { config, configDir } = options
-  const { contentDir, outDir } = resolvePaths(config, configDir)
+  const { contentDir } = resolvePaths(config, configDir)
+  const staticOutDir = resolvePaths(config, configDir).outDir
+  // staging 放系统临时目录（按进程隔离）——**绝不能放 contentDir 内**：
+  // serve 递归监听 contentDir，staging 写盘会自己触发自己 → 无限刷新循环
+  const stageParent = path.join(tmpdir(), `oaspress-serve-${process.pid}`)
 
-  // 渲染核初始化：内容扫描 / versions / locales / 管线 / 逐页内存渲染（无 IO 写盘）
-  let current: SiteRenderer = await createSiteRenderer({ config, configDir })
-  // 资产一次构建：Vite 产物落 outDir（空目录重建语义同 build）；快照 / SEO 随后落盘
-  await current.buildAssets()
-  await current.writeStaticArtifacts()
+  // A/B staging 轮换（原子交换）：serve **从不写静态产物目录 outDir**——每次刷新
+  // 构建进独立 staging（自包含：Vite 资产 / pagefind / 页面快照 / SEO 全在里面），
+  // 成功后仅切换「服务根」指针（原子操作），旧目录延迟删除。静态 build 产物与
+  // 实时产物彻底分离，互不覆盖、互不空窗。
+  let activeIsA = false
+  let activeDir = ''
+  let current: SiteRenderer
+  let root = ''
+  const stagedDirs = new Set<string>()
+
+  const nextStagingDir = (): string => {
+    activeIsA = !activeIsA
+    const dir = path.join(stageParent, activeIsA ? 'a' : 'b')
+    stagedDirs.add(dir)
+    return dir
+  }
+
+  /** 构建进指定 staging 目录（清空 → 渲染核 → 资产 → 静态产物 → pagefind 索引）。 */
+  const bootInto = async (dir: string): Promise<SiteRenderer> => {
+    rmSync(dir, { recursive: true, force: true })
+    const renderer = await createSiteRenderer({ config: { ...config, outDir: dir }, configDir })
+    // 资产随刷新无条件重建（全站 Vite 构建秒级；语言/脚本集合变化由
+    // structuralSignature 反映——不复用任何旧资产，保证形态变化不拿到旧产物）
+    await renderer.buildAssets()
+    await renderer.writeStaticArtifacts()
+    if (config.search !== false) {
+      const indexed = await buildSearchIndex(dir)
+      console.log(`oaspress serve：搜索索引就绪（${indexed.pages} 页）`)
+    }
+    return renderer
+  }
+
+  // 初始启动：构建进首个 staging 并切为服务根
+  activeDir = nextStagingDir()
+  current = await bootInto(activeDir)
+  root = activeDir
 
   /** 页面渲染缓存：route → HTML（内容刷新后整体失效重建；上限 200 页 LRU）。 */
   const cache = new Map<string, { status: number; html: string }>()
@@ -88,52 +124,48 @@ export async function startServeServer(options: {
     return fresh
   }
 
-  /** 内容刷新：重建渲染器（全量重渲染）→ 原子切换 → 快照 / SEO / 索引刷新。 */
+  /** 内容刷新：构建进新 staging → 成功后原子切换服务根，旧 staging 延迟删除。 */
   const refresh = async (): Promise<void> => {
-    const next = await createSiteRenderer({ config, configDir })
-    // 资产随刷新重建（全站 Vite 构建秒级；语言/脚本集合变化由 structuralSignature
-    // 反映——保守起见无条件重建，保证任何内容形态变化都不会拿到旧资产）
-    await next.buildAssets()
-    await next.writeStaticArtifacts() // 磁盘快照（pagefind 索引源）+ SEO 产物刷新
-    // 路由清单可能变化：清空渲染缓存（新核按需重渲染），消失路由的缓存一并剔除
-    const freshRoutes = new Set(next.routes())
-    for (const route of [...cache.keys()]) {
-      if (!freshRoutes.has(route)) cache.delete(route)
-    }
-    cache.clear()
+    const started = Date.now()
+    const nextDir = nextStagingDir()
+    const next = await bootInto(nextDir)
+    // 原子切换：先换服务根与渲染核（指针赋值），旧 staging 延迟删除
+    // （在途请求仍在读旧文件——2.5s 宽限后清理）
+    const prevDir = activeDir
+    activeDir = nextDir
     current = next
-    console.log(`oaspress serve：内容变更已上线（渲染核已切换）`)
-    void reindex()
-  }
-
-  /** Pagefind 索引异步重建（快照目录为索引源；失败不中断服务）。 */
-  const reindex = async (): Promise<void> => {
-    if (config.search === false) return
-    try {
-      const indexed = await buildSearchIndex(outDir)
-      console.log(`oaspress serve：搜索索引已更新（${indexed.pages} 页）`)
-    } catch (error) {
-      console.error(`oaspress serve：搜索索引更新失败——${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-
-  let refreshing = false
-  let queued = false
-  const scheduleRefresh = async (): Promise<void> => {
-    if (refreshing) {
-      queued = true
-      return
-    }
-    refreshing = true
-    try {
-      await refresh()
-    } finally {
-      refreshing = false
-      if (queued) {
-        queued = false
-        void scheduleRefresh()
+    root = nextDir
+    // 渲染缓存整体失效（新核按需重渲染；消失路由自然不会再被请求）
+    cache.clear()
+    console.log(`oaspress serve：内容变更已上线（staging 原子切换，${Date.now() - started}ms）`)
+    setTimeout(() => {
+      try {
+        rmSync(prevDir, { recursive: true, force: true })
+      } catch {
+        // 旧 staging 清理失败不影响服务（下次轮换重用前会先清空）
       }
-    }
+    }, 2500)
+  }
+
+  // 串行刷新队列：多次变更合并（pending 去重）、不并发构建、rebuild() 语义 =
+  // 「等在途刷新完成后必然再跑一次」（渲染当轮最新内容）；失败保留旧核继续服务
+  let pendingRefresh = false
+  let chain: Promise<void> = Promise.resolve()
+  const requestRefresh = (): Promise<void> => {
+    pendingRefresh = true
+    const run = chain.then(async () => {
+      if (!pendingRefresh) return
+      pendingRefresh = false
+      await refresh()
+    })
+    const settled = run.catch((error) => {
+      pendingRefresh = false
+      console.error(
+        `oaspress serve：内容刷新失败（继续服务上一次内容）——${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
+      )
+    })
+    chain = settled
+    return settled
   }
 
   let debounce: ReturnType<typeof setTimeout> | null = null
@@ -141,7 +173,7 @@ export async function startServeServer(options: {
     if (debounce !== null) clearTimeout(debounce)
     debounce = setTimeout(() => {
       debounce = null
-      void scheduleRefresh()
+      void requestRefresh()
     }, 200)
   }
 
@@ -177,7 +209,6 @@ export async function startServeServer(options: {
   const host = normalizeLoopbackBind(hostOption)
   const hostExplicit = hostOption !== undefined
   const port = options.port ?? 4182
-  const root = path.resolve(outDir)
 
   const server = createServer((req, res) => {
     try {
@@ -320,12 +351,20 @@ export async function startServeServer(options: {
     for (const watcher of watchers.splice(0)) watcher.close()
     server.closeIdleConnections?.()
     await new Promise<void>((resolve) => server.close(() => resolve()))
+    // staging 目录最佳努力清理（进程退出即消失；异常残留下次轮换前会先清空）
+    for (const dir of stagedDirs) {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {
+        /* 忽略 */
+      }
+    }
   }
 
   return {
     server,
     rebuild: async (): Promise<void> => {
-      await scheduleRefresh()
+      await requestRefresh()
     },
     close,
   }

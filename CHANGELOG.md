@@ -6,6 +6,7 @@
 
 ### 新增
 
+- **`oaspress serve` 生产级按需 SSR 部署**：单渲染核双驱动——`createSiteRenderer` / `renderRoute` 进公共 API（build 全量驱动与 serve 按需驱动共用同一渲染管线，永不漂移）；页面请求逐请求新鲜渲染（含插件 head / html 钩子）+ 200 页 LRU 缓存、未知路由渲染 404 页；内容监听（contentDir + versions 本地版本目录递归）防抖 200ms → **A/B staging 原子切换**（资产 / pagefind / 页面快照 / SEO 全量自包含 staging，秒级上线，刷新失败保留旧版继续服务；staging 落系统临时目录按进程隔离，**绝不写 outDir**）；部署口径：HTML `no-cache`、`/assets/*` immutable 长缓存、`/pagefind/*` 短缓存，SIGINT / SIGTERM 优雅退出；serve 全站 e2e 覆盖（初始上线 / no-cache / assets immutable / 内容热更新 / 404 / llms）。
 - **插件工厂选项**：`mermaid({ theme, autoDark, className })` 与 `katex({ macros, strict, trust })`——mermaid 主题透传 `mermaid.initialize`（缺省 `default`）、暗色跟随可关（`autoDark: false` 固定主题不重渲染，缺省开）、占位 div 附加类名；选项在构建期写进占位 div data 属性（`data-mermaid-theme` / `data-mermaid-auto-dark`）传给客户端脚本（框架 `clientScripts` 无参契约不变）。katex 三选项原生直通 katex 渲染（宏定义 / 严格模式 / 信任指令）。两工厂选项均带运行时校验（类型不符 / 未知键构建启动期抛错定位）。
 
 ## [0.1.1] - 2026-12-31

@@ -65,7 +65,7 @@ describe('oaspress serve（生产级实时部署服务器）', () => {
     expect(await res.text()).toContain('SERVE_MARKER_A')
   })
 
-  it('内容变更 → 递归监听防抖重建 → 新内容自动上线（无需手动重启）', async () => {
+  it('内容变更 → 递归监听防抖重建 → 新内容自动上线（无需手动重启）', { timeout: 20_000 }, async () => {
     writeFileSync(path.join(SRC, 'index.md'), '---\ntitle: 首页\n---\n\nSERVE_MARKER_B\n', 'utf8')
     let text = ''
     const deadline = Date.now() + 12_000
@@ -78,7 +78,7 @@ describe('oaspress serve（生产级实时部署服务器）', () => {
     expect(text).toContain('SERVE_MARKER_B')
   })
 
-  it('编程式 rebuild() 补跑一次全量重建', async () => {
+  it('编程式 rebuild() 补跑一次全量重建', { timeout: 20_000 }, async () => {
     writeFileSync(path.join(SRC, 'index.md'), '---\ntitle: 首页\n---\n\nSERVE_MARKER_C\n', 'utf8')
     await handle.rebuild()
     const text = await (await fetch(`http://127.0.0.1:${port}/`)).text()
