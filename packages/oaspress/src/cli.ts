@@ -202,12 +202,18 @@ async function main(): Promise<void> {
     return
   }
   if (command === 'serve') {
-    await startServeServer({
+    const handle = await startServeServer({
       config,
       configDir,
       port: options.port,
       host: options.host ?? config.host,
     })
+    // 长驻进程优雅退出：SIGINT（Ctrl+C）/ SIGTERM（编排器停止）→ 关监听与内容监听后退出
+    const shutdown = (): void => {
+      void handle.close().then(() => process.exit(0))
+    }
+    process.once('SIGINT', shutdown)
+    process.once('SIGTERM', shutdown)
     return
   }
   // command 已收窄为 'preview'

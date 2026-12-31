@@ -228,6 +228,8 @@ export async function startServeServer(options: {
             const { status, html } = await renderCached(route === '' ? '/' : route)
             res.statusCode = status
             res.setHeader('Content-Type', MIME['.html'] ?? 'text/html; charset=utf-8')
+            // HTML 永远回源验证（内容实时形态：任何代理/浏览器缓存不得隐藏新内容）
+            res.setHeader('Cache-Control', 'no-cache')
             res.end(html)
           } catch (error) {
             console.error(
@@ -264,6 +266,14 @@ export async function startServeServer(options: {
       }
       const ext = path.extname(filePath).toLowerCase()
       res.setHeader('Content-Type', MIME[ext] ?? 'application/octet-stream')
+      // 缓存口径（通行做法）：/assets/* 为带 hash 的不可变产物 → 长缓存 immutable；
+      // /pagefind/* 索引包短缓存；其余（快照 HTML / llms / 镜像）回源验证
+      const cacheControl = pathname.startsWith('/assets/')
+        ? 'public, max-age=31536000, immutable'
+        : pathname.startsWith('/pagefind/')
+          ? 'public, max-age=300'
+          : 'no-cache'
+      res.setHeader('Cache-Control', cacheControl)
       createReadStream(filePath).on('error', () => {
         if (!res.writableEnded) res.destroy()
       }).pipe(res)

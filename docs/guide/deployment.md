@@ -241,7 +241,10 @@ oaspress serve   [--config <path>] [--port <n>] [--host <addr>]   # 默认端口
 - **启动即全量构建**：与 `oaspress build` 完全同一条管线（客户端资产 / Pagefind 索引 / llms / sitemap / 404 全部落盘），随后以静态方式分发产物（支持 `config.base` 子路径，口径同 preview）；
 - **内容实时上线**：递归监听内容目录（含 `versions` 本地版本目录），变更后防抖 200ms 自动全量增量重建（全站秒级）——内容改动无需手动重新 build / 上传；
 - **失败不中断服务**：重建期错误（如临时死链）保留上一版产物继续服务，错误打印到终端；
-- **配置变更需重启**：修改 `oaspress.config.ts` 后重启进程（dev 才有配置热重载）。
+- **配置变更需重启**：修改 `oaspress.config.ts` 后重启进程（dev 才有配置热重载）；
+- **缓存与压缩口径**：HTML 一律 `Cache-Control: no-cache`（实时形态：任何缓存层不得隐藏新内容）；`/assets/*` 带 hash 长缓存 immutable、`/pagefind/*` 短缓存；brotli/gzip 建议前置反向代理（nginx / Caddy / Cloudflare）承担；
+- **边界如实**：内容刷新直写产物目录（非原子交换），极短窗口内理论上存在混合态——需要强一致时可前置维护页；优雅退出已内置（SIGINT / SIGTERM → 关监听与内容监听）；
+- **测试口径**：serve 核心（真实构建管线 + 递归监听 + socket）由 Windows CI 单测覆盖；全站规模 serve e2e 列入后续批次。
 
 适用场景：内容频繁更新、没有 CI 发布流程的内网知识库 / 自托管站点——`Docker` 内 `CMD ["oaspress", "serve", "--host", "0.0.0.0"]` 即一个内容改动自动上线的文档服务。纯静态托管仍是零运维首选，两种形态可并存（编辑期用 serve 实时预览上线，定稿后走 build 静态分发）。
 
