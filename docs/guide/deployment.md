@@ -230,6 +230,21 @@ export default {
   带前缀。
 - **绑定自定义域名**：自定义域名挂在根路径，`base` 留空即可（见上方 CNAME 步骤）。
 
+## 服务端实时部署（`serve`）
+
+除纯静态托管外，oaspress 内置生产级实时部署服务器（Node 长驻进程）：
+
+```bash
+oaspress serve   [--config <path>] [--port <n>] [--host <addr>]   # 默认端口 4182
+```
+
+- **启动即全量构建**：与 `oaspress build` 完全同一条管线（客户端资产 / Pagefind 索引 / llms / sitemap / 404 全部落盘），随后以静态方式分发产物（支持 `config.base` 子路径，口径同 preview）；
+- **内容实时上线**：递归监听内容目录（含 `versions` 本地版本目录），变更后防抖 200ms 自动全量增量重建（全站秒级）——内容改动无需手动重新 build / 上传；
+- **失败不中断服务**：重建期错误（如临时死链）保留上一版产物继续服务，错误打印到终端；
+- **配置变更需重启**：修改 `oaspress.config.ts` 后重启进程（dev 才有配置热重载）。
+
+适用场景：内容频繁更新、没有 CI 发布流程的内网知识库 / 自托管站点——`Docker` 内 `CMD ["oaspress", "serve", "--host", "0.0.0.0"]` 即一个内容改动自动上线的文档服务。纯静态托管仍是零运维首选，两种形态可并存（编辑期用 serve 实时预览上线，定稿后走 build 静态分发）。
+
 ## dev 与 build/preview 的差异
 
 | 方面 | `oaspress dev`（开发模式） | `oaspress build` + `preview`（构建产物） |

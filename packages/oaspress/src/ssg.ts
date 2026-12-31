@@ -268,7 +268,7 @@ function findClientManifestEntry(
   )
 }
 
-/** 静态构建入口。 */
+/** 静态构建结果（build 驱动返回值）。 */
 export interface BuildSiteResult {
   /** 构建输出目录绝对路径。 */
   outDir: string
@@ -285,11 +285,45 @@ export interface BuildSiteResult {
    */
 }
 
-export async function buildSite(options: {
+/**
+ * 站点渲染器：**单渲染核、双驱动**——一套内容管线 + static / 按需两个 driver
+ * 的统一形态（同型架构：内容管线与分发驱动解耦，build 与 serve 永不漂移）。`buildSite`（build：全量遍历写盘）与
+ * `startServeServer`（serve：按请求实时渲染）共用本渲染核，永不漂移。
+ *
+ * 初始化 = 内容扫描 / versions / locales / Markdown 管线 / 高亮器 / 逐页内存渲染
+ * + 页面脚本收集；`buildAssets` 做一次 Vite 资产构建与按页脚本 src 改写；
+ * `renderRoute` / `render404` 按请求产出完整 HTML（含插件 head / html 钩子，
+ * 每次调用新鲜渲染——serve 按需 SSR 的核心入口，同时进公共 API 供宿主自建
+ * Node 服务）；`writeStaticArtifacts` 落盘静态产物形态（页面 / 404 / sitemap /
+ * robots / llms / 镜像）。死链检查与 `plugins.buildEnd` 是 build 驱动专属门禁。
+ */
+export interface SiteRenderer {
+  /** 主站 + 本地版本页的全部路由（不含 404）。 */
+  routes(): readonly string[]
+  /** 按请求渲染单页完整 HTML：未路由 → 404 页（status 404）。 */
+  renderRoute(pathname: string): Promise<{ status: number; html: string }>
+  /** 404 页完整 HTML。 */
+  render404(): Promise<string>
+  /** 一次 Vite 资产构建 + manifest 映射 + 按页脚本 src 改写 + 插件资产拷贝。 */
+  buildAssets(): Promise<void>
+  /** 静态产物落盘：逐页 HTML（含 flatHtml 双写）+ 404 + sitemap / robots / llms / 镜像。 */
+  writeStaticArtifacts(): Promise<void>
+  /** 结构签名（高亮语言集合 + 页面脚本集合）：serve 判断是否需要重建资产。 */
+  structuralSignature(): string
+  /** 构建页数（不含 404）。 */
+  readonly pageCount: number
+  /** 首屏静态 JS 产物（相对 outDir 的正斜杠路径；buildAssets 后有效）。 */
+  readonly clientJs: readonly string[]
+  /** 首屏 CSS 产物（相对 outDir 的正斜杠路径；buildAssets 后有效）。 */
+  readonly clientCss: readonly string[]
+}
+
+/** 创建站点渲染器（build 与 serve 的共同入口；重内容初始化 + 逐页内存渲染）。 */
+export async function createSiteRenderer(options: {
   /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
   config: DocsConfig & { title: string }
   configDir: string
-}): Promise<BuildSiteResult> {
+}): Promise<SiteRenderer> {
   const { config, configDir } = options
   const { contentDir, outDir } = resolvePaths(config, configDir)
   const { locales, localeDirKeys } = resolveLocales(config)
@@ -329,7 +363,8 @@ export async function buildSite(options: {
       [...mdFiles, ...versionMdFiles].map(async (file) => [file, await readFile(file, 'utf8')] as const),
     ),
   )
-  const highlighter = await createHighlighterFor(collectLanguages([...mdSources.values()]))
+  const languageList = Array.from(collectLanguages([...mdSources.values()]))
+  const highlighter = await createHighlighterFor(languageList)
   const pipeline = new MarkdownPipeline(highlighter, config)
 
   const pages: Array<{ route: string; rendered: RenderedPage; env: Record<string, unknown>; versionConfig?: DocsConfig & { title: string } }> = []
@@ -386,6 +421,7 @@ export async function buildSite(options: {
     pages.map((page) => page.route),
     localeDirKeys,
   )
+  const pagesByRoute = new Map(pages.map((page) => [page.route, page]))
 
   // 页面级模块脚本：所有页面渲染完成后收集（内容根绝对路径 src 且文件存在），
   // 与客户端入口同样过全量导入门禁，再作为并列入口参与打包
@@ -394,9 +430,20 @@ export async function buildSite(options: {
     await assertSubpathImports(file, config.allowBarrelImport === true)
   }
 
-  // 1) 客户端资源（包内运行时 / 站点自定义入口 + oas-ui 组件 + 主题 + 基线样式）
-  //    与页面级模块脚本，带 manifest 以便拿到 hash 文件名；
-  //    client 入口用稳定虚拟模块 id（dev 由同一插件工厂解析，行为一致）
+  // 资产构建状态：manifest / 客户端入口产物 / 按页脚本 css —— buildAssets 后有效，
+  // renderRoute（serve 按需渲染）与 writeStaticArtifacts（build 落盘）共用
+  let entry: ManifestEntry | undefined
+  const clientJsFiles = new Set<string>()
+  const clientCssFiles: string[] = []
+  const pageScriptCssByRoute = new Map<string, string[]>()
+  /** 客户端入口产物取用（buildAssets 前调用即抛错——状态显式化）。 */
+  const clientEntryOf = (): ManifestEntry => {
+    if (entry === undefined) throw new Error('客户端资产尚未构建（先运行 buildAssets）')
+    return entry
+  }
+  // ── 资产构建：一次 Vite 构建（客户端入口 + 页面级模块脚本 + 插件客户端脚本）
+  //    + 插件 public 资产拷贝 + manifest 映射与按页脚本 src 改写 ──
+  const buildAssets = async (): Promise<void> => {
   const scriptInputs: Record<string, string> = { client: CLIENT_VIRTUAL_ID }
   let pageScriptIndex = 0
   for (const file of pageScripts.bySrc.values()) {
@@ -424,14 +471,12 @@ export async function buildSite(options: {
   await copyPluginPublicAssets(config.plugins, configDir, outDir)
 
   const manifest = await consumeManifest(outDir)
-  const entry = findClientManifestEntry(manifest)
+  entry = findClientManifestEntry(manifest)
   if (!entry) {
     throw new Error('构建产物缺少客户端入口（manifest 未找到 client 入口）')
   }
   // 首屏静态依赖图（沿 manifest imports 递归，排除 dynamicImports 懒加载分包）：
   // 供构建方 / 性能预算门禁精确统计首屏阻断 JS 与 CSS 产物文件
-  const clientJsFiles = new Set<string>()
-  const clientCssFiles: string[] = []
   const visitStaticEntry = (key: string): void => {
     const item = manifest[key]
     if (!item || clientJsFiles.has(item.file)) return
@@ -447,7 +492,6 @@ export async function buildSite(options: {
 
   // 页面脚本产物：文件绝对路径 → manifest 条目（file 为站点根相对产物路径）
   const scriptManifestByFile = new Map<string, ManifestEntry>()
-  const pageScriptCssByRoute = new Map<string, string[]>()
   for (const [route, used] of pageScripts.perPage) {
     const css: string[] = []
     for (const { file } of used) {
@@ -485,6 +529,7 @@ export async function buildSite(options: {
       )
     }
   }
+  }
 
   // 每页套 layout 写 HTML（资源用页面深度对应的相对路径）
   // 版本切换下拉菜单项按当前路由逐页计算（目标 URL 回退链保证全部真实路由），
@@ -509,7 +554,8 @@ export async function buildSite(options: {
     dropdownCache.set(route, data)
     return data
   }
-  const writePage = async (page: { route: string; rendered: RenderedPage; env: Record<string, unknown>; versionConfig?: DocsConfig & { title: string } }): Promise<void> => {
+  const renderPageHtml = async (page: { route: string; rendered: RenderedPage; env: Record<string, unknown>; versionConfig?: DocsConfig & { title: string } }): Promise<string> => {
+    const clientEntry = clientEntryOf()
     const rel = relPrefix(page.route)
     const locale = localeForRoute(locales, page.route)
     const pageConfig = page.versionConfig ?? config
@@ -518,9 +564,9 @@ export async function buildSite(options: {
     const assetUrl = (file: string): string =>
       config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
     // 页面脚本抽取的 css 并入该页样式（与客户端 css 去重）
-    const pageStyles = [...new Set([...(entry.css ?? []), ...(pageScriptCssByRoute.get(page.route) ?? [])])]
+    const pageStyles = [...new Set([...(clientEntry.css ?? []), ...(pageScriptCssByRoute.get(page.route) ?? [])])]
     const assets: PageAssets = {
-      scripts: [assetUrl(entry.file)],
+      scripts: [assetUrl(clientEntry.file)],
       styles: pageStyles.map((css) => assetUrl(css)),
     }
     const mdFile = mdSourceByRoute.get(page.route)?.file
@@ -561,32 +607,19 @@ export async function buildSite(options: {
       config.plugins,
       pluginCtx,
     )
-    const outFile =
-      page.route === '/' ? path.join(outDir, 'index.html') : path.join(outDir, page.route, 'index.html')
-    await mkdir(path.dirname(outFile), { recursive: true })
-    await writeFile(outFile, html, 'utf8')
-    // flatHtml 开启：同一 HTML 额外写一份扁平 `<route>.html`（目录式产物保持
-    // 不变；内容逐字节一致且与目录式同级深度，页面相对资源地址同样成立）。
-    // 根路由与 404 页不双写（见 flatHtmlArtifactFor）
-    const flatFile = flatHtmlArtifactFor(config, page.route, outDir)
-    if (flatFile !== null) {
-      await mkdir(path.dirname(flatFile), { recursive: true })
-      await writeFile(flatFile, html, 'utf8')
-    }
-  }
-  for (const page of pages) {
-    await writePage(page)
+    return html
   }
 
-  // 404：挂在站点根（任意深度未知路由都能用根相对资源），
-  // 不在 sidebar 中（无上下页、无面包屑），preview / 静态托管按 404 状态返回本页；
-  // 404 保持默认语言（root locale）文案（含 locale.ui 覆写）
-  const rootLocale = locales[0]!
-  const t404 = effectiveUiStrings(rootLocale)
-  const rel = relPrefix('/')
-  const assetUrl404 = (file: string): string =>
-    config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
-  // 404 页同样过插件钩子（ctx.route 固定 '/404'，与正常页区分）
+  const render404Html = async (): Promise<string> => {
+    const clientEntry = clientEntryOf()
+    // 404：挂在站点根（任意深度未知路由都能用根相对资源），
+    // 不在 sidebar 中（无上下页、无面包屑），preview / 静态托管按 404 状态返回本页；
+    // 404 保持默认语言（root locale）文案（含 locale.ui 覆写）
+    const rootLocale = locales[0]!
+    const t404 = effectiveUiStrings(rootLocale)
+    const rel = relPrefix('/')
+    const assetUrl404 = (file: string): string =>
+      config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
   const pluginCtx404 = { config, configDir, route: '/404' }
   const extraHead404 = await runTransformHeadHooks(config.plugins, pluginCtx404)
   const html404 = await runTransformHtmlHooks(
@@ -598,8 +631,8 @@ export async function buildSite(options: {
       bodyHtml: '',
       config,
       assets: {
-        scripts: [assetUrl404(entry.file)],
-        styles: (entry.css ?? []).map((css) => assetUrl404(css)),
+        scripts: [assetUrl404(clientEntry.file)],
+        styles: (clientEntry.css ?? []).map((css) => assetUrl404(css)),
       },
       pager: { prev: null, next: null },
       localeRoutes,
@@ -627,7 +660,31 @@ export async function buildSite(options: {
     config.plugins,
     pluginCtx404,
   )
-  await writeFile(path.join(outDir, '404.html'), html404, 'utf8')
+    return html404
+  }
+
+  // ── 静态产物落盘：逐页 HTML（含 flatHtml 双写）+ 404 页 + SEO 产物
+  //    （sitemap / robots / llms / 每页 .md 镜像）——build 驱动落盘；
+  //    serve 驱动在内容变更后调用本方法刷新磁盘快照（pagefind 与静态兜底）──
+  const writeStaticArtifacts = async (): Promise<void> => {
+    for (const page of pages) {
+      const html = await renderPageHtml(page)
+      const outFile =
+        page.route === '/' ? path.join(outDir, 'index.html') : path.join(outDir, page.route, 'index.html')
+      await mkdir(path.dirname(outFile), { recursive: true })
+      await writeFile(outFile, html, 'utf8')
+      // flatHtml 开启：同一 HTML 额外写一份扁平 `<route>.html`（目录式产物保持
+      // 不变；内容逐字节一致且与目录式同级深度，页面相对资源地址同样成立）。
+      // 根路由与 404 页不双写（见 flatHtmlArtifactFor）
+      const flatFile = flatHtmlArtifactFor(config, page.route, outDir)
+      if (flatFile !== null) {
+        await mkdir(path.dirname(flatFile), { recursive: true })
+        await writeFile(flatFile, html, 'utf8')
+      }
+    }
+
+  // 404 页同样过插件钩子（ctx.route 固定 '/404'，与正常页区分）
+  await writeFile(path.join(outDir, '404.html'), await render404Html(), 'utf8')
 
   // ── SEO / 发现性产出（404 不进 sitemap；siteUrl 缺省时跳过依赖绝对 URL 的输出）──
   const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
@@ -702,10 +759,60 @@ export async function buildSite(options: {
     }
   }
 
+  }
+
+  // ── 渲染核出口：build 驱动与 serve 按需驱动共用（单管线、永不漂移）──
+  return {
+    routes: () => pages.map((page) => page.route),
+    renderRoute: async (pathname: string): Promise<{ status: number; html: string }> => {
+      let route = pathname
+      if (route.endsWith('/index.html')) route = route.slice(0, -'index.html'.length)
+      else if (route.endsWith('.html')) route = route.slice(0, -'.html'.length)
+      if (route.length > 1 && route.endsWith('/')) route = route.slice(0, -1)
+      if (route === '') route = '/'
+      const page = pagesByRoute.get(route)
+      if (page !== undefined) return { status: 200, html: await renderPageHtml(page) }
+      return { status: 404, html: await render404Html() }
+    },
+    render404: async (): Promise<string> => render404Html(),
+    buildAssets: async (): Promise<void> => buildAssets(),
+    writeStaticArtifacts: async (): Promise<void> => writeStaticArtifacts(),
+    structuralSignature: (): string =>
+      JSON.stringify({
+        langs: [...languageList].sort(),
+        scripts: [...pageScripts.bySrc.keys()].sort(),
+      }),
+    get pageCount(): number {
+      return pages.length
+    },
+    get clientJs(): readonly string[] {
+      return [...clientJsFiles]
+    },
+    get clientCss(): readonly string[] {
+      return [...clientCssFiles]
+    },
+  }
+}
+
+/**
+ * 静态构建入口（build 驱动）：站点渲染器全量渲染落盘后，追加 Pagefind 索引、
+ * 构建期死链检查与 `plugins.buildEnd` 门禁（三者均为 build 驱动专属——serve
+ * 按需驱动只做按需渲染，不做死链门禁与 buildEnd）。
+ */
+export async function buildSite(options: {
+  /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
+  config: DocsConfig & { title: string }
+  configDir: string
+}): Promise<BuildSiteResult> {
+  const renderer = await createSiteRenderer(options)
+  await renderer.buildAssets()
+  await renderer.writeStaticArtifacts()
+  const outDir = resolvePaths(options.config, options.configDir).outDir
+
   // ── 站内搜索索引（Pagefind）：全部 HTML / 发现文件写完后对 dist 建索引 ──
   // 页面内容边界由 layout 写入的声明式属性控制（正文 data-pagefind-body、404 整页
   // data-pagefind-ignore、.md 镜像等非 HTML 天然不参与）；失败则构建中止
-  if (config.search !== false) {
+  if (options.config.search !== false) {
     const indexed = await buildSearchIndex(outDir)
     console.log(
       `oaspress search: indexed ${indexed.pages} pages → ${path.relative(process.cwd(), indexed.outputDir)}`,
@@ -718,8 +825,8 @@ export async function buildSite(options: {
   // 在 CI / 部署前拦住坏链
   const deadLinks = collectDeadLinks({
     outDir,
-    ignoreDeadLinks: config.ignoreDeadLinks,
-    base: config.base,
+    ignoreDeadLinks: options.config.ignoreDeadLinks,
+    base: options.config.base,
   })
   if (deadLinks.issues.length > 0) {
     const MAX_LIST = 100
@@ -748,18 +855,18 @@ export async function buildSite(options: {
 
   // 插件 buildEnd：仅在全部产物落盘且死链检查通过后执行一次（dev 不触发）；
   // 抛错自然向上使构建失败（exit 非零）
-  await runBuildEndHooks(config.plugins, {
-    config,
-    configDir,
+  await runBuildEndHooks(options.config.plugins, {
+    config: options.config,
+    configDir: options.configDir,
     outDir,
-    pageCount: pages.length,
-    routes: pages.map((page) => page.route),
+    pageCount: renderer.pageCount,
+    routes: renderer.routes().slice(),
   })
 
   return {
     outDir,
-    pageCount: pages.length,
-    clientJs: [...clientJsFiles],
-    clientCss: clientCssFiles,
+    pageCount: renderer.pageCount,
+    clientJs: [...renderer.clientJs],
+    clientCss: [...renderer.clientCss],
   }
 }

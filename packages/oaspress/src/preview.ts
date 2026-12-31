@@ -6,7 +6,8 @@ import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 import { baseNoSlash, stripBase, withBase } from './base.js'
 
-const MIME: Record<string, string> = {
+/** MIME 映射（preview 与 serve 共用同一套静态分发型别）。 */
+export const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -65,8 +66,9 @@ export function friendlyListenError(error: unknown, port: number, host?: string)
   return error instanceof Error ? error : new Error(String(error))
 }
 
-/** 是否是「页面类」请求：无扩展名或 .html（资源请求不做 base 重定向）。 */
-function isPageRequest(pathname: string): boolean {
+/** 是否是「页面类」请求：无扩展名或 .html（资源请求不做 base 重定向）。
+ * preview（静态文件回退 404.html）与 serve（按需渲染路由）共用同一判定。 */
+export function isPageRequest(pathname: string): boolean {
   if (pathname.endsWith('/')) return true
   const last = pathname.slice(pathname.lastIndexOf('/') + 1)
   return !last.includes('.') || last.endsWith('.html')

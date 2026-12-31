@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** oaspress CLI：dev | build | preview | init，全局另有 --help/-h 与 --version/-v。 */
+/** oaspress CLI：dev | build | serve | preview | init，全局另有 --help/-h 与 --version/-v。 */
 
 import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -9,6 +9,7 @@ import { loadConfig } from './config.js'
 import { initProject } from './init.js'
 import { startDevServer } from './dev.js'
 import { startPreviewServer } from './preview.js'
+import { startServeServer } from './serve.js'
 import { buildSite, resolvePaths } from './ssg.js'
 
 interface CliOptions {
@@ -22,12 +23,13 @@ const USAGE = `oaspress — 原生、框架无关的文档站框架
 用法：
   oaspress dev     [--config <path>] [--port <n>] [--host <addr>]   启动开发服务器（默认端口 4180）
   oaspress build   [--config <path>]                                构建静态站点到输出目录
+  oaspress serve   [--config <path>] [--port <n>] [--host <addr>]   生产级实时部署：启动即构建 + 内容监听秒级增量重建（默认端口 4182）
   oaspress preview [--config <path>] [--port <n>] [--host <addr>]   预览构建产物（默认端口 4181）
   oaspress init    [dir] [--title <标题>] [--force]                 在目录生成文档站骨架（缺省当前目录；已存在同名文件需 --force 覆盖）
   oaspress --help / -h     打印本用法说明
   oaspress --version / -v  打印版本号
 
---host <addr>：监听地址，缺省仅本机回环（dev 与 preview 同口径绑 '127.0.0.1'，显式 'localhost' 同样归一）；--host 0.0.0.0 或裸 --host 开放局域网访问。
+--host <addr>：监听地址，缺省仅本机回环（dev / preview / serve 同口径绑 '127.0.0.1'，显式 'localhost' 同样归一）；--host 0.0.0.0 或裸 --host 开放局域网访问。
 默认在当前目录查找 oaspress.config.ts。未知命令与未知选项直接报错退出（非零退出码并给出 --help 指引），不静默忽略。`
 
 /** 读取包版本号（--version 输出源）：相对模块定位 package.json，读不到回退 'unknown' 不阻断 CLI。 */
@@ -171,9 +173,9 @@ async function main(): Promise<void> {
   }
   // 未知命令在加载配置之前直接报错（改前会先走 loadConfig：配置缺失时报
   // 「找不到配置文件」，把命令拼写错误误导成配置问题）
-  if (command !== 'dev' && command !== 'build' && command !== 'preview') {
+  if (command !== 'dev' && command !== 'build' && command !== 'serve' && command !== 'preview') {
     throw new Error(
-      `未知命令：${command}（可用命令：dev / build / preview / init）；运行 oaspress --help 查看完整用法`,
+      `未知命令：${command}（可用命令：dev / build / serve / preview / init）；运行 oaspress --help 查看完整用法`,
     )
   }
   const options = parseOptions(rest, command)
@@ -197,6 +199,15 @@ async function main(): Promise<void> {
     await buildSite({ config, configDir })
     const { outDir } = resolvePaths(config, configDir)
     console.log(`oaspress build 完成 → ${path.relative(process.cwd(), outDir)}（${Date.now() - started}ms）`)
+    return
+  }
+  if (command === 'serve') {
+    await startServeServer({
+      config,
+      configDir,
+      port: options.port,
+      host: options.host ?? config.host,
+    })
     return
   }
   // command 已收窄为 'preview'
@@ -235,7 +246,7 @@ if (isDirectInvocation()) {
     // 启动链路已拉起的后台服务子进程（Pagefind 索引服务等）会挂住事件循环，
     // 仅设 exitCode 进程不会退出——先等错误文本冲刷完成再以非零码硬退出
     process.stderr.write(message, () => {
-      if (cliCommand === 'dev' || cliCommand === 'preview') process.exit(1)
+      if (cliCommand === 'dev' || cliCommand === 'preview' || cliCommand === 'serve') process.exit(1)
       process.exitCode = 1
     })
   })

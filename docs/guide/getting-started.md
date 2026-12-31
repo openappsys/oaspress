@@ -195,14 +195,15 @@ export default {
 ```bash
 oaspress dev     [--config <path>] [--port <n>] [--host <addr>]
 oaspress build   [--config <path>]
+oaspress serve   [--config <path>] [--port <n>] [--host <addr>]
 oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 ```
 
 | 参数 | 适用命令 | 默认值与行为 |
 | --- | --- | --- |
-| `--config <path>` | 全部三个命令 | 指定配置文件路径；缺省在当前工作目录查找 `oaspress.config.ts` |
-| `--port <n>` | `dev` / `preview` | 监听端口，`1`–`65535` 整数，非法端口抛错；`dev` 默认 `4180`，`preview` 默认 `4181` |
-| `--host <addr>` | `dev` / `preview` | 监听地址，缺省绑定 `127.0.0.1`（dev 与 preview 同口径，显式 `'localhost'` 同样归一为 `127.0.0.1`）；**裸 `--host`（后无值或下一个参数是另一个 `--选项`）等价 `--host 0.0.0.0`** |
+| `--config <path>` | 全部四个命令 | 指定配置文件路径；缺省在当前工作目录查找 `oaspress.config.ts` |
+| `--port <n>` | `dev` / `serve` / `preview` | 监听端口，`1`–`65535` 整数，非法端口抛错；`dev` 默认 `4180`，`serve` 默认 `4182`，`preview` 默认 `4181` |
+| `--host <addr>` | `dev` / `serve` / `preview` | 监听地址，缺省绑定 `127.0.0.1`（dev / serve / preview 同口径，显式 `'localhost'` 同样归一为 `127.0.0.1`）；**裸 `--host`（后无值或下一个参数是另一个 `--选项`）等价 `--host 0.0.0.0`** |
 | `--help` / `-h` | 全局 | 打印用法说明（在子命令位置以外作为首个参数传入） |
 | `--version` / `-v` | 全局 | 打印包版本号（如 `0.1.1`）后退出；与 `--help` 一样作为首个参数传入 |
 

@@ -25,9 +25,14 @@ export const CLIENT_VIRTUAL_ID = 'virtual:oaspress-client'
 /** resolveId 后带 \0 前缀的内部 id（避免与真实文件路径冲突）。 */
 const RESOLVED_CLIENT_VIRTUAL_ID = `\0${CLIENT_VIRTUAL_ID}`
 
-/** 包内基线样式绝对路径（编译产物 dist/styles.css，由构建脚本拷贝）。 */
+/** 包内基线样式绝对路径（编译产物 dist/styles.css，由构建脚本拷贝）。
+ * 源码态运行回退（vitest 直接 import src/*.ts 时 import.meta.url 指向 src/，
+ * dist 尚未产出）：回退仓库内 src/styles/base.css——copy-assets 的拷贝源，
+ * 内容与 dist 产物同源；编译态 dist 路径必存在，回退分支不触发。 */
 export function packageStylesPath(): string {
-  return fileURLToPath(new URL('./styles.css', import.meta.url))
+  const distPath = fileURLToPath(new URL('./styles.css', import.meta.url))
+  if (existsSync(distPath)) return distPath
+  return fileURLToPath(new URL('./styles/base.css', import.meta.url))
 }
 
 /** 包内客户端入口 JS 绝对路径（编译产物 dist/client/entry.js）。 */

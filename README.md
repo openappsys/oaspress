@@ -13,7 +13,7 @@
 
 ### 核心特性
 
-- **纯静态产出**：`oaspress build` 输出纯静态 `dist/`（含完整 SEO head），任何静态服务器或 Pages 服务可托管；`dev` / `preview` 内置；
+- **纯静态产出**：`oaspress build` 输出纯静态 `dist/`（含完整 SEO head），任何静态服务器或 Pages 服务可托管；`dev` / `preview` 内置；`oaspress serve` 提供服务端实时部署（内容监听秒级增量重建）；
 - **Markdown 管线**：标题锚点与目录、`::: tip / warning / details` 容器（支持任意嵌套）、代码组、脚注、GitHub 式提示块、任务列表、构建期 Shiki 双主题高亮（前端零高亮器脚本）；
 - **代码块增强**：行高亮 / 行聚焦 / diff 标记 / 行号 / 复制按钮，meta 与行尾注释两种写法、语法可组合；
 - **正文图片点击预览**：渐进增强为全屏预览浮层——SSR 保留原生 `<img>`（无 JS 可见、爬虫友好），组件按需加载原位替换，无图页面零额外 JS；
@@ -66,7 +66,7 @@ A native, framework-agnostic docs site framework. Write markdown and an `oaspres
 
 ### Features
 
-- **Pure static output**: `oaspress build` emits a fully static `dist/` (complete SEO head included) that any static server or Pages service can host; `dev` / `preview` servers are built in;
+- **Pure static output**: `oaspress build` emits a fully static `dist/` (complete SEO head included) that any static server or Pages service can host; `dev` / `preview` servers are built in; `oaspress serve` ships production real-time deployment (content-watched sub-second incremental rebuilds);
 - **Markdown pipeline**: heading anchors and TOC, `::: tip / warning / details` containers (arbitrarily nestable), code groups, footnotes, GitHub-style alerts, task lists, and build-time Shiki dual-theme highlighting (zero highlighter scripts in the browser);
 - **Code block enhancements**: line highlight / focus / diff markers / line numbers / copy button, via meta or end-of-line comments, with composable syntax;
 - **In-page image click preview**: progressively enhanced into a fullscreen viewer — SSR keeps native `<img>` (visible without JS, crawler-friendly), the component lazy-loads and replaces in place, zero extra JS on pages without images;
