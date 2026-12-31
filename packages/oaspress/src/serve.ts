@@ -10,7 +10,11 @@
  * 行为口径：
  * - 仅 GET / HEAD（其余 405 + Allow）；页面类请求（无扩展名 / .html）→ 按需
  *   渲染（未知路由渲染 404 页，status 404）；渲染结果带 200 页 LRU 缓存
- *   （按渲染代际失效，旧代在途结果绝不回填新代）；
+ *   （按渲染代际失效，旧代在途结果绝不回填新代；填充时预生成 br / gz 表示，
+ *   命中零压缩开销）；
+ * - 传输协商：HTML 与静态产物 ETag/304（If-None-Match）+ Accept-Encoding
+ *   压缩协商（Vary 分桶，压缩表示独立校验器）；静态文件单区间 Range
+ *   （206 / 416，媒体拖动与断点续传）；500 兜底为自包含 HTML 页（零外部依赖）；
  * - 资源类请求 → 从当前 staging 目录静态分发；缓存策略由渲染核 manifest 决定：
  *   仅确认带 hash 的 /assets/* 产物 immutable（public/ 与插件固定名资产
  *   no-cache），/pagefind/* 索引包短缓存；
@@ -25,9 +29,9 @@
  *   本机回环归一 / 友好监听错误复用 preview 同口径。
  */
 
-import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'
-import { createServer, type Server } from 'node:http'
-import { brotliCompressSync, gzipSync } from 'node:zlib'
+import { createReadStream, mkdtempSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'
+import { createServer, type Server, type ServerResponse } from 'node:http'
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
@@ -38,6 +42,52 @@ import { resolveLocalVersions } from './versions.js'
 import { MIME, friendlyListenError, isPageRequest, normalizeLoopbackBind } from './preview.js'
 import { createSiteRenderer, resolvePaths, type SiteRenderer } from './ssg.js'
 
+/** 动态 Brotli 压缩质量：5 是「压缩率 / 单核耗时」的通行平衡点（11 只用于构建期预压缩）。 */
+const BROTLI_DYNAMIC_QUALITY = 5
+
+/** 内容摘要 token（sha256 base64url 前 27 字符）——HTML ETag 组装用。 */
+function contentHashToken(content: string | Buffer): string {
+  return createHash('sha256').update(content).digest('base64url').slice(0, 27)
+}
+/** 静态文件弱校验器（size + mtimeMs 十六进制拼接）。 */
+function fileEtag(stat: import('node:fs').Stats): string {
+  return `W/"${stat.size.toString(16)}-${stat.mtimeMs.toString(16)}"`
+}
+/** If-None-Match 请求头与当前 ETag 匹配判定（逗号分隔多值与 `*` 容错；弱比较足够——校验器由本服签发并原样回传）。 */
+function etagMatches(ifNoneMatch: string | string[] | undefined, etag: string): boolean {
+  if (!ifNoneMatch) return false
+  const values = Array.isArray(ifNoneMatch) ? ifNoneMatch : [ifNoneMatch]
+  return values.some((v) => v.trim() === etag || v.trim() === 'W/' + etag || v.trim() === '*')
+}
+/**
+ * 解析单区间 Range 头（RFC 9110 §14.2）：返回 null = 格式非法（含多区间，
+ * 忽略并回全量 200）；'unsatisfiable' = 首字节越界（416，附全量范围提示头）；
+ * 否则为可满足的闭区间（后缀形态 `bytes=-N` 折算为起止字节）。
+ */
+function parseRange(
+  header: string,
+  fileSize: number,
+): { start: number; end: number } | 'unsatisfiable' | null {
+  const match = header.match(/^bytes=(\d*)-(\d*)$/)
+  if (match === null) return null
+  const startText = match[1] ?? ''
+  const endText = match[2] ?? ''
+  if (startText === '' && endText === '') return null
+  if (startText === '') {
+    // 后缀区间：bytes=-N → 最后 N 字节（suffix ≤ 0 视为非法，回全量）
+    const suffix = Number.parseInt(endText, 10)
+    if (Number.isNaN(suffix) || suffix <= 0) return null
+    if (fileSize === 0) return 'unsatisfiable'
+    return { start: Math.max(0, fileSize - suffix), end: fileSize - 1 }
+  }
+  const start = Number.parseInt(startText, 10)
+  const end = endText !== '' ? Number.parseInt(endText, 10) : fileSize - 1
+  if (Number.isNaN(start) || Number.isNaN(end)) return null
+  // 显式 end 才做序判（开放形态 `bytes=N-` 的 start > fileSize-1 属不可满足，非非法）
+  if (endText !== '' && start > end) return null
+  if (start >= fileSize) return 'unsatisfiable'
+  return { start, end: Math.min(end, fileSize - 1) }
+}
 /** Accept-Encoding 协商：br 优先于 gzip（压缩率更高），q=0 视为显式拒绝。 */
 function pickEncoding(header: string | undefined): 'br' | 'gzip' | null {
   if (!header) return null
@@ -64,6 +114,50 @@ function pickEncoding(header: string | undefined): 'br' | 'gzip' | null {
   return null
 }
 
+/**
+ * 500 兜底页：零外部依赖的自包含 HTML（渲染管线故障时资产与布局不可信，
+ * 页面必须不依赖任何 /assets/* 产物即可呈现），跟随系统明暗偏好。
+ */
+const INTERNAL_ERROR_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>500 · 服务暂时不可用</title>
+<style>
+:root { color-scheme: light dark }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif; background: #fff; color: #1a1a1a }
+main { text-align: center; padding: 2rem }
+.code { margin: 0; font-size: clamp(4rem, 16vw, 7rem); font-weight: 700; letter-spacing: .08em; color: #9ca3af }
+h1 { margin: .5rem 0 1rem; font-size: 1.25rem }
+p { margin: 0; color: #6b7280 }
+@media (prefers-color-scheme: dark) { body { background: #111318; color: #e5e7eb } }
+</style>
+</head>
+<body>
+<main>
+<p class="code">500</p>
+<h1>服务暂时不可用</h1>
+<p>服务器遇到内部错误，请稍后重试。</p>
+</main>
+</body>
+</html>
+`
+
+/** 统一 500 兜底响应（页面渲染失败 / 未预期异常共用；HEAD 请求由 Node 抑制响应体）。 */
+function sendInternalError(res: ServerResponse): void {
+  if (res.headersSent) {
+    if (!res.writableEnded) res.end()
+    return
+  }
+  res.statusCode = 500
+  res.setHeader('Content-Type', 'text/html; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('Content-Length', String(Buffer.byteLength(INTERNAL_ERROR_HTML)))
+  res.end(INTERNAL_ERROR_HTML)
+}
+
 /** 本机非回环 IPv4 地址列表（通配监听时的局域网地址提示）。 */
 function lanIpv4Addresses(): string[] {
   const addresses: string[] = []
@@ -73,6 +167,24 @@ function lanIpv4Addresses(): string[] {
     }
   }
   return addresses
+}
+
+/**
+ * 页面 LRU 缓存条目：身份表示与预压缩表示（br / gz）在填充时一次性生成，
+ * 缓存命中后按 Accept-Encoding 直接取用——压缩开销只花在未命中渲染上。
+ */
+interface PageCacheEntry {
+  status: number
+  /** 身份表示（UTF-8 原文）。 */
+  body: Buffer
+  /** Brotli 预压缩表示（仅 200 页；动态质量 5）。 */
+  br: Buffer | null
+  /** gzip 预压缩表示（仅 200 页）。 */
+  gz: Buffer | null
+  /** 身份表示内容摘要 token（sha256 base64url 前 27 字符，ETag 组装用）。 */
+  etagToken: string
+  /** 渲染代际（staging 换代即整体失效）。 */
+  generation: number
 }
 
 /** serve 启动结果句柄：HTTP 服务器 + 编程式内容刷新 / 优雅退出。 */
@@ -123,8 +235,8 @@ export async function startServeServer(options: {
   const stagingOrder: string[] = []
   const deletedStaging = new Set<string>()
   /** 同路由并发未命中的单飞在途渲染（防缓存未命中风暴）。 */
-  const inflight = new Map<string, Promise<{ status: number; html: string }>>()
-  const cache = new Map<string, { status: number; html: string; generation: number }>()
+  const inflight = new Map<string, Promise<PageCacheEntry>>()
+  const cache = new Map<string, PageCacheEntry>()
   const CACHE_MAX = 200
 
   /** 定时器登记（close 时统一清理，防延迟删除在关闭后触发）。 */
@@ -195,8 +307,31 @@ export async function startServeServer(options: {
    * 页面请求解析：代际匹配的缓存命中直接返回（LRU 触碰）；未命中或过代 →
    * 按当前渲染核重渲染（换核瞬间在途的旧代渲染**不回填**新代缓存，
    * 且换代瞬间完成的旧代响应会再用当前渲染核重渲染一次，保证资产可达）。
+   * 缓存条目在填充时一次性生成身份 + br / gz 预压缩表示与内容摘要 token。
    */
-  const renderCached = async (route: string): Promise<{ status: number; html: string }> => {
+  const makeEntry = (rendered: { status: number; html: string }, generation: number): PageCacheEntry => {
+    const body = Buffer.from(rendered.html, 'utf8')
+    const cacheable = rendered.status === 200
+    return {
+      status: rendered.status,
+      body,
+      br: cacheable
+        ? brotliCompressSync(body, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: BROTLI_DYNAMIC_QUALITY } })
+        : null,
+      gz: cacheable ? gzipSync(body) : null,
+      etagToken: contentHashToken(body),
+      generation,
+    }
+  }
+  /** LRU 写入：满则逐出最旧（Map 迭代序 = 插入序；命中走 delete + set 触碰）。 */
+  const lruPut = (route: string, entry: PageCacheEntry): void => {
+    if (cache.size >= CACHE_MAX && !cache.has(route)) {
+      const oldest = cache.keys().next().value
+      if (oldest !== undefined) cache.delete(oldest)
+    }
+    cache.set(route, entry)
+  }
+  const renderCached = async (route: string): Promise<PageCacheEntry> => {
     const renderer = rendererOf()
     const generation = swapGeneration
     const cached = cache.get(route)
@@ -205,32 +340,30 @@ export async function startServeServer(options: {
       cache.set(route, cached) // LRU 触碰
       return cached
     }
-    // 单飞：同路由并发未命中只渲染一次
-    const pendingRender = inflight.get(route)
-    if (pendingRender !== undefined) return pendingRender
-    const fresh = await renderer.renderRoute(route)
-    inflight.delete(route)
-    // 渲染期间发生换代：用新渲染核再渲染一次（旧代 HTML 引用的旧 hash 资产
-    // 已不在新 staging 里），避免响应带上 404 的资产引用
-    if (generation !== swapGeneration) {
-      const retry = await rendererOf().renderRoute(route)
-      if (retry.status === 200) {
-        if (cache.size >= CACHE_MAX && !cache.has(route)) {
-          const oldest = cache.keys().next().value
-          if (oldest !== undefined) cache.delete(oldest)
-        }
-        cache.set(route, { status: retry.status, html: retry.html, generation: swapGeneration })
+    // 单飞：同路由并发未命中共享同一次在途渲染（set / finally delete 配对）
+    const pending = inflight.get(route)
+    if (pending !== undefined) return pending
+    const promise = (async (): Promise<PageCacheEntry> => {
+      const fresh = await renderer.renderRoute(route)
+      // 渲染期间发生换代：用新渲染核再渲染一次（旧代 HTML 引用的旧 hash 资产
+      // 已不在新 staging 里），避免响应带上 404 的资产引用
+      if (generation !== swapGeneration) {
+        const retry = await rendererOf().renderRoute(route)
+        const entry = makeEntry(retry, swapGeneration)
+        if (retry.status === 200) lruPut(route, entry)
+        return entry
       }
-      return retry
+      // 仅缓存 200：404 不占 LRU 槽位（防爬虫随机路径稀释真实页面缓存）
+      const entry = makeEntry(fresh, generation)
+      if (fresh.status === 200) lruPut(route, entry)
+      return entry
+    })()
+    inflight.set(route, promise)
+    try {
+      return await promise
+    } finally {
+      inflight.delete(route)
     }
-    // 仅缓存 200：404 不占 LRU 槽位（防爬虫随机路径稀释真实页面缓存）
-    if (fresh.status !== 200) return fresh
-    if (cache.size >= CACHE_MAX && !cache.has(route)) {
-      const oldest = cache.keys().next().value
-      if (oldest !== undefined) cache.delete(oldest)
-    }
-    cache.set(route, { status: fresh.status, html: fresh.html, generation: swapGeneration })
-    return fresh
   }
 
   /** 内容刷新一轮：构建进新 staging → 成功后原子切换服务根 + 代际号，旧 staging 延迟删除。 */
@@ -370,23 +503,38 @@ export async function startServeServer(options: {
         void (async () => {
           try {
             const route = current!.normalizeRoute(pathname === '' ? '/' : pathname)
-            const { status, html } = await renderCached(route)
-            res.statusCode = status
+            const entry = await renderCached(route)
+            // 表示协商：预压缩表示在缓存填充时已生成，命中零压缩开销。
+            // 压缩表示用带编码后缀的弱校验器（表示不同 → 校验器不同，RFC 9110）
+            const encoding = pickEncoding(req.headers['accept-encoding'])
+            const compressed =
+              encoding !== null && entry.status === 200
+                ? encoding === 'br'
+                  ? entry.br
+                  : entry.gz
+                : null
+            const etag = compressed !== null ? `W/"${entry.etagToken}-${encoding}"` : `"${entry.etagToken}"`
+            res.statusCode = entry.status
             res.setHeader('Content-Type', MIME['.html'] ?? 'text/html; charset=utf-8')
-            // 实时形态：HTML 永远回源验证（任何代理/浏览器缓存不得隐藏新内容）
+            // 实时形态：HTML 永远回源验证（任何代理/浏览器缓存不得隐藏新内容）；
+            // 协商响应必须带 Vary，共享缓存按 Accept-Encoding 分桶
             res.setHeader('Cache-Control', 'no-cache')
-            res.end(html)
+            res.setHeader('Vary', 'Accept-Encoding')
+            res.setHeader('ETag', etag)
+            if (etagMatches(req.headers['if-none-match'], etag)) {
+              res.statusCode = 304
+              res.end()
+              return
+            }
+            const body = compressed ?? entry.body
+            if (compressed !== null) res.setHeader('Content-Encoding', encoding!)
+            res.setHeader('Content-Length', String(body.length))
+            res.end(body)
           } catch (error) {
             console.error(
               `oaspress serve：页面渲染失败——${error instanceof Error ? error.message : String(error)}`,
             )
-            if (!res.headersSent) {
-              res.statusCode = 500
-              res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-              res.end('Internal Server Error')
-            } else if (!res.writableEnded) {
-              res.end()
-            }
+            sendInternalError(res)
           }
         })()
         return
@@ -415,7 +563,7 @@ export async function startServeServer(options: {
       } catch {
         fileStat = undefined
       }
-      if (!fileStat?.isFile()) {
+      if (fileStat === undefined || !fileStat.isFile()) {
         res.statusCode = 404
         res.setHeader('Content-Type', 'text/plain; charset=utf-8')
         res.end('404 Not Found')
@@ -430,33 +578,64 @@ export async function startServeServer(options: {
         ? 'public, max-age=300'
         : rendererOf().cacheControlFor(pathname)
       res.setHeader('Cache-Control', cacheControl)
-      // 压缩协商：客户端声明 br/gzip 且旁车文件存在 → 分发预压缩产物
-      const encoding = pickEncoding(req.headers['accept-encoding'])
-      const sidecar = encoding !== null
-        ? filePath + (encoding === 'br' ? '.br' : '.gz')
-        : null
-      if (sidecar !== null && existsSync(sidecar) && statSync(sidecar).isFile()) {
-        res.setHeader('Content-Encoding', encoding!)
-        res.setHeader('Content-Length', String(statSync(sidecar).size))
-        createReadStream(sidecar).on('error', () => {
-          if (!res.writableEnded) res.destroy()
-        }).pipe(res)
+      res.setHeader('Vary', 'Accept-Encoding')
+      // 弱 ETag（size + mtime）+ 304：hash 产物 immutable 不回源，其余产物省重复传输；
+      // Accept-Ranges 预告分段能力（媒体拖动 / 断点续传）
+      const etag = fileEtag(fileStat)
+      res.setHeader('ETag', etag)
+      res.setHeader('Accept-Ranges', 'bytes')
+      if (etagMatches(req.headers['if-none-match'], etag)) {
+        res.statusCode = 304
+        res.end()
         return
       }
+      // Range：单区间 206 / 416；与压缩旁车互斥（分段语义针对原文件字节）。
+      // HEAD 只回能力头不回体；格式非法（含多区间）→ 忽略，回全量 200
+      const rangeHeader = req.headers.range
+      if (req.method !== 'HEAD' && typeof rangeHeader === 'string') {
+        const range = parseRange(rangeHeader, fileStat.size)
+        if (range === 'unsatisfiable') {
+          res.statusCode = 416
+          res.setHeader('Content-Range', `bytes */${fileStat.size}`)
+          res.end()
+          return
+        }
+        if (range !== null) {
+          res.statusCode = 206
+          res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${fileStat.size}`)
+          res.setHeader('Content-Length', String(range.end - range.start + 1))
+          createReadStream(filePath, { start: range.start, end: range.end }).on('error', () => {
+            if (!res.writableEnded) res.destroy()
+          }).pipe(res)
+          return
+        }
+      }
+      // 压缩协商：客户端声明 br/gzip 且旁车文件存在 → 分发预压缩产物
+      const encoding = pickEncoding(req.headers['accept-encoding'])
+      if (encoding !== null) {
+        const sidecar = `${filePath}.${encoding}`
+        try {
+          const sidecarStat = statSync(sidecar)
+          if (sidecarStat.isFile()) {
+            res.setHeader('Content-Encoding', encoding)
+            res.setHeader('Content-Length', String(sidecarStat.size))
+            createReadStream(sidecar).on('error', () => {
+              if (!res.writableEnded) res.destroy()
+            }).pipe(res)
+            return
+          }
+        } catch {
+          /* 无旁车 → 原文件直传 */
+        }
+      }
       // 无旁车 / 客户端不支持压缩 → 原文件直传
-      res.setHeader('Content-Length', String(statSync(filePath).size))
+      res.setHeader('Content-Length', String(fileStat.size))
       createReadStream(filePath).on('error', () => {
         if (!res.writableEnded) res.destroy()
       }).pipe(res)
     } catch {
       // 任何未预期异常绝不冒泡成进程级 uncaughtException 打崩 serve：统一回 500
-      if (!res.headersSent) {
-        res.statusCode = 500
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-        res.end('Internal Server Error')
-      } else if (!res.writableEnded) {
-        res.end()
-      }
+      sendInternalError(res)
     }
   })
 

@@ -8,11 +8,12 @@
  * - close() → 服务器关闭（后续请求连接拒绝；closeIdleConnections 先掐 keep-alive）。
  */
 
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { createServer } from 'node:http'
+import { createServer, get as httpGet, type IncomingHttpHeaders } from 'node:http'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import type { AddressInfo, Server } from 'node:net'
 import { startServeServer, type ServeServerHandle } from '../../packages/oaspress/src/serve.js'
 
@@ -50,6 +51,23 @@ async function freePort(): Promise<number> {
   })
   await new Promise<void>((resolve) => server.close(() => resolve()))
   return port
+}
+
+/** 原始 HTTP GET（绕过 fetch 自动解压，断言精确字节与原始响应头）。 */
+function rawGet(
+  port: number,
+  reqPath: string,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    httpGet({ host: '127.0.0.1', port, path: reqPath, headers }, (res) => {
+      const chunks: Buffer[] = []
+      res.on('data', (chunk: Buffer) => chunks.push(chunk))
+      res.on('end', () =>
+        resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }),
+      )
+    }).on('error', reject)
+  })
 }
 
 let handle: ServeServerHandle
@@ -100,5 +118,118 @@ describe('oaspress serve（生产级实时部署服务器）', () => {
       rejected = true
     }
     expect(rejected).toBe(true)
+  })
+})
+
+describe('oaspress serve 传输层（ETag/304、压缩协商、Range、500 页）', () => {
+  let tPort: number
+
+  beforeAll(async () => {
+    tPort = await freePort()
+    handles.push(await startServeServer({ config, configDir: SRC, port: tPort }))
+  }, 30_000)
+
+  it('HTML：强 ETag + If-None-Match 命中 → 304（无响应体，保留 no-cache 与 ETag）', async () => {
+    const first = await rawGet(tPort, '/')
+    expect(first.status).toBe(200)
+    const etag = first.headers.etag
+    expect(typeof etag).toBe('string')
+    const second = await rawGet(tPort, '/', { 'if-none-match': etag as string })
+    expect(second.status).toBe(304)
+    expect(second.body.length).toBe(0)
+    expect(second.headers['cache-control']).toBe('no-cache')
+    expect(second.headers.etag).toBe(etag)
+  })
+
+  it('HTML：Accept-Encoding 协商 gzip / br（Vary + 表示化 ETag；q=0 显式拒绝）', async () => {
+    const gz = await rawGet(tPort, '/', { 'accept-encoding': 'gzip' })
+    expect(gz.status).toBe(200)
+    expect(gz.headers['content-encoding']).toBe('gzip')
+    expect(gz.body.subarray(0, 2).equals(Buffer.from([0x1f, 0x8b]))).toBe(true)
+    expect(gunzipSync(gz.body).toString('utf8')).toContain('SERVE_MARKER')
+    const br = await rawGet(tPort, '/', { 'accept-encoding': 'br' })
+    expect(br.headers['content-encoding']).toBe('br')
+    expect(brotliDecompressSync(br.body).toString('utf8')).toContain('SERVE_MARKER')
+    // 拒绝 gzip → 回退 br；两者皆拒 → 身份表示
+    const noGz = await rawGet(tPort, '/', { 'accept-encoding': 'gzip;q=0, br' })
+    expect(noGz.headers['content-encoding']).toBe('br')
+    const identity = await rawGet(tPort, '/', { 'accept-encoding': 'gzip;q=0, br;q=0' })
+    expect(identity.headers['content-encoding']).toBeUndefined()
+    expect(identity.body.toString('utf8')).toContain('SERVE_MARKER')
+    // 协商响应必须带 Vary（共享缓存按 Accept-Encoding 分桶，防串表示）
+    expect(gz.headers.vary).toContain('Accept-Encoding')
+    // 压缩表示的校验器 ≠ 身份表示（表示不同 → 校验器不同，RFC 7232）
+    expect(gz.headers.etag).not.toBe(identity.headers.etag)
+  })
+
+  it('静态资产：弱 ETag/304 + 单区间 Range（206 / 416 / 非法回全量）', async () => {
+    const homeHtml = (await rawGet(tPort, '/')).body.toString('utf8')
+    const matched = homeHtml.match(/src="([^"]*assets\/[^"]+\.js)"/)?.[1]
+    expect(matched, '首页应引用 /assets/* 客户端产物').toBeTruthy()
+    const assetPath = matched!.startsWith('/') ? matched! : `/${matched}`
+    const full = await rawGet(tPort, assetPath)
+    expect(full.status).toBe(200)
+    const size = full.body.length
+    expect(typeof full.headers.etag).toBe('string')
+    expect(full.headers['accept-ranges']).toBe('bytes')
+    // 弱 ETag 命中 → 304
+    const notModified = await rawGet(tPort, assetPath, { 'if-none-match': full.headers.etag as string })
+    expect(notModified.status).toBe(304)
+    // 区间 → 206 + Content-Range + 精确字节
+    const partial = await rawGet(tPort, assetPath, { range: 'bytes=0-9' })
+    expect(partial.status).toBe(206)
+    expect(partial.headers['content-range']).toBe(`bytes 0-9/${size}`)
+    expect(partial.body.length).toBe(10)
+    expect(partial.body.equals(full.body.subarray(0, 10))).toBe(true)
+    // 后缀区间 → 最后 N 字节
+    const suffix = await rawGet(tPort, assetPath, { range: 'bytes=-5' })
+    expect(suffix.status).toBe(206)
+    expect(suffix.headers['content-range']).toBe(`bytes ${size - 5}-${size - 1}/${size}`)
+    expect(suffix.body.equals(full.body.subarray(size - 5))).toBe(true)
+    // 首字节越界 → 416 + bytes */N
+    const bad = await rawGet(tPort, assetPath, { range: `bytes=${size + 10}-` })
+    expect(bad.status).toBe(416)
+    expect(bad.headers['content-range']).toBe(`bytes */${size}`)
+    // 非法格式（含多区间）→ 忽略，回全量 200
+    const malformed = await rawGet(tPort, assetPath, { range: 'bytes=0-1,5-9' })
+    expect(malformed.status).toBe(200)
+    expect(malformed.body.length).toBe(size)
+  })
+
+  it('HEAD：响应头与 GET 等价（Content-Length 置位、无响应体）', async () => {
+    const res = await fetch(`http://127.0.0.1:${tPort}/`, { method: 'HEAD' })
+    expect(res.status).toBe(200)
+    expect(Number(res.headers.get('content-length'))).toBeGreaterThan(0)
+    expect(await res.text()).toBe('')
+  })
+
+  it('渲染失败 → 500 自包含 HTML 兜底页（text/html + no-store，非纯文本）', async () => {
+    const faultPort = await freePort()
+    let failRender = false
+    const faultConfig = normalizeUserConfig({
+      title: 'serve-unit-fault',
+      lang: 'zh-CN',
+      contentDir: SRC,
+      outDir: OUT,
+      search: false,
+      sidebar: [{ text: 'Guide', items: [{ text: '首页', link: '/' }] }],
+      plugins: [
+        {
+          name: 'fault-injection',
+          transformHtml: (): void => {
+            if (failRender) throw new Error('injected')
+          },
+        },
+      ],
+    })
+    const faultHandle = await startServeServer({ config: faultConfig, configDir: SRC, port: faultPort })
+    handles.push(faultHandle)
+    // 顺序关键：翻转故障开关前不得请求页面——boot 快照渲染必须成功，请求缓存不得吸收故障路由
+    failRender = true
+    const res = await fetch(`http://127.0.0.1:${faultPort}/`)
+    expect(res.status).toBe(500)
+    expect(res.headers.get('content-type')).toContain('text/html')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(await res.text()).toContain('500')
   })
 })

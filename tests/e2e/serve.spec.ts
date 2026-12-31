@@ -94,6 +94,11 @@ test('serve：初始上线 / no-cache / assets immutable / 内容热更新 / 404
   expect(homeText).toContain('SERVE_E2E_A')
   // 实时形态：HTML 一律 no-cache（代理/浏览器不得藏新内容）
   expect(home.headers()['cache-control']).toBe('no-cache')
+  // ETag/304：If-None-Match 命中 → 304 空体（省重复传输）
+  const homeEtag = home.headers()['etag']
+  expect(homeEtag, 'HTML 应带 ETag').toBeTruthy()
+  const notModified = await request.get(`${base}/`, { headers: { 'if-none-match': homeEtag! } })
+  expect(notModified.status()).toBe(304)
 
   // /assets/*：带 hash 不可变产物长缓存（产物 URL 页面相对形态，根页即 /assets/*）
   const assetHref = homeText.match(/src="([^"]*assets\/[^"]+\.js)"/)?.[1]
@@ -101,6 +106,13 @@ test('serve：初始上线 / no-cache / assets immutable / 内容热更新 / 404
   const asset = await request.get(new URL(assetHref!, `${base}/`).toString())
   expect(asset.status()).toBe(200)
   expect(asset.headers()['cache-control']).toContain('immutable')
+  // Range：静态产物单区间 206（媒体拖动 / 断点续传）
+  const partial = await request.get(new URL(assetHref!, `${base}/`).toString(), {
+    headers: { range: 'bytes=0-9' },
+  })
+  expect(partial.status()).toBe(206)
+  expect(partial.headers()['content-range']).toContain('bytes 0-9/')
+  expect((await partial.body()).length).toBe(10)
 
   // 内容热更新：改 index.md → watcher + staging 原子切换 → 新内容上线
   writeIndex('SERVE_E2E_B')
