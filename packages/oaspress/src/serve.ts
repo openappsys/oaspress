@@ -91,6 +91,11 @@ export async function startServeServer(options: {
   let swapGeneration = 0
   let queuedSeq = 0
   let ranSeq = 0
+  /** staging 目录按创建顺序（active 为最后一个）；保留最近 2 代，更早的延迟删除。 */
+  const stagingOrder: string[] = []
+  const deletedStaging = new Set<string>()
+  /** 同路由并发未命中的单飞在途渲染（防缓存未命中风暴）。 */
+  const inflight = new Map<string, Promise<{ status: number; html: string }>>()
   const cache = new Map<string, { status: number; html: string; generation: number }>()
   const CACHE_MAX = 200
 
@@ -125,7 +130,18 @@ export async function startServeServer(options: {
     stageSeq += 1
     const dir = path.join(stageParent, `staging-${stageSeq}`)
     stagedDirs.add(dir)
+    stagingOrder.push(dir)
     return dir
+  }
+
+  /** 保留最近 2 代（当前 + 上一代），更旧的延迟 2.5s 删除（在途请求读旧文件的宽限窗口）。 */
+  const pruneStaging = (): void => {
+    while (stagingOrder.length > 2) {
+      const dir = stagingOrder.shift()!
+      if (dir === activeDir || deletedStaging.has(dir)) continue
+      deletedStaging.add(dir)
+      later(() => removeDir(dir), 2500)
+    }
   }
 
   /** 构建进指定 staging 目录（清空 → 渲染核 → 资产 → 静态产物 → pagefind 索引）。 */
@@ -161,7 +177,11 @@ export async function startServeServer(options: {
       cache.set(route, cached) // LRU 触碰
       return cached
     }
+    // 单飞：同路由并发未命中只渲染一次
+    const pendingRender = inflight.get(route)
+    if (pendingRender !== undefined) return pendingRender
     const fresh = await renderer.renderRoute(route)
+    inflight.delete(route)
     // 渲染期间发生换代：用新渲染核再渲染一次（旧代 HTML 引用的旧 hash 资产
     // 已不在新 staging 里），避免响应带上 404 的资产引用
     if (generation !== swapGeneration) {
@@ -199,6 +219,8 @@ export async function startServeServer(options: {
     swapGeneration += 1
     cache.clear()
     console.log(`oaspress serve：内容变更已上线（staging 原子切换，${Date.now() - started}ms）`)
+    // 多代保留：保留最近 2 代（当前 + 上一代），更旧的延迟删除
+    pruneStaging()
     later(() => removeDir(prevDir), 2500)
   }
 
