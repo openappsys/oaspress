@@ -18,7 +18,7 @@
 import path from 'node:path'
 import { resolveLocales, localeForRoute, stripLocalePrefix } from './i18n.js'
 import { routeFromPath } from './ssg.js'
-import type { DocsConfig, SidebarGroup, VersionItem, VersionsConfig } from './types.js'
+import type { DocsConfig, ResolvedDocsConfig, SidebarGroup, VersionItem, VersionsConfig } from './types.js'
 
 /** 版本 prefix 白名单：字母或数字开头，仅字母 / 数字 / 点 / 下划线 / 连字符。 */
 const VERSION_PREFIX_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
@@ -259,9 +259,9 @@ export function versionInnerLink(prefix: string, link: string): string {
  * 入参收窄为含 title 的归一化配置（title 随展开原样保留，返回类型同步收窄）。
  */
 export function buildVersionConfigView(
-  config: DocsConfig & { title: string },
+  config: ResolvedDocsConfig,
   item: VersionItem,
-): (DocsConfig & { title: string }) | null {
+): ResolvedDocsConfig | null {
   const prefix = item.prefix
   if (prefix === undefined) return null
   const base: SidebarGroup[] = item.sidebar ?? config.sidebar

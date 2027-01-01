@@ -53,7 +53,7 @@ import {
   normalizeSiteUrl,
   type LlmsLocaleSection,
 } from './seo.js'
-import type { DocsConfig, HeadTag, RenderedPage } from './types.js'
+import type { DocsConfig, HeadTag, RenderedPage, ResolvedDocsConfig } from './types.js'
 
 export interface SitePaths {
   contentDir: string
@@ -148,7 +148,7 @@ export function groupRoutesByLocale(
  * 未配置 blog → undefined（该目录按普通页面处理，行为与历史版本一致）。
  */
 export function collectBlogPostMeta(options: {
-  config: DocsConfig & { title: string }
+  config: ResolvedDocsConfig
   contentDir: string
   localeDirKeys: readonly string[]
   file: string
@@ -466,7 +466,7 @@ export interface SiteRenderer {
 /** 创建站点渲染器（build 与 serve 的共同入口；重内容初始化 + 逐页内存渲染）。 */
 export async function createSiteRenderer(options: {
   /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
-  config: DocsConfig & { title: string }
+  config: ResolvedDocsConfig
   configDir: string
 }): Promise<SiteRenderer> {
   const { config, configDir } = options
@@ -512,7 +512,7 @@ export async function createSiteRenderer(options: {
   const highlighter = await createHighlighterFor(languageList)
   const pipeline = new MarkdownPipeline(highlighter, config)
 
-  const pages: Array<{ route: string; rendered: RenderedPage; env: Record<string, unknown>; versionConfig?: DocsConfig & { title: string } }> = []
+  const pages: Array<{ route: string; rendered: RenderedPage; env: Record<string, unknown>; versionConfig?: ResolvedDocsConfig }> = []
   const mdSourceByRoute = new Map<string, { source: string; file: string }>()
   // 页面源文件路径（.md 与 .html 都记录）：「编辑此页 / 最后更新」按源文件解析
   const sourceFileByRoute = new Map<string, string>()
@@ -787,7 +787,7 @@ export async function createSiteRenderer(options: {
     dropdownCache.set(route, data)
     return data
   }
-  const renderPageHtml = async (page: { route: string; rendered: RenderedPage; env: Record<string, unknown>; versionConfig?: DocsConfig & { title: string } }): Promise<string> => {
+  const renderPageHtml = async (page: { route: string; rendered: RenderedPage; env: Record<string, unknown>; versionConfig?: ResolvedDocsConfig }): Promise<string> => {
     const clientEntry = clientEntryOf()
     const rel = relPrefix(page.route)
     const locale = localeForRoute(locales, page.route)
@@ -976,6 +976,8 @@ export async function createSiteRenderer(options: {
       listPage ?? tagPage!,
       locale.title ?? config.title,
       locale.description ?? config.description ?? '',
+      config.base,
+      { prev: effectiveUiStrings(locale).pagerPrev, next: effectiveUiStrings(locale).pagerNext, nav: effectiveUiStrings(locale).pagerNavLabel },
     )
     const rel = relPrefix(route)
     const assetUrl = (file: string): string =>
@@ -1225,7 +1227,7 @@ export async function createSiteRenderer(options: {
  */
 export async function buildSite(options: {
   /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
-  config: DocsConfig & { title: string }
+  config: ResolvedDocsConfig
   configDir: string
 }): Promise<BuildSiteResult> {
   const renderer = await createSiteRenderer(options)

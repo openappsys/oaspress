@@ -25,6 +25,8 @@ export type {
   SidebarLink,
   SocialLink,
   UiStrings,
+  BlogConfig,
+  NormalizedBlogConfig,
   OaspressPluginBuildEndContext,
   OaspressPluginContext,
   VersionItem,

@@ -71,7 +71,7 @@ import {
   resolveVersionRoute,
   versionFileRoute,
 } from './versions.js'
-import type { DocsConfig, OaspressPluginContext, RenderedPage } from './types.js'
+import type { DocsConfig, OaspressPluginContext, RenderedPage, ResolvedDocsConfig } from './types.js'
 
 /**
  * 请求 URL → 解码后的 pathname；畸形 `%` 序列（decodeURIComponent 抛 URIError）
@@ -155,7 +155,7 @@ function enqueueGlobalSearchJob<T>(job: () => Promise<T>): Promise<T> {
 
 /** 创建单代 Vite dev server：配置、语言表、高亮器与管线均为本代独立常量（不跨代共享可变渲染状态）。 */
 async function createSiteViteServer(
-  config: DocsConfig & { title: string },
+  config: ResolvedDocsConfig,
   ctx: {
     configDir: string
     port: number
@@ -293,9 +293,10 @@ async function createSiteViteServer(
       }
       /** blog feed autodiscovery（与 ssg 的 feedLinkHead 同口径）：按页面 locale 注入。 */
       const feedLinkHead = (route: string): [string, Record<string, string>][] => {
-        const href = feedHrefByLocale.get(localeForRoute(locales, route).key)
+        const locale = localeForRoute(locales, route)
+        const href = feedHrefByLocale.get(locale.key)
         if (href === undefined) return []
-        return [['link', { rel: 'alternate', type: 'application/rss+xml', title: config.title, href }]]
+        return [['link', { rel: 'alternate', type: 'application/rss+xml', title: locale.title ?? config.title, href }]]
       }
 
       // 插件全站 head（构建期常量，每页复用）与静态资产清单（dev 中间件服务）；
@@ -463,6 +464,8 @@ async function createSiteViteServer(
               listPage ?? tagPage!,
               locale.title ?? config.title,
               locale.description ?? config.description ?? '',
+              config.base,
+              { prev: effectiveUiStrings(locale).pagerPrev, next: effectiveUiStrings(locale).pagerNext, nav: effectiveUiStrings(locale).pagerNavLabel },
             )
             const assets: PageAssets = devPageAssets()
             const pluginCtx: OaspressPluginContext = { config, configDir: ctx.configDir, route: blogNorm }
@@ -1309,7 +1312,7 @@ function hasFunctionConfig(cfg: DocsConfig): boolean {
  * - CLI --host / --port 显式传入时优先于配置（port 不来自配置字段）。
  */
 export async function startDevServer(options: {
-  config: DocsConfig & { title: string }
+  config: ResolvedDocsConfig
   configDir: string
   port?: number
   host?: string

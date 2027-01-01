@@ -193,10 +193,13 @@ test('blog serve（base 子路径）：列表/feed 可用且绝对 URL 无双斜
       )
       .toBe(200)
 
-    // 列表页在 base 下可用
+    // 列表页在 base 下可用，页内 href 全部带部署前缀（K3.1 C2）
     const list = await request.get(`${base}/docs/posts`)
     expect(list.status()).toBe(200)
-    expect(await list.text()).toContain('BASE_POST_A')
+    const listHtml = await list.text()
+    expect(listHtml).toContain('BASE_POST_A')
+    expect(listHtml).toContain('href="/docs/posts/a"')
+    expect(listHtml).toContain('href="/docs/posts/tags/basetag"')
 
     // feed：item 绝对链接 = siteUrl + base + route，无双斜杠
     const rss = await request.get(`${base}/rss.xml`)

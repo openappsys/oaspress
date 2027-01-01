@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { loadConfigFromFile } from 'vite'
-import type { BlogConfig, DocsConfig, DocsSpacing, EditLinkConfig, SocialLink } from './types.js'
+import type { DocsConfig, DocsSpacing, EditLinkConfig, NormalizedBlogConfig, ResolvedDocsConfig, SocialLink } from './types.js'
 import { normalizeBase } from './base.js'
 import { normalizeHeadTags } from './page-meta.js'
 import { normalizeVersions } from './versions.js'
@@ -270,7 +270,7 @@ function normalizePublicAssetTo(to: unknown, source: string): string {
 
 export interface LoadedConfig {
   /** 归一化配置（`title` 经 normalizeUserConfig 兜底必为字符串）。 */
-  config: DocsConfig & { title: string }
+  config: ResolvedDocsConfig
   /** 配置文件所在目录（contentDir / outDir 的基准）。 */
   configDir: string
   /** 配置文件及其本地 import 依赖文件清单（绝对路径，供 dev 监听配置依赖变更） */
@@ -304,7 +304,7 @@ function enumField<K extends string>(
  * 报错口径与 validateFieldTypes 一致（字段路径 + 期望 / 收到类型），
  * 未提供字段补默认值（dir='posts' / postsPerPage=10 / rss=true / rssLimit=20）。
  */
-function normalizeBlog(raw: unknown): BlogConfig | undefined {
+function normalizeBlog(raw: unknown): NormalizedBlogConfig | undefined {
   if (raw === undefined || raw === null) return undefined
   const received = (value: unknown): string =>
     value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
@@ -388,7 +388,7 @@ function validateFieldTypes(user: Record<string, unknown>): void {
 
 /** 校验并补齐配置默认值（纯函数，供配置加载与热重载共用同一校验口径）。
  * 返回类型收窄：`title` 在此兜底（缺省 `'文档站'`），下游链路拿到的 title 必为字符串。 */
-export function normalizeUserConfig(raw: unknown): DocsConfig & { title: string } {
+export function normalizeUserConfig(raw: unknown): Omit<DocsConfig, 'blog'> & { title: string; blog?: NormalizedBlogConfig } {
   const user = raw as Partial<DocsConfig> | undefined
   if (!user || typeof user !== 'object' || !Array.isArray(user.sidebar)) {
     throw new Error('配置文件需 default 导出对象，且必须包含 sidebar 数组')
@@ -399,7 +399,7 @@ export function normalizeUserConfig(raw: unknown): DocsConfig & { title: string 
   }
   // 枚举字段告警收集：同一次归一至多输出一条 console.warn（见 enumField）
   const enumViolations: string[] = []
-  const config: DocsConfig & { title: string } = {
+  const config: Omit<DocsConfig, 'blog'> & { title: string; blog?: NormalizedBlogConfig } = {
     title: user.title ?? '文档站',
     description: user.description,
     lang: user.lang ?? 'zh-CN',
@@ -515,7 +515,7 @@ export async function loadConfig(
   }
   // 归一校验失败（缺 sidebar / 字段类型错误等）：带上配置文件绝对路径，
   // --config 多站点场景可直接定位到具体文件
-  let config: DocsConfig & { title: string }
+  let config: ResolvedDocsConfig
   try {
     config = normalizeUserConfig(raw)
   } catch (error) {

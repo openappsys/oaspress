@@ -517,19 +517,34 @@ export interface OaspressPlugin {
 
 /** oaspress.config.ts 的 default 导出类型。 */
 /**
- * 博客配置（归一后形态：全部字段有缺省值）。`blog` 未配置 = 功能关闭——
- * 此时 `posts/` 一类目录按普通页面路由，行为与历史版本一致。
+ * 博客配置（**用户输入态**：全部字段可选，归一后补默认值——文档口径 `blog: {}` 即开启）。
+ * 内部归一形态见 `NormalizedBlogConfig`。
  */
 export interface BlogConfig {
   /** posts 目录名（相对 contentDir；多语言站点每 locale 独立 `<locale>/<dir>/`）。缺省 'posts'。 */
-  dir: string
+  dir?: string
   /** 列表页每页文章数。缺省 10（正整数）。 */
-  postsPerPage: number
+  postsPerPage?: number
   /** 是否产出 RSS 2.0 feed。缺省 true；`siteUrl` 缺省时自动跳过并告警（与 sitemap 同口径）。 */
-  rss: boolean
+  rss?: boolean
   /** feed 收录最新 N 篇。缺省 20（正整数）。 */
+  rssLimit?: number
+}
+
+/** 博客配置（**归一后形态**：全字段有缺省值）；`blog` 未配置 = 功能关闭。 */
+export interface NormalizedBlogConfig {
+  dir: string
+  postsPerPage: number
+  rss: boolean
   rssLimit: number
 }
+
+/**
+ * 归一化后的完整配置（`normalizeUserConfig` 返回态）：`title` 必有（兜底），
+ * `blog` 为归一后形态（`NormalizedBlogConfig`）。下游链路（ssg / dev / serve）
+ * 以此类型消费——`blog.dir` / `blog.postsPerPage` 等全字段可直接取用。
+ */
+export type ResolvedDocsConfig = Omit<DocsConfig, 'blog'> & { title: string; blog?: NormalizedBlogConfig }
 
 export interface DocsConfig {
   /**
@@ -658,8 +673,9 @@ export interface DocsConfig {
   /**
    * 博客体系（v0.1.3）：posts 目录约定的文章 / 列表分页 / 标签归档 / RSS 2.0。
    * 未配置 = 关闭（`{dir}/` 目录按普通页面路由）；配置对象即开启，字段全可选
-   * （归一后补默认值，见 `BlogConfig`）。draft 文章在 build / serve 全链排除、
-   * dev 渲染加徽标。三态（build / serve / dev）经单渲染核一致可用。
+   * （用户输入态 `BlogConfig`，归一后补默认值，见 `NormalizedBlogConfig`）。
+   * draft 文章在 build / serve 全链排除、dev 渲染加徽标。三态（build / serve / dev）
+   * 经单渲染核一致可用。
    */
   blog?: BlogConfig
   /**

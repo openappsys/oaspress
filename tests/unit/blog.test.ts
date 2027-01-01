@@ -369,3 +369,39 @@ describe('normalizeTags 路由安全（K3.1 整体评审 C1 加固）', () => {
     ])
   })
 })
+
+describe('buildBlogListBody / buildBlogTagBody base 前缀穿线（K3.1 C2）', () => {
+  const labels = { prev: 'Prev', next: 'Next', nav: 'Pagination' }
+
+  it('卡片 / 标签 / 分页 href 全部过 withBase（base=/docs）', () => {
+    const posts = [
+      post({ tags: ['t1'] }),
+      post({ route: '/posts/b/', slug: 'b', source: 'posts/b.md', tags: ['t1'] }),
+    ]
+    const pages = paginate(posts, 1)
+    const body = buildBlogListBody(
+      { posts: pages[0]!, current: 1, total: pages.length, base: '/posts', locale: 'root' },
+      '/docs/',
+      labels,
+    )
+    expect(body).toContain('href="/docs/posts/a/"')
+    expect(body).toContain('href="/docs/posts/tags/t1"')
+    expect(body).toContain('href="/docs/posts/page/2"')
+    expect(body).not.toContain('href="/posts/')
+    // 分页文案走注入 labels（i18n）
+    expect(body).toContain('>Next</a>')
+    expect(body).toContain('aria-label="Pagination"')
+  })
+
+  it('无 base 时 href 保持原样（向后兼容）', () => {
+    const body = buildBlogListBody(
+      { posts: [post()], current: 1, total: 1, base: '/posts', locale: 'root' },
+    )
+    expect(body).toContain('href="/posts/a/"')
+  })
+
+  it('标签页卡片 href 同样带 base', () => {
+    const body = buildBlogTagBody([post()], '发布', '/posts', '/docs/')
+    expect(body).toContain('href="/docs/posts/a/"')
+  })
+})

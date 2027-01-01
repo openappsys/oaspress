@@ -8,7 +8,8 @@
  * 本模块只消费「已决定是否收录」的 post 列表。
  */
 
-import type { BlogConfig, PagerLink } from './types.js'
+import type { BlogConfig, NormalizedBlogConfig, PagerLink } from './types.js'
+import { withBase } from './base.js'
 
 /** blog 文章元数据（收集层产出，归一校验后进入本模块）。 */
 export interface BlogPostMeta {
@@ -100,11 +101,14 @@ export function blogDateOrderedPager(
   }
 }
 
-/** 合成页 renderLayout 公共字段（ssg / dev 共用）：标题 / 模板 / 描述 / body / 空 pager。 */
+/** 合成页 renderLayout 公共字段（ssg / dev 共用）：标题 / 模板 / 描述 / body / 空 pager。
+ *  siteBase = config.base（子路径部署前缀，穿线到所有内部 href）；labels = 分页导航文案。 */
 export function blogSyntheticLayoutFields(
   page: BlogListPage | BlogTagPage,
   siteTitle: string,
   siteDescription: string,
+  siteBase?: string,
+  labels?: BlogPaginationLabels,
 ): {
   title: string
   titleTemplate: string | false | undefined
@@ -125,7 +129,7 @@ export function blogSyntheticLayoutFields(
       description: siteDescription,
       headings: [],
       bodyHtml: '',
-      bodyOverride: buildBlogListBody(list),
+      bodyOverride: buildBlogListBody(list, siteBase, labels),
       pager: { prev: null, next: null },
       sidebarActive: '',
     }
@@ -137,7 +141,7 @@ export function blogSyntheticLayoutFields(
     description: tag.tag,
     headings: [],
     bodyHtml: '',
-    bodyOverride: buildBlogTagBody(tag.posts, tag.tag, tag.base),
+    bodyOverride: buildBlogTagBody(tag.posts, tag.tag, tag.base, siteBase),
     pager: { prev: null, next: null },
     sidebarActive: '',
   }
@@ -267,7 +271,7 @@ export interface BlogIndex {
 
 /** 由已按 date 倒序的 post 列表构建合成页索引（纯函数）。 */
 export function buildBlogIndex(
-  config: { blog?: BlogConfig },
+  config: { blog?: NormalizedBlogConfig },
   posts: readonly BlogPostMeta[],
 ): BlogIndex {
   const listPages = new Map<string, BlogListPage>()
@@ -345,20 +349,32 @@ export function plainExcerpt(source: string, maxLength = 300): string {
   return chars.length > maxLength ? chars.slice(0, maxLength).join('') + '…' : plain
 }
 
-/** 文章卡片列表（列表页 / 标签页共用）：语义化 + 样式钩子类名（base.css 消费）。 */
-function blogCardList(posts: readonly BlogPostMeta[], base: string): string {
+/** 分页导航文案（locale UI 词表注入；缺省中文兜底）。 */
+export interface BlogPaginationLabels {
+  prev: string
+  next: string
+  nav: string
+}
+const DEFAULT_PAGINATION_LABELS: BlogPaginationLabels = { prev: '上一页', next: '下一页', nav: '分页' }
+
+/** 文章卡片列表（列表页 / 标签页共用）：内部 href 统一过 withBase（base 子路径部署前缀）。 */
+function blogCardList(
+  posts: readonly BlogPostMeta[],
+  base: string,
+  siteBase?: string,
+): string {
   const items = posts
     .map((post) => {
       const tags = post.tags
         .map(
           (tag) =>
-            `<a class="blog-tag" href="${esc(`${base}/tags/${encodeURIComponent(tag)}`)}">${esc(tag)}</a>`,
+            `<a class="blog-tag" href="${esc(withBase(siteBase, `${base}/tags/${encodeURIComponent(tag)}`))}">${esc(tag)}</a>`,
         )
         .join('')
       return [
         '<li>',
         '<article class="blog-card">',
-        `<h2 class="blog-card-title"><a href="${esc(post.route)}">${esc(post.title)}</a></h2>`,
+        `<h2 class="blog-card-title"><a href="${esc(withBase(siteBase, post.route))}">${esc(post.title)}</a></h2>`,
         `<p class="blog-meta"><time datetime="${esc(formatPostDate(post.date))}">${esc(formatPostDate(post.date))}</time>${tags === '' ? '' : ` · ${tags}`}</p>`,
         post.description === '' ? '' : `<p class="blog-excerpt">${esc(post.description)}</p>`,
         '</article>',
@@ -371,31 +387,49 @@ function blogCardList(posts: readonly BlogPostMeta[], base: string): string {
   return `<ol class="blog-list">\n${items}\n</ol>`
 }
 
-/** 分页导航：上一页 / 页码 / 下一页（第 1 页无前链、末页无后链）。 */
-function blogPagination(base: string, current: number, total: number): string {
+/** 分页导航：上一页 / 页码 / 下一页（第 1 页无前链、末页无后链；href 过 withBase）。 */
+function blogPagination(
+  base: string,
+  current: number,
+  total: number,
+  siteBase?: string,
+  labels: BlogPaginationLabels = DEFAULT_PAGINATION_LABELS,
+): string {
   if (total <= 1) return ''
   const link = (n: number): string => (n === 1 ? base : `${base}/page/${n}`)
   const pageLink = (n: number): string =>
     n === current
       ? `<span class="blog-page-current" aria-current="page">${n}</span>`
-      : `<a href="${esc(link(n))}">${n}</a>`
+      : `<a href="${esc(withBase(siteBase, link(n)))}">${n}</a>`
   const parts: string[] = []
-  if (current > 1) parts.push(`<a rel="prev" href="${esc(link(current - 1))}">‹ 上一页</a>`)
+  if (current > 1) parts.push(`<a rel="prev" href="${esc(withBase(siteBase, link(current - 1)))}">${esc(labels.prev)}</a>`)
   for (let n = 1; n <= total; n += 1) parts.push(pageLink(n))
-  if (current < total) parts.push(`<a rel="next" href="${esc(link(current + 1))}">下一页 ›</a>`)
-  return `<nav class="blog-pagination" aria-label="分页">${parts.join('\n')}</nav>`
+  if (current < total) parts.push(`<a rel="next" href="${esc(withBase(siteBase, link(current + 1)))}">${esc(labels.next)}</a>`)
+  return `<nav class="blog-pagination" aria-label="${esc(labels.nav)}">${parts.join('\n')}</nav>`
 }
 
-/** 列表页 body（生成页模式；标题 / 摘要 / 标签 / 分页导航全转义）。 */
-export function buildBlogListBody(page: BlogListPage): string {
-  return [blogCardList(page.posts, page.base), blogPagination(page.base, page.current, page.total)]
+/** 列表页 body（生成页模式；标题 / 摘要 / 标签 / 分页导航全转义，href 过 withBase）。 */
+export function buildBlogListBody(
+  page: BlogListPage,
+  siteBase?: string,
+  labels?: BlogPaginationLabels,
+): string {
+  return [
+    blogCardList(page.posts, page.base, siteBase),
+    blogPagination(page.base, page.current, page.total, siteBase, labels),
+  ]
     .filter((block) => block !== '')
     .join('\n')
 }
 
 /** 标签页 body（h1 为 tag 原文 + 该标签文章卡片列表）。 */
-export function buildBlogTagBody(posts: readonly BlogPostMeta[], tag: string, base: string): string {
-  return [`<h1 class="blog-tag-title">${esc(tag)}</h1>`, blogCardList(posts, base)]
+export function buildBlogTagBody(
+  posts: readonly BlogPostMeta[],
+  tag: string,
+  base: string,
+  siteBase?: string,
+): string {
+  return [`<h1 class="blog-tag-title">${esc(tag)}</h1>`, blogCardList(posts, base, siteBase)]
     .filter((block) => block !== '')
     .join('\n')
 }

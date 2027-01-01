@@ -36,7 +36,7 @@ import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
-import type { DocsConfig } from './types.js'
+import type { DocsConfig, ResolvedDocsConfig } from './types.js'
 import { baseNoSlash, stripBase, withBase } from './base.js'
 import { buildSearchIndex } from './search-index.js'
 import { resolveLocalVersions } from './versions.js'
@@ -225,7 +225,7 @@ export interface ServeServerHandle {
  */
 export async function startServeServer(options: {
   /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
-  config: DocsConfig & { title: string }
+  config: ResolvedDocsConfig
   configDir: string
   port?: number
   host?: string
