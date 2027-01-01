@@ -166,17 +166,6 @@ test('内联 module script dev：虚拟模块执行 + 热更新代码生效', as
     const modBody = await mod.text()
     expect(mod.status(), `内联 script 应 200（实际 ${mod.status}）`).toBe(200)
     expect(modBody).not.toContain("!.")
-    page.on('pageerror', (err) => console.log('PAGE_ERROR', err.message.slice(0, 300)))
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') console.log('CONSOLE_ERROR', msg.text().slice(0, 300))
-    })
-    const failed: string[] = []
-    page.on('requestfailed', (req) => failed.push(`${req.url().slice(0, 140)} :: ${req.failure()?.errorText}`))
-    page.on('response', (res) => {
-      if (res.url().includes('oaspress-inline') || res.url().includes('helper')) {
-        console.log('RES', res.status(), res.headers()['content-type'], res.url().slice(0, 140))
-      }
-    })
     await page.goto(`${base}/one`)
     await expect(page.locator('#t1')).toHaveText('INLINE_ONE_OK')
     // 热更：改内联 script 内容 → 抽取重写实文件，轮询窗口内新代码落盘
