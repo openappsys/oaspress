@@ -94,7 +94,8 @@ test('blog dev：列表/标签/rss 可用、draft 渲染带徽标、内容热更
   // 列表页与标签页（dev 合成路由）
   const list = await request.get(`${base}/posts`)
   expect(list.status()).toBe(200)
-  expect(await list.text()).toContain('DEV_POST_A')
+  const listText = await list.text()
+  expect(listText).toContain('DEV_POST_A')
   const tag = await request.get(`${base}/posts/tags/devtag`)
   expect(tag.status()).toBe(200)
   expect(await tag.text()).toContain('DEV_POST_A')
@@ -110,8 +111,12 @@ test('blog dev：列表/标签/rss 可用、draft 渲染带徽标、内容热更
   const draftText = await draft.text()
   expect(draftText).toContain('blog-draft-badge')
   expect(draftText).toContain('noindex')
-  expect(await list.text()).not.toContain('DEV_POST_DRAFT')
+  expect(listText).not.toContain('DEV_POST_DRAFT')
   expect(await rss.text()).not.toContain('DEV_POST_DRAFT')
+
+  // autodiscovery：dev 页面 head 注入 rss alternate（与 build/serve 同口径）
+  expect(listText).toContain('rel="alternate"')
+  expect(listText).toContain('type="application/rss+xml"')
 
   // 内容热更：改文章标题 → 轮询窗口内上线
   writePost('a.md', 'DEV_POST_A2', '2026-03-05', 'tags: [devtag]\n')
@@ -121,4 +126,61 @@ test('blog dev：列表/标签/rss 可用、draft 渲染带徽标、内容热更
       { intervals: [400], timeout: 15_000 },
     )
     .toBe(true)
+})
+
+test('blog dev：blog.rss=false 时不服务 /rss.xml（与 build/serve 门控同口径）', async ({ request }) => {
+  test.setTimeout(90_000)
+  const dir = path.join(TMP, 'rss-off-site')
+  mkdirSync(path.join(dir, 'posts'), { recursive: true })
+  writeFileSync(
+    path.join(dir, 'oaspress.config.ts'),
+    [
+      'export default {',
+      "  title: 'rss-off',",
+      "  lang: 'zh-CN',",
+      '  search: false,',
+      "  siteUrl: 'https://dev.example.com',",
+      "  sidebar: [{ text: 'Guide', items: [{ text: '首页', link: '/' }] }],",
+      '  blog: { rss: false },',
+      '}',
+    ].join('\n'),
+    'utf8',
+  )
+  writeFileSync(path.join(dir, 'index.md'), '---\ntitle: 首页\n---\n\n首页。\n', 'utf8')
+  writeFileSync(
+    path.join(dir, 'posts', 'a.md'),
+    '---\ntitle: RSS_OFF_POST\ndate: 2026-03-05\n---\n\n正文。\n',
+    'utf8',
+  )
+  const port = await freePort()
+  const base = `http://127.0.0.1:${port}`
+  const offChild = spawn(process.execPath, [CLI, 'dev', '--port', String(port), '--host', '127.0.0.1'], {
+    cwd: dir,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  try {
+    await expect
+      .poll(
+        async () => {
+          try {
+            return (await request.get(`${base}/`)).status()
+          } catch {
+            return 0
+          }
+        },
+        { intervals: [300, 600], timeout: 30_000 },
+      )
+      .toBe(200)
+    // rss:false → /rss.xml 不服务（页面类请求 → 404 页）
+    expect((await request.get(`${base}/rss.xml`)).status()).toBe(404)
+    // 列表页也不注入 autodiscovery
+    const listText = await (await request.get(`${base}/posts`)).text()
+    expect(listText).not.toContain('application/rss+xml')
+  } finally {
+    try {
+      spawnSync('taskkill', ['/PID', String(offChild.pid), '/T', '/F'], { stdio: 'ignore', shell: false })
+    } catch {
+      /* 交给进程自然退出 */
+    }
+  }
 })

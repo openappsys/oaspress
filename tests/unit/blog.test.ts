@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  assertUniqueSlugs,
+  assertUniqueRoutes,
   blogRoutesFor,
   buildBlogIndex,
   buildBlogListBody,
@@ -25,6 +25,7 @@ function post(overrides: Partial<BlogPostMeta> = {}): BlogPostMeta {
     route: '/posts/a/',
     locale: 'root',
     slug: 'a',
+    source: 'posts/a.md',
     title: 'A',
     date: new Date('2026-01-01T00:00:00Z'),
     tags: [],
@@ -123,17 +124,14 @@ describe('blogRoutesFor', () => {
     ])
   })
 
-  it('标签路由 encodeURIComponent（中文 tag）+ tagRoutes value 为原文', () => {
+  it('标签路由键为原文形态（请求侧统一 decode 后匹配；编码仅在输出 href）', () => {
     const routes = blogRoutesFor({ blog }, [
       post({ tags: ['发布', 'note'] }),
-      post({ route: '/posts/b/', slug: 'b', tags: ['发布'] }),
+      post({ route: '/posts/b/', slug: 'b', source: 'posts/b.md', tags: ['发布'] }),
     ])
-    // 排序后比对（'%' < 'n'，编码后的中文 tag 排前）
-    expect([...routes.tagRoutes.keys()].sort()).toEqual([
-      `/posts/tags/${encodeURIComponent('发布')}`,
-      '/posts/tags/note',
-    ])
-    expect(routes.tagRoutes.get(`/posts/tags/${encodeURIComponent('发布')}`)).toBe('发布')
+    // 'n' < '发'（码位），note 排前
+    expect([...routes.tagRoutes.keys()].sort()).toEqual(['/posts/tags/note', '/posts/tags/发布'])
+    expect(routes.tagRoutes.get('/posts/tags/发布')).toBe('发布')
   })
 
   it('多 locale：root 无前缀、en 带前缀；无 posts 的 locale 不产路由', () => {
@@ -158,21 +156,35 @@ describe('blogRoutesFor', () => {
   })
 })
 
-describe('assertUniqueSlugs', () => {
-  it('同 locale slug 冲突抛错（列出冲突双方 route）', () => {
+describe('assertUniqueRoutes', () => {
+  it('同路由冲突抛错（列出冲突双方源文件）——覆盖 a.md 与 a/index.md 文件形态撞车', () => {
     expect(() =>
-      assertUniqueSlugs([post(), post({ route: '/posts/a2/', title: 'A2' })]),
-    ).toThrow(/\/posts\/a\/.*\/posts\/a2\//)
+      assertUniqueRoutes([
+        post({ route: '/posts/a', source: 'posts/a.md' }),
+        post({ route: '/posts/a', slug: 'index', source: 'posts/a/index.md' }),
+      ]),
+    ).toThrow(/\/posts\/a.*posts\/a\.md.*posts\/a\/index\.md/)
   })
 
-  it('跨 locale 同 slug 合法（各自命名空间独立）', () => {
+  it('slug 覆写撞车（不同文件 slug 相同 → 同路由）同样拦截', () => {
     expect(() =>
-      assertUniqueSlugs([post(), post({ route: '/en/posts/a/', locale: 'en', title: 'A' })]),
+      assertUniqueRoutes([
+        post({ route: '/posts/x', slug: 'x', source: 'posts/a.md' }),
+        post({ route: '/posts/x', slug: 'x', source: 'posts/b.md' }),
+      ]),
+    ).toThrow(/\/posts\/x.*posts\/b\.md/)
+  })
+
+  it('仅 slug 相同而路由不同（未覆写文件名不同）合法', () => {
+    expect(() =>
+      assertUniqueRoutes([post({ source: 'posts/a.md' }), post({ route: '/posts/b/', slug: 'a', source: 'posts/b.md' })]),
     ).not.toThrow()
   })
 
-  it('无冲突静默通过', () => {
-    expect(() => assertUniqueSlugs([post(), post({ route: '/posts/b/', slug: 'b' })])).not.toThrow()
+  it('跨 locale 同路由段合法（前缀不同即不同路由）', () => {
+    expect(() =>
+      assertUniqueRoutes([post(), post({ route: '/en/posts/a/', locale: 'en', source: 'en/posts/a.md' })]),
+    ).not.toThrow()
   })
 })
 
@@ -243,6 +255,17 @@ describe('buildRssFeed', () => {
     expect(xml).toContain('&lt;a href=&quot;x&quot;&gt;')
     expect(xml).toContain('&lt;b&gt; &amp; &quot;引号&quot;')
     expect(xml).toContain('<category>发布</category>')
+  })
+
+  it('base 带尾斜杠（归一形态 /oaspress/）不产双斜杠', () => {
+    const xml = buildRssFeed({
+      ...feedOpts,
+      base: '/oaspress/',
+      posts: [dated('2026-01-01', { route: '/posts/a' })],
+    })
+    expect(xml).toContain('<link>https://example.com/oaspress</link>')
+    expect(xml).toContain('<link>https://example.com/oaspress/posts/a</link>')
+    expect(xml).not.toContain('//posts')
   })
 
   it('空 posts：合法空 channel，无 item、无 lastBuildDate', () => {

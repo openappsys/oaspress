@@ -40,6 +40,7 @@ describe('blog 渲染核集成（buildSite 全管线）', () => {
       'posts/a.md': postMd('文章甲', '2026-03-05', 'tags: [发布, note]\n'),
       'posts/b.md': postMd('文章乙', '2026-02-01', 'tags: [发布]\n'),
       'posts/c.md': postMd('草稿篇', '2026-03-01', 'draft: true\n'),
+      'posts/dated-hello.md': postMd('覆写篇', '2026-02-15', 'slug: hello\n'),
     }
     for (let i = 1; i <= 9; i += 1) {
       files[`posts/p${i}.md`] = postMd(`第${i}篇`, `2026-01-1${(i % 9) + 1}`)
@@ -66,12 +67,15 @@ describe('blog 渲染核集成（buildSite 全管线）', () => {
     expect(listHtml).not.toContain('草稿篇')
     expect(existsSync(path.join(outDir, 'posts/page/2/index.html'))).toBe(true)
 
-    // 标签页（中文 tag 编码目录 + 原文 tag 聚合两篇）
-    const tagRel = `posts/tags/${encodeURIComponent('发布')}/index.html`
+    // 标签页（中文 tag 解码目录形态 + 原文 tag 聚合两篇；键与请求侧 decode 同源）
+    const tagRel = `posts/tags/发布/index.html`
     expect(existsSync(path.join(outDir, tagRel))).toBe(true)
     const tagHtml = read(src, outDir, tagRel)
     expect(tagHtml).toContain('文章甲')
     expect(tagHtml).toContain('文章乙')
+
+    // slug 覆写：路由折算为 /posts/hello（文件名为 dated-hello.md）
+    expect(existsSync(path.join(outDir, 'posts/hello/index.html'))).toBe(true)
 
     // rss.xml：合法 RSS 2.0、含文章条目、不含 draft
     const rss = read(src, outDir, 'rss.xml')
@@ -84,17 +88,22 @@ describe('blog 渲染核集成（buildSite 全管线）', () => {
     const sitemap = read(src, outDir, 'sitemap.xml')
     expect(sitemap).toContain('https://blog.example.com/posts/a</loc>')
     expect(sitemap).toContain('https://blog.example.com/posts</loc>')
-    expect(sitemap).toContain(`https://blog.example.com/posts/tags/${encodeURIComponent('发布')}</loc>`)
+    expect(sitemap).toContain('https://blog.example.com/posts/tags/发布</loc>')
     expect(sitemap).not.toContain('/posts/c</loc>')
     expect(sitemap).not.toContain('/posts/page/2')
 
-    // 文章页：h1 + <time> meta + 标签链接 + 日期序上下页（较旧=上一篇）
+    // 文章页：h1 + <time> meta + 标签链接 + 日期序上下页
+    //（链：甲 03-05 → 覆写篇 02-15 → 乙 02-01 → …；上一篇 = 较旧）
     const postA = read(src, outDir, 'posts/a/index.html')
     expect(postA).toContain('<h1>文章甲</h1>')
     expect(postA).toContain('<time datetime="2026-03-05">2026-03-05</time>')
     expect(postA).toContain(`/posts/tags/${encodeURIComponent('发布')}`)
-    expect(postA).toContain('href="/posts/b"')
-    expect(postA).toContain('文章乙')
+    expect(postA).toContain('href="/posts/hello"')
+    expect(postA).toContain('覆写篇')
+    const postHello = read(src, outDir, 'posts/hello/index.html')
+    expect(postHello).toContain('<time datetime="2026-02-15">')
+    expect(postHello).toContain('href="/posts/a"')
+    expect(postHello).toContain('href="/posts/b"')
 
     // llms：文章收录
     expect(read(src, outDir, 'llms.txt')).toContain('文章甲')
@@ -105,6 +114,23 @@ describe('blog 渲染核集成（buildSite 全管线）', () => {
       expect(html).toContain('<link rel="alternate" type="application/rss+xml"')
       expect(html).toContain('https://blog.example.com/rss.xml')
     }
+  }, 60_000)
+
+  it('同 locale 文件形态撞车（a.md 与 a/index.md 同路由）构建期报错列出双方', async () => {
+    const src = scaffoldSite('collision-site', {
+      'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
+      'posts/a.md': postMd('甲', '2026-01-01'),
+      'posts/a/index.md': postMd('乙', '2026-01-02'),
+    })
+    const config = normalizeUserConfig({
+      title: '撞车站',
+      contentDir: src,
+      outDir: path.join(src, 'dist'),
+      sidebar: [{ text: '指南', items: [{ text: '首页', link: '/' }] }],
+      blog: {},
+      search: false,
+    })
+    await expect(buildSite({ config, configDir: src })).rejects.toThrow(/blog 路由冲突/)
   }, 60_000)
 
   it('未配置 blog：posts/ 目录按普通页面路由，无列表页 / 无 rss / 无 date 校验', async () => {

@@ -34,7 +34,7 @@ import { buildPager, renderLayout, type LayoutInput, type PageAssets } from './l
 import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } from './i18n.js'
 import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles, collectBlogPostMeta } from './ssg.js'
 import {
-  assertUniqueSlugs,
+  assertUniqueRoutes,
   buildBlogIndex,
   buildBlogListBody,
   buildBlogTagBody,
@@ -268,19 +268,34 @@ async function createSiteViteServer(
       const sortedBlogPosts = [...blogPosts.filter((post) => !post.draft)].sort(
         (a, b) => b.date.getTime() - a.date.getTime(),
       )
-      assertUniqueSlugs(sortedBlogPosts)
+      assertUniqueRoutes(sortedBlogPosts)
       const blogIndex: BlogIndex | undefined =
         config.blog === undefined ? undefined : buildBlogIndex(config, sortedBlogPosts)
       /** route → 文章 meta（含草稿；文章页 meta 块用）。 */
       const blogPostByRoute = new Map(blogPosts.map((post) => [post.route, post]))
-      // RSS 路径（有 posts 的 locale）：/rss.xml、/<locale>/rss.xml
+      // RSS：路径映射 + autodiscovery href——尊重 blog.rss:false 门控（与 build/serve 同口径），
+      // siteUrl 缺省不产出（item 绝对链接依赖，与 sitemap 同口径）
       const feedPathByLocale = new Map<string, string>()
-      if (blogIndex !== undefined) {
+      const feedHrefByLocale = new Map<string, string>()
+      if (
+        blogIndex !== undefined &&
+        config.blog?.rss === true &&
+        typeof config.siteUrl === 'string'
+      ) {
+        // base 归一形态带尾斜杠（/oaspress/）——去尾斜杠再拼，防双斜杠
+        const origin = config.siteUrl.replace(/\/+$/, '') + (config.base ?? '').replace(/\/+$/, '')
         for (const listPage of blogIndex.listPages.values()) {
           if (!feedPathByLocale.has(listPage.locale)) {
             feedPathByLocale.set(listPage.locale, `${localePrefix(listPage.locale)}/rss.xml`)
+            feedHrefByLocale.set(listPage.locale, `${origin}${localePrefix(listPage.locale)}/rss.xml`)
           }
         }
+      }
+      /** blog feed autodiscovery（与 ssg 的 feedLinkHead 同口径）：按页面 locale 注入。 */
+      const feedLinkHead = (route: string): [string, Record<string, string>][] => {
+        const href = feedHrefByLocale.get(localeForRoute(locales, route).key)
+        if (href === undefined) return []
+        return [['link', { rel: 'alternate', type: 'application/rss+xml', title: config.title, href }]]
       }
 
       // 插件全站 head（构建期常量，每页复用）与静态资产清单（dev 中间件服务）；
@@ -472,7 +487,7 @@ async function createSiteViteServer(
                 bodyOverride,
                 pluginHead,
                 pluginPageHead: collectPluginPageHead(config.plugins, {}),
-                extraHead,
+                extraHead: [...feedLinkHead(blogNorm), ...extraHead],
               }),
               config.plugins,
               pluginCtx,
@@ -480,13 +495,20 @@ async function createSiteViteServer(
             return { body: html, contentType: 'text/html', notFound: false }
           }
         }
-        // `.md` 镜像请求先剥后缀再解析内容文件（resolveRouteFile 只剥 .html/.htm）
-        const file = resolveRouteFile(
-          contentDir,
-          wantsMarkdown ? pathname.replace(/\.md$/, '') : pathname,
+        // `.md` 镜像请求先剥后缀再解析内容文件（resolveRouteFile 只剥 .html/.htm）。
+        // blog 文章 slug 路由：按最终路由索引（文件路径路由在覆写下不可达，源文件经 meta.source 定位）
+        const blogHit = blogPostByRoute.get(
+          pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname,
         )
+        const file =
+          blogHit !== undefined
+            ? path.join(contentDir, blogHit.source)
+            : resolveRouteFile(
+                contentDir,
+                wantsMarkdown ? pathname.replace(/\.md$/, '') : pathname,
+              )
         if (!file) return null
-        const route = routeFromPath(contentDir, file, localeDirKeys)
+        const route = blogHit !== undefined ? blogHit.route : routeFromPath(contentDir, file, localeDirKeys)
         const locale = localeForRoute(locales, route)
         if (wantsMarkdown && file.endsWith('.md')) {
           return {
@@ -553,7 +575,7 @@ async function createSiteViteServer(
             pageMeta: resolvePageMetaExtras(config, ctx.configDir, file),
             pluginHead,
             pluginPageHead: collectPluginPageHead(config.plugins, pageEnv),
-            extraHead,
+            extraHead: [...feedLinkHead(route), ...extraHead],
             versionDropdown: await versionDropdownFor(route),
           }),
           config.plugins,

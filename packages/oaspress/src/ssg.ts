@@ -14,7 +14,7 @@ import { collectLanguages, createHighlighterFor, MarkdownPipeline, parseFrontmat
 import { buildPager, relPrefix, renderLayout, type LayoutInput, type PageAssets } from './layout.js'
 import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar, effectiveUiStrings, type ResolvedLocale } from './i18n.js'
 import {
-  assertUniqueSlugs,
+  assertUniqueRoutes,
   buildBlogIndex,
   buildBlogListBody,
   buildBlogTagBody,
@@ -164,18 +164,29 @@ export function collectBlogPostMeta(options: {
     (segs.length >= 2 && segs[0] !== undefined && localeDirKeys.includes(segs[0]) && segs[1] === blog.dir)
   if (!inBlogDir) return undefined
   const { data, body } = parseFrontmatter(source)
-  const slug =
-    typeof data.slug === 'string' && data.slug.trim() !== ''
-      ? data.slug.trim()
-      : path.basename(file, '.md')
+  const slugOverride =
+    typeof data.slug === 'string' && data.slug.trim() !== '' ? data.slug.trim() : undefined
+  // 路由安全：slug 只允许单段（无 / \，非 . / ..）——防止经 slug 把产物写出 blog 目录
+  if (
+    slugOverride !== undefined &&
+    (!/^[^/\\]+$/.test(slugOverride) || slugOverride === '.' || slugOverride === '..')
+  ) {
+    throw new Error(`${rel}: frontmatter slug 非法（只允许单一路由段，收到：${slugOverride}）`)
+  }
+  const slug = slugOverride ?? path.basename(file, '.md')
   const title =
     typeof data.title === 'string' && data.title.trim() !== ''
       ? data.title
       : (body.match(/^#\s+(.+)$/m)?.[1] ?? slug)
+  // slug 覆写折算进路由：整段覆写为 `<locale前缀>/<dir>/<slug>`（扁平落在目录根，
+  // 通行静态站语义）；未覆写时沿用文件路径推导的 route
+  const blogBase = `${localeKey === 'root' ? '' : `/${localeKey}`}/${blog.dir}`
+  const finalRoute = slugOverride !== undefined ? `${blogBase}/${slugOverride}` : route
   return {
-    route,
+    route: finalRoute,
     locale: localeKey,
     slug,
+    source: rel,
     title,
     date: parsePostDate(data.date, rel),
     tags: data.tags === undefined ? [] : normalizeTags(data.tags, rel),
@@ -535,11 +546,15 @@ export async function createSiteRenderer(options: {
       })
       if (blogMeta !== undefined && blogMeta.draft && !includeDrafts) continue
       if (blogMeta !== undefined) blogPosts.push(blogMeta)
-      mdSourceByRoute.set(route, { source, file })
+      // slug 覆写：页面路由整段折算（渲染 / 产物 / 路由表同源），文件推导路由弃用
+      const finalRoute = blogMeta?.route ?? route
+      if (finalRoute !== route) sourceFileByRoute.delete(route)
+      sourceFileByRoute.set(finalRoute, file)
+      mdSourceByRoute.set(finalRoute, { source, file })
       // per-page env：贯穿本次渲染（插件 markdownIt 可置标），渲染后
       // 持有给 plugins[].pageHead 按页收集 head
       const env: Record<string, unknown> = {}
-      pages.push({ route, rendered: pipeline.render(source, route, locale, env), env })
+      pages.push({ route: finalRoute, rendered: pipeline.render(source, finalRoute, locale, env), env })
     }
   }
   // 主站页面清单（llms.txt / llms-full.txt / .md 镜像只聚焦当前主版本内容）
@@ -578,7 +593,7 @@ export async function createSiteRenderer(options: {
   let sortedBlogPosts: BlogPostMeta[] = []
   if (config.blog !== undefined) {
     sortedBlogPosts = [...publishedBlogPosts].sort((a, b) => b.date.getTime() - a.date.getTime())
-    assertUniqueSlugs(sortedBlogPosts)
+    assertUniqueRoutes(sortedBlogPosts)
     const index = buildBlogIndex(config, sortedBlogPosts)
     const collisions = [...index.listPages.keys(), ...index.tagPages.keys()].filter((route) =>
       pagesByRoute.has(route),
@@ -597,7 +612,8 @@ export async function createSiteRenderer(options: {
   // 该 locale 全部页面 head 注入 <link rel="alternate" type="application/rss+xml">
   const feedHrefByLocale = new Map<string, string>()
   if (blogIndex !== undefined && config.blog?.rss === true && typeof config.siteUrl === 'string') {
-    const origin = normalizeSiteUrl(config.siteUrl) + (config.base ?? '')
+    // base 归一形态带尾斜杠（/oaspress/）——去尾斜杠再拼，防双斜杠
+    const origin = normalizeSiteUrl(config.siteUrl) + (config.base ?? '').replace(/\/+$/, '')
     for (const listPage of blogIndex.listPages.values()) {
       if (!feedHrefByLocale.has(listPage.locale)) {
         feedHrefByLocale.set(listPage.locale, `${origin}${localePrefix(listPage.locale)}/rss.xml`)

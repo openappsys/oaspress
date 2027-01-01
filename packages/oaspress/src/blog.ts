@@ -12,12 +12,14 @@ import type { BlogConfig } from './types.js'
 
 /** blog 文章元数据（收集层产出，归一校验后进入本模块）。 */
 export interface BlogPostMeta {
-  /** 文章页路由（含 locale 前缀、以 / 收尾，如 /posts/a/、/en/posts/a/）。 */
+  /** 文章页路由（含 locale 前缀、无尾斜杠，如 /posts/a、/en/posts/a；slug 覆写已折算）。 */
   route: string
   /** locale key（'root' 表示默认语言，其余为 URL 前缀段，与 config.locales 同源）。 */
   locale: string
-  /** 路由 slug（文件名去扩展名或 frontmatter slug 覆写）。 */
+  /** 路由 slug（文件名去扩展名或 frontmatter slug 覆写；展示与冲突佐证用）。 */
   slug: string
+  /** 源文件相对 contentDir 路径（冲突报错列出双方用）。 */
+  source: string
   title: string
   date: Date
   /** 去重保序。 */
@@ -112,23 +114,24 @@ export function blogRoutesFor(
       }
     }
     for (const tag of tags) {
-      tagRoutes.set(`${base}/tags/${encodeURIComponent(tag)}`, tag)
+      // 键用 tag 原文（解码形态）——与既有页面路由键同源（请求侧统一 decodeURIComponent
+      // 后匹配）；编码只发生在输出 href（blogCardList / layout meta 块已 encode）
+      tagRoutes.set(`${base}/tags/${tag}`, tag)
     }
   }
   return { listRoutes, tagRoutes }
 }
 
-/** slug 唯一性：同 locale 内冲突抛错（列出冲突双方文章 route）。 */
-export function assertUniqueSlugs(posts: readonly BlogPostMeta[]): void {
-  const byLocale = new Map<string, Map<string, string>>()
+/** 路由唯一性（含 locale 前缀的完整路由）：冲突抛错并列出双方源文件。
+ *  覆盖「同文件形态撞车」（a.md 与 a/index.md 同路由静默坍缩）与 slug 覆写撞车。 */
+export function assertUniqueRoutes(posts: readonly BlogPostMeta[]): void {
+  const byRoute = new Map<string, string>()
   for (const post of posts) {
-    const slugs = byLocale.get(post.locale) ?? new Map<string, string>()
-    const existing = slugs.get(post.slug)
+    const existing = byRoute.get(post.route)
     if (existing !== undefined) {
-      throw new Error(`blog slug 冲突（locale=${post.locale}，slug=${post.slug}）：${existing} 与 ${post.route}`)
+      throw new Error(`blog 路由冲突：${post.route}（${existing} 与 ${post.source}）`)
     }
-    slugs.set(post.slug, post.route)
-    byLocale.set(post.locale, slugs)
+    byRoute.set(post.route, post.source)
   }
 }
 
@@ -175,7 +178,8 @@ export interface RssFeedOptions {
  * 空 posts 产出合法空 channel（无 item、无 lastBuildDate）。
  */
 export function buildRssFeed(opts: RssFeedOptions): string {
-  const origin = opts.siteUrl.replace(/\/+$/, '') + (opts.base ?? '')
+  // base 归一形态带尾斜杠（/oaspress/）——去尾斜杠再拼，防双斜杠
+  const origin = opts.siteUrl.replace(/\/+$/, '') + (opts.base ?? '').replace(/\/+$/, '')
   const posts = [...opts.posts].sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, opts.limit)
   const items = posts
     .map((post) => {
@@ -274,7 +278,8 @@ export function buildBlogIndex(
       }
     }
     for (const tag of tags) {
-      tagPages.set(`${base}/tags/${encodeURIComponent(tag)}`, {
+      // 键用 tag 原文（解码形态，与请求侧 decode 后匹配同源）；编码仅在输出 href
+      tagPages.set(`${base}/tags/${tag}`, {
         tag,
         posts: localePosts.filter((post) => post.tags.includes(tag)),
         base,

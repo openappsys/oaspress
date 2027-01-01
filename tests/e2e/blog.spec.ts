@@ -76,7 +76,7 @@ test('blog serve：列表/文章/标签/RSS + 多语言正交 + SPA 导航', asy
   }
   writeMd('index.md', '首页', '2026-01-01')
   writeMd('en/index.md', 'Home', '2026-01-01')
-  writeMd('posts/a.md', 'BLOG_ZH_A', '2026-03-05', 'tags: [e2etag]\n')
+  writeMd('posts/a.md', 'BLOG_ZH_A', '2026-03-05', 'tags: [e2e标签]\n')
   writeMd('posts/b.md', 'BLOG_ZH_B', '2026-02-01')
   writeMd('en/posts/ea.md', 'BLOG_EN_A', '2026-03-06', 'tags: [entag]\n')
 
@@ -119,8 +119,8 @@ test('blog serve：列表/文章/标签/RSS + 多语言正交 + SPA 导航', asy
   // 未知文章路由 → 404 页
   expect((await request.get(`${base}/posts/nope`)).status()).toBe(404)
 
-  // 标签页聚合
-  const tag = await request.get(`${base}/posts/tags/e2etag`)
+  // 标签页聚合（中文标签端到端：请求自动编码、服务端解码匹配）
+  const tag = await request.get(`${base}/posts/tags/e2e标签`)
   expect(tag.status()).toBe(200)
   expect(await tag.text()).toContain('BLOG_ZH_A')
 
