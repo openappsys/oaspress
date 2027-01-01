@@ -19,15 +19,28 @@ const TMP = mkdtempSync(path.join(tmpdir(), 'oaspress-serve-obs-e2e-'))
 
 let child: ChildProcess | null = null
 
-test.afterAll(() => {
+test.afterAll(async () => {
   if (child) {
     try {
       spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', shell: false })
     } catch {
       /* Windows 强杀失败则交给进程自然退出 */
     }
+    // 等进程真正退出再清理目录（Windows 文件锁；taskkill 是异步信号）
+    await Promise.race([
+      new Promise((resolve) => child!.once('exit', resolve)),
+      new Promise((resolve) => setTimeout(resolve, 5_000)),
+    ])
   }
-  rmSync(TMP, { recursive: true, force: true })
+  // 目录删除带重试（残留句柄释放有毫秒级延迟）
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      rmSync(TMP, { recursive: true, force: true })
+      break
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    }
+  }
 })
 
 async function freePort(): Promise<number> {

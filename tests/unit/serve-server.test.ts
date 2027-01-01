@@ -15,7 +15,7 @@ import path from 'node:path'
 import { createServer, get as httpGet, type IncomingHttpHeaders } from 'node:http'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import type { AddressInfo, Server } from 'node:net'
-import { startServeServer, type ServeServerHandle } from '../../packages/oaspress/src/serve.js'
+import { startServeServer, createLogger, type ServeServerHandle } from '../../packages/oaspress/src/serve.js'
 import { buildSite } from '../../packages/oaspress/src/ssg.js'
 
 const ROOT = mkdtempSync(path.join(tmpdir(), 'oaspress-serve-unit-'))
@@ -376,6 +376,8 @@ describe('oaspress serve 自定义 500 页（contentDir 根 500.md 约定）', (
     const html500 = readFileSync(path.join(outDir, '500.html'), 'utf8')
     expect(html500).toContain('CUSTOM500_BODY_MARKER')
     expect(html500).toContain('noindex')
+    // 500 页不在站点层级（route '/' 口径）：无面包屑
+    expect(html500).not.toContain('面包屑')
   }, 60_000)
 
   it('serve 渲染失败 → 站点 500 页；无 500.md → 内置自包含页', async () => {
@@ -453,4 +455,39 @@ describe('oaspress serve staging 引用计数删除（慢客户端不截断）',
     expect(heldBytes.length).toBe(full.length)
     expect(Buffer.from(heldBytes).equals(Buffer.from(full))).toBe(true)
   }, 60_000)
+})
+describe('oaspress serve 日志健壮性（deferred minors 修复验证）', () => {
+  it('json attrs 与保留键（time/level/msg）同名时予以剔除，键稳定契约不破', () => {
+    const lines: string[] = []
+    const spy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(' '))
+    })
+    try {
+      const logger = createLogger('json')
+      logger.info('真实消息', { level: 'hacked', msg: 'fake', time: 123, ok: true, durationMs: 5 })
+      const parsed = JSON.parse(lines[0]!) as Record<string, unknown>
+      expect(parsed.level).toBe('info')
+      expect(parsed.msg).toBe('真实消息')
+      expect(typeof parsed.time).toBe('string')
+      expect(parsed.ok).toBe(true)
+      expect(parsed.durationMs).toBe(5)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('pretty 模式同样剔除保留键（后缀不出现 level= 注入）', () => {
+    const lines: string[] = []
+    const spy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(' '))
+    })
+    try {
+      const logger = createLogger('pretty')
+      logger.info('消息', { level: 'hacked', custom: 'v' })
+      expect(lines[0]).toContain('custom=v')
+      expect(lines[0]).not.toContain('level=hacked')
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })

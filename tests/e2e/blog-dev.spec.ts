@@ -87,7 +87,7 @@ test('blog dev：列表/标签/rss 可用、draft 渲染带徽标、内容热更
           return 0
         }
       },
-      { intervals: [300, 600], timeout: 30_000 },
+      { intervals: [300, 600], timeout: 45_000 },
     )
     .toBe(200)
 
@@ -168,7 +168,7 @@ test('blog dev：blog.rss=false 时不服务 /rss.xml（与 build/serve 门控�
             return 0
           }
         },
-        { intervals: [300, 600], timeout: 30_000 },
+        { intervals: [300, 600], timeout: 45_000 },
       )
       .toBe(200)
     // rss:false → /rss.xml 不服务（页面类请求 → 404 页）

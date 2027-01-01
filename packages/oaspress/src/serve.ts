@@ -68,20 +68,27 @@ export interface ServeLogger {
   request(entry: { method: string; path: string; status: number; durationMs: number }): void
 }
 
+/** 日志行保留键：attrs 里同名键剔除后再展开，保证采集侧键稳定契约不被调用方破坏。 */
+const LOG_RESERVED_KEYS = new Set(['time', 'level', 'msg'])
+
 /** 键名与类型恒定（采集侧契约）：json 行 = { time, level, msg, ...attrs }。 */
-function createLogger(format: ServeLogFormat): ServeLogger {
+export function createLogger(format: ServeLogFormat): ServeLogger {
   const emit = (level: 'info' | 'warn' | 'error', msg: string, attrs?: Record<string, unknown>): void => {
+    const safeAttrs =
+      attrs === undefined
+        ? undefined
+        : Object.fromEntries(Object.entries(attrs).filter(([key]) => !LOG_RESERVED_KEYS.has(key)))
     if (format === 'json') {
-      const line = JSON.stringify({ time: new Date().toISOString(), level, msg, ...attrs })
+      const line = JSON.stringify({ time: new Date().toISOString(), level, msg, ...safeAttrs })
       if (level === 'error') console.error(line)
       else console.log(line)
       return
     }
     const suffix =
-      attrs === undefined || Object.keys(attrs).length === 0
+      safeAttrs === undefined || Object.keys(safeAttrs).length === 0
         ? ''
         : ' ' +
-          Object.entries(attrs)
+          Object.entries(safeAttrs)
             .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
             .join(' ')
     const text = `oaspress serve：${msg}${suffix}`
@@ -266,6 +273,8 @@ export async function startServeServer(options: {
   const activeStreams = new Map<string, Set<object>>()
   /** 有待删登记但因在途流搁置的目录（归零即删，60s 上限强制）。 */
   const pendingDeleteDirs = new Set<string>()
+  /** 已排期的删除（staging 代际单调不复用，集合只增不减即可幂等）。 */
+  const deleteScheduled = new Set<string>()
   /** 同路由并发未命中的单飞在途渲染（防缓存未命中风暴）。 */
   const inflight = new Map<string, Promise<PageCacheEntry>>()
   const cache = new Map<string, PageCacheEntry>()
@@ -356,9 +365,11 @@ export async function startServeServer(options: {
       }
     }
   }
-  /** 删除调度：无在途流 → 2.5s 宽限后删；有在途流 → 登记待删（归零即删 + 60s 强制上限防泄漏）。 */
+  /** 删除调度：无在途流 → 2.5s 宽限后删；有在途流 → 登记待删（归零即删 + 60s 强制上限防泄漏）。
+   *  幂等：同一目录多次调度（prevDir 直调 + pruneStaging 遍历）只排一次。 */
   const scheduleDelete = (dir: string): void => {
-    if (pendingDeleteDirs.has(dir)) return
+    if (deleteScheduled.has(dir)) return
+    deleteScheduled.add(dir)
     if ((activeStreams.get(dir)?.size ?? 0) > 0) {
       pendingDeleteDirs.add(dir)
       later(() => {
@@ -712,7 +723,13 @@ export async function startServeServer(options: {
         return
       }
       const ext = path.extname(filePath).toLowerCase()
-      res.setHeader('Content-Type', MIME[ext] ?? 'application/octet-stream')
+      // rss.xml 用专用 Content-Type（sitemap 等其余 .xml 仍 application/xml）
+      res.setHeader(
+        'Content-Type',
+        ext === '.xml' && pathname.endsWith('/rss.xml')
+          ? 'application/rss+xml; charset=utf-8'
+          : (MIME[ext] ?? 'application/octet-stream'),
+      )
       // 缓存策略由渲染核 manifest 决定：仅确认带 hash 的 /assets/* 产物 immutable
       // （public/assets/* 与插件固定名资产 → no-cache，内容更新不被长缓存卡住）；
       // /pagefind/* 索引包短缓存
