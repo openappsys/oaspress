@@ -102,10 +102,13 @@ const PRE_OPEN_RE = /<pre\b[^>]*>/i
 const PRE_CLOSE_RE = /<\/pre>/i
 /**
  * CommonMark HTML 块行首（type 1 script/pre/textarea/style + type 6 块级标签 +
- * 指令 / 声明）——行首出现即打断段落，行内 code span 不可跨越。
+ * 处理指令 `<?` / 声明 `<!`+ASCII 字母 / `<![CDATA[`）——剥除 blockquote / 列表
+ * 标记前缀后行首出现即打断段落，行内 code span 不可跨越。
  */
 const HTML_BLOCK_LINE_RE =
-  /^ {0,3}<(?:(?:script|textarea|style|pre|address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|meta|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)\b|\?|!|!\[CDATA\[)/i
+  /^ {0,3}<(?:(?:script|textarea|style|pre|address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|meta|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)\b|\?|![A-Za-z]|!\[CDATA\[)/i
+/** 列表项行首标记（至多 3 前导空格 + `-`/`+`/`*` 或有序序号 + 空白）。 */
+const LIST_ITEM_PREFIX_RE = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+/
 const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g
 const SCRIPT_OPEN_RE = /<script\b/i
 const SCRIPT_CLOSE_RE = /<\/script\s*>/gi
@@ -248,12 +251,18 @@ function inlineCodeRanges(
       const ch = source[q]
       if (ch === '\n') {
         // 行首续扫：空行（段落边界，兼容 CRLF）/ 结构块 / HTML 块起点 → 配对失败
+        //（HTML 块判定剥除 blockquote / 列表标记前缀——`> <script>` 同打断段落）
         const lineStart = q + 1
         let r = lineStart
         while (r < source.length && (source[r] === ' ' || source[r] === '\t')) r += 1
         if (r >= source.length) break
         if (source[r] === '\n' || (source[r] === '\r' && source[r + 1] === '\n')) break
-        if (inStruct[r] === 1 || HTML_BLOCK_LINE_RE.test(source.slice(lineStart, lineStart + 80))) break
+        if (inStruct[r] === 1) break
+        const lineHead = source
+          .slice(lineStart, lineStart + 80)
+          .replace(BLOCKQUOTE_PREFIX_RE, '')
+          .replace(LIST_ITEM_PREFIX_RE, '')
+        if (HTML_BLOCK_LINE_RE.test(lineHead)) break
         q = r
         continue
       }

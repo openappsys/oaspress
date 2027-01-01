@@ -35,6 +35,9 @@ const ALIGNED_CASES: Array<[string, string]> = [
   ['缩进代码块', '段落。\n\n    <script type="module">ind</script>\n\n<script type="module">真</script>'],
   ['blockquote 内围栏', '> ```\n> <script type="module">qf</script>\n> ```\n\n<script type="module">真</script>'],
   ['行内 span 与同行 script 共存', '前文 `x` 后文 <script type="module">inline</script> 尾。'],
+  ['blockquote 标记行的可执行 script', '说明 ` 开始\n> <script type="module">real</script>\n另一处 ` 结束'],
+  ['列表项标记行的可执行 script', '说明 ` 开始\n- <script type="module">real</script>\n另一处 ` 结束'],
+  ['非声明 <! 不打断配对（整段为 code span）', '说明 ` 开始\n<!1 <script type="module">x</script>\n另一处 ` 结束'],
 ]
 
 it('抽取数量与 markdown-it 可执行 script 数量逐例一致', () => {
