@@ -68,6 +68,8 @@ test('blog dev：列表/标签/rss 可用、draft 渲染带徽标、内容热更
   }
   writePost('a.md', 'DEV_POST_A', '2026-03-05', 'tags: [devtag]\n')
   writePost('c.md', 'DEV_POST_DRAFT', '2026-03-01', 'draft: true\n')
+  // slug 覆写文章：canonical 路由 /posts/hello（文件路径路由应 404）
+  writePost('2026-03-05-hello.md', 'DEV_POST_SLUG', '2026-03-04', 'slug: hello\n')
   writeFileSync(path.join(TMP, 'index.md'), '---\ntitle: 首页\n---\n\n首页。\n', 'utf8')
 
   const port = await freePort()
@@ -118,6 +120,10 @@ test('blog dev：列表/标签/rss 可用、draft 渲染带徽标、内容热更
   // autodiscovery：dev 页面 head 注入 rss alternate（与 build/serve 同口径）
   expect(listText).toContain('rel="alternate"')
   expect(listText).toContain('type="application/rss+xml"')
+
+  // slug 覆写：canonical 路由可达，文件路径路由 404（与 build 单 canonical 对齐）
+  expect((await request.get(`${base}/posts/hello`)).status()).toBe(200)
+  expect((await request.get(`${base}/posts/2026-03-05-hello`)).status()).toBe(404)
 
   // 内容热更：改文章标题 → 轮询窗口内上线
   writePost('a.md', 'DEV_POST_A2', '2026-03-05', 'tags: [devtag]\n')

@@ -147,3 +147,73 @@ test('blog serve：列表/文章/标签/RSS + 多语言正交 + SPA 导航', asy
   await expect(page).toHaveURL(/\/posts\/a$/)
   await expect(page.locator('h1')).toHaveText('BLOG_ZH_A')
 })
+
+test('blog serve（base 子路径）：列表/feed 可用且绝对 URL 无双斜杠', async ({ request }) => {
+  test.setTimeout(90_000)
+  const dir = path.join(TMP, 'base-site')
+  mkdirSync(path.join(dir, 'posts'), { recursive: true })
+  writeFileSync(
+    path.join(dir, 'oaspress.config.ts'),
+    [
+      'export default {',
+      "  title: 'blog-base-e2e',",
+      "  lang: 'zh-CN',",
+      '  search: false,',
+      "  siteUrl: 'https://base.example.com',",
+      "  base: '/docs',",
+      "  sidebar: [{ text: 'Guide', items: [{ text: '首页', link: '/' }] }],",
+      '  blog: {},',
+      '}',
+    ].join('\n'),
+    'utf8',
+  )
+  writeFileSync(path.join(dir, 'index.md'), '---\ntitle: 首页\n---\n\n首页。\n', 'utf8')
+  writeFileSync(
+    path.join(dir, 'posts', 'a.md'),
+    '---\ntitle: BASE_POST_A\ndate: 2026-03-05\ntags: [basetag]\n---\n\nBASE_POST_A body.\n',
+    'utf8',
+  )
+  const port = await freePort()
+  const base = `http://127.0.0.1:${port}`
+  const baseChild = spawn(process.execPath, [CLI, 'serve', '--port', String(port), '--host', '127.0.0.1'], {
+    cwd: dir,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  try {
+    await expect
+      .poll(
+        async () => {
+          try {
+            return (await request.get(`${base}/docs/`)).status()
+          } catch {
+            return 0
+          }
+        },
+        { intervals: [300, 600], timeout: 45_000 },
+      )
+      .toBe(200)
+
+    // 列表页在 base 下可用
+    const list = await request.get(`${base}/docs/posts`)
+    expect(list.status()).toBe(200)
+    expect(await list.text()).toContain('BASE_POST_A')
+
+    // feed：item 绝对链接 = siteUrl + base + route，无双斜杠
+    const rss = await request.get(`${base}/rss.xml`)
+    expect(rss.status()).toBe(200)
+    const rssText = await rss.text()
+    expect(rssText).toContain('https://base.example.com/docs/posts/a')
+    expect(rssText).not.toContain('//posts')
+
+    // autodiscovery href 同样无双斜杠
+    const listText = await list.text()
+    expect(listText).toContain('https://base.example.com/docs/rss.xml')
+    expect(listText).not.toContain('docs//rss')
+  } finally {
+    try {
+      spawnSync('taskkill', ['/PID', String(baseChild.pid), '/T', '/F'], { stdio: 'ignore', shell: false })
+    } catch {
+      /* 交给进程自然退出 */
+    }
+  }
+})

@@ -501,6 +501,14 @@ async function createSiteViteServer(
               )
         if (!file) return null
         const route = blogHit !== undefined ? blogHit.route : routeFromPath(contentDir, file, localeDirKeys)
+        // slug 覆写文章的文件路径路由：与 build 单 canonical 口径对齐——页面类请求 404
+        //（防「本地能开、线上 404」陷阱；.md 镜像按文件路径服务不受影响），
+        // 覆写后的 canonical 路由经 blogHit 正常渲染
+        if (blogHit === undefined && !wantsMarkdown) {
+          const relSource = path.relative(contentDir, file).replace(/\\/g, '/')
+          const canonical = blogPosts.find((post) => post.source === relSource)
+          if (canonical !== undefined && canonical.route !== route) return null
+        }
         const locale = localeForRoute(locales, route)
         if (wantsMarkdown && file.endsWith('.md')) {
           return {

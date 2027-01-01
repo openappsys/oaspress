@@ -252,12 +252,21 @@ Beyond static hosting, oaspress ships a production-grade live deployment server 
 oaspress serve [--config <path>] [--port <n>] [--host <addr>] [--log-format <pretty|json>]   # default port 4182
 ```
 
-- **Full build at startup, then atomic swaps**: same pipeline as `oaspress build`; content changes are rebuilt into an isolated staging directory and swapped in atomically — a failed refresh keeps serving the previous generation (old stagings are deleted only after their in-flight streams finish, so slow clients are never truncated);
-- **Observability (v0.1.3)**: `GET /healthz` returns 200 JSON (`ok / name / version / uptimeSec / generation / lastRefresh`) for liveness/readiness probes (it stays at the server root and does not move under `base`); `--log-format json` (or `OASPRESS_LOG_FORMAT`) emits single-line JSON logs including per-request access entries (`method / path / status / durationMs`);
-- **Custom error page**: place a `500.md` at the content root to override the built-in self-contained 500 page (also emitted as `500.html` for static hosting fallback);
-- HTML is always served `no-cache`; `/assets/*` hashed files are immutable; br/gzip precompressed sidecars are negotiated and served directly.
+- **Full build at startup**: the exact same pipeline as `oaspress build` (client assets / Pagefind index / llms / sitemap / 404 / 500 all land on disk), then artifacts are served statically (supports the `config.base` sub-path, same semantics as preview);
+- **Live content updates**: watches the content directory recursively (including `versions` local-version directories); changes are debounced 200ms and rebuilt in full (site-wide, seconds) — no manual rebuild/re-upload. Each rebuild goes into an isolated staging directory and the service root is **swapped atomically** on success; a failed refresh keeps serving the previous generation (old stagings are deleted only after their in-flight streams finish, so slow clients are never truncated);
+- **Failures never interrupt service**: rebuild-time errors (e.g. a temporary dead link) keep the previous artifacts serving; the error is printed to the terminal;
+- **Config changes need a restart**: edit `oaspress.config.ts`, then restart the process (only `dev` hot-reloads config);
+- **Caching & compression semantics**: HTML is always served `Cache-Control: no-cache`; hashed `/assets/*` get long-lived immutable caching, `/pagefind/*` short caching; br/gzip precompressed sidecars are built in (negotiated and served per `Accept-Encoding`) — for heavy traffic a CDN / reverse proxy in front is still recommended;
+- **Graceful shutdown built in**: SIGINT / SIGTERM → wait for in-flight refreshes, close idle connections, clean up staging.
 
-Typical use: an intranet knowledge base whose content updates frequently, without a CI release flow — `CMD ["oaspress", "serve", "--host", "0.0.0.0"]` in Docker is a docs service where edits go live on their own.
+### Observability & operations (v0.1.3)
+
+- **`/healthz` health check**: `GET /healthz` (HEAD supported; never moves under `base`) returns 200 JSON — `{ ok, name, version, uptimeSec, generation, lastRefresh: { ok, at, durationMs?, error? } }`. Alive means 200 (K8s liveness works out of the box); a failed content refresh still returns 200 (the server keeps serving the previous generation) — judge readiness by the `lastRefresh` field;
+- **Structured logging**: `--log-format json` (or the `OASPRESS_LOG_FORMAT` env var) emits single-line JSON (`{ time, level, msg, ... }`; per-request access logs carry `method / path / status / durationMs`) ready for Loki / ClickHouse; the default `pretty` format is a human-readable single line;
+- **Custom 500 page**: place a `500.md` (title + body) at the content root and `serve` returns it on render failures (the build also writes `500.html` as the static-hosting fallback); without one, the built-in self-contained error page is served;
+- **Testing note**: the serve core (real build pipeline + recursive watching + socket) is covered by Windows CI unit tests; a full-site serve e2e is planned for a later batch.
+
+Typical use: an intranet knowledge base whose content updates frequently without a CI release flow — `CMD ["oaspress", "serve", "--host", "0.0.0.0"]` in Docker is a docs service where edits go live on their own. Static hosting remains the zero-ops first choice; the two forms coexist (edit live with serve, then finalize and distribute via build).
 
 ## Dev vs build/preview differences
 
