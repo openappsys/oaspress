@@ -230,5 +230,10 @@ test('blog serve（base 子路径）：列表/feed 可用且绝对 URL 无双斜
     } catch {
       /* 交给进程自然退出 */
     }
+    // 等子进程退出再让 afterAll 统一清理（Windows 文件锁——N4）
+    await Promise.race([
+      new Promise((resolve) => baseChild.once('exit', resolve)),
+      new Promise((resolve) => setTimeout(resolve, 5_000)),
+    ])
   }
 })

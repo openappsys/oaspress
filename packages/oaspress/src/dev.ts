@@ -265,8 +265,12 @@ async function createSiteViteServer(
       const buildBlogState = async (): Promise<DevBlogState> => {
         const posts: BlogPostMeta[] = []
         if (config.blog !== undefined) {
-          for (const file of files) {
-            if (!file.endsWith('.md')) continue
+          // 实时扫描（非启动快照）：新增 / 删除文章后重建拿到的是当前盘上的真实集合——
+          // 遍历旧快照会在文件删除后 ENOENT，把 blogStatePromise 变成永久 rejected（全站 500）
+          const blogFiles = (
+            await filterMainContentFiles(await scanContentFiles(contentDir), config, ctx.configDir)
+          ).filter((file) => file.endsWith('.md'))
+          for (const file of blogFiles) {
             const route = routeFromPath(contentDir, file, localeDirKeys)
             const meta = collectBlogPostMeta({
               config,
@@ -312,7 +316,11 @@ async function createSiteViteServer(
       const blogState = async (): Promise<DevBlogState> => {
         if (blogStateDirty) {
           blogStateDirty = false
-          blogStatePromise = buildBlogState()
+          // 重建失败保留脏标记：下一请求重试，绝不把 rejected promise 存成当前状态
+          blogStatePromise = buildBlogState().catch((error: unknown) => {
+            blogStateDirty = true
+            throw error
+          })
         }
         return blogStatePromise
       }
@@ -366,16 +374,26 @@ async function createSiteViteServer(
           config,
           ctx.configDir,
         )
-        const routes = currentFiles.map((file) => routeFromPath(contentDir, file, localeDirKeys))
+        const bs = await blogState()
+        const routes: string[] = []
+        for (const file of currentFiles) {
+          const rel = path.relative(contentDir, file).replace(/\\/g, '/')
+          // 根 500.md 是错误页模板（与 build 同口径排除，不产 /500 普通页）
+          if (rel === '500.md') continue
+          // blog 投影：文章只以 canonical 路由入册（draft 与文件路径别名不入册）
+          const meta = bs.bySource.get(rel)
+          if (meta !== undefined) {
+            if (!meta.draft) routes.push(meta.route)
+            continue
+          }
+          routes.push(routeFromPath(contentDir, file, localeDirKeys))
+        }
         for (const { version, files: vFiles } of versionFileLists) {
           for (const file of vFiles) {
             routes.push(versionFileRoute(localeDirKeys, version.prefix, version.dirAbs, file))
           }
         }
-        // blog 投影：文章以 canonical 路由（slug 覆写折算后）入册，draft 不入册；
-        // 合成路由（列表 / 标签）一并入册——语言切换与 hreflang 按最终形态判定
-        const bs = await blogState()
-        for (const post of bs.sorted) routes.push(post.route)
+        // blog 合成路由（列表 / 标签）入册——语言切换与 hreflang 按最终形态判定
         if (bs.index !== undefined) {
           routes.push(...bs.index.listPages.keys(), ...bs.index.tagPages.keys())
         }
@@ -536,6 +554,8 @@ async function createSiteViteServer(
                 wantsMarkdown ? pathname.replace(/\.md$/, '') : pathname,
               )
         if (!file) return null
+        // 根 500.md 是错误页模板：不渲染为普通页（与 build 同口径，/500 请求 404）
+        if (path.relative(contentDir, file).replace(/\\/g, '/') === '500.md') return null
         const route = blogHit !== undefined ? blogHit.route : routeFromPath(contentDir, file, localeDirKeys)
         // slug 覆写文章的文件路径路由：与 build 单 canonical 口径对齐——页面类请求 404
         //（防「本地能开、线上 404」陷阱；.md 镜像按文件路径服务不受影响），
@@ -690,13 +710,15 @@ async function createSiteViteServer(
         const bs = await blogState()
         for (const file of currentFiles) {
           if (genClosed) return
-          const fileRoute = routeFromPath(contentDir, file, localeDirKeys)
+          const relSource = path.relative(contentDir, file).replace(/\\/g, '/')
+          // 根 500.md 是错误页模板（与 build 同口径）：不进搜索索引
+          if (relSource === '500.md') continue
           // blog 投影：文章按 canonical 路由（slug 覆写折算后）入索引；draft 不进索引
           //（与 build 口径一致——dist 本就不含 draft，dev 索引同样排除）
-          const relSource = path.relative(contentDir, file).replace(/\\/g, '/')
           const blogMeta = bs.bySource.get(relSource)
           if (blogMeta?.draft === true) continue
-          const route = blogMeta !== undefined ? blogMeta.route : fileRoute
+          const route =
+            blogMeta !== undefined ? blogMeta.route : routeFromPath(contentDir, file, localeDirKeys)
           const locale = localeForRoute(locales, route)
           const page = file.endsWith('.html')
             ? renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
@@ -990,7 +1012,10 @@ async function createSiteViteServer(
               config,
               ctx.configDir,
             ).map((file) => {
-              const meta = bs.bySource.get(path.relative(contentDir, file).replace(/\\/g, '/'))
+              const rel = path.relative(contentDir, file).replace(/\\/g, '/')
+              // 根 500.md 是错误页模板（与 build 同口径排除）
+              if (rel === '500.md') return null
+              const meta = bs.bySource.get(rel)
               if (meta === undefined) return routeFromPath(contentDir, file, localeDirKeys)
               return meta.draft ? null : meta.route
             }).filter((route): route is string => route !== null)
@@ -1027,6 +1052,8 @@ async function createSiteViteServer(
             const bs = await blogState()
             for (const file of currentFiles) {
               const fileRoute = routeFromPath(contentDir, file, localeDirKeys)
+              // 根 500.md 是错误页模板（与 build 同口径排除）
+              if (path.relative(contentDir, file).replace(/\\/g, '/') === '500.md') continue
               // blog 投影：canonical 路由 + draft 排除（与 build 的 llms 口径一致）
               const meta = bs.bySource.get(path.relative(contentDir, file).replace(/\\/g, '/'))
               if (meta?.draft === true) continue

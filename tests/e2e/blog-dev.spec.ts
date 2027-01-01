@@ -83,6 +83,8 @@ test('blog dev：列表/标签/rss 可用、draft 渲染带徽标、内容热更
   // slug 覆写文章：canonical 路由 /posts/hello（文件路径路由应 404）
   writePost('2026-03-05-hello.md', 'DEV_POST_SLUG', '2026-03-04', 'slug: hello\n')
   writeFileSync(path.join(TMP, 'index.md'), '---\ntitle: 首页\n---\n\n首页。\n', 'utf8')
+  // 根 500.md：dev 与 build 同口径排除（N2）——/500 应 404、不进 sitemap
+  writeFileSync(path.join(TMP, '500.md'), '---\ntitle: 自定义 500\n---\n\nDEV_500_MARKER\n', 'utf8')
 
   const port = await freePort()
   const base = `http://127.0.0.1:${port}`
@@ -171,6 +173,38 @@ test('blog dev：列表/标签/rss 可用、draft 渲染带徽标、内容热更
   expect(sitemap).toContain('https://dev.example.com/posts</loc>')
   const llms = await (await request.get(`${base}/llms.txt`)).text()
   expect(llms).not.toContain('DEV_POST_DRAFT')
+
+  // 根 500.md 排除（N2）：/500 不渲染、sitemap 不含
+  expect((await request.get(`${base}/500`)).status()).toBe(404)
+  expect(sitemap).not.toContain('/500</loc>')
+
+  // 新增文章热更（N1）：新文章进列表、有 meta 块、标签路由可用
+  writePost('new.md', 'DEV_POST_NEW', '2026-03-06', 'tags: [newtag]\n')
+  await expect
+    .poll(
+      async () => (await (await request.get(`${base}/posts`)).text()).includes('DEV_POST_NEW'),
+      { intervals: [400], timeout: 15_000 },
+    )
+    .toBe(true)
+  const newPost = await (await request.get(`${base}/posts/new`)).text()
+  expect(newPost).toContain('<time datetime="2026-03-06">')
+  await expect
+    .poll(
+      async () => (await request.get(`${base}/posts/tags/newtag`)).status(),
+      { intervals: [400], timeout: 15_000 },
+    )
+    .toBe(200)
+
+  // 删除文章（N1）：路由变 404，全站不 500
+  rmSync(path.join(TMP, 'posts', '2026-03-05-hello.md'), { force: true })
+  await expect
+    .poll(
+      async () => (await request.get(`${base}/posts/hello`)).status(),
+      { intervals: [400], timeout: 15_000 },
+    )
+    .toBe(404)
+  expect((await request.get(`${base}/`)).status()).toBe(200)
+  expect((await request.get(`${base}/posts`)).status()).toBe(200)
 })
 
 test('blog dev：blog.rss=false 时不服务 /rss.xml（与 build/serve 门控同口径）', async ({ request }) => {
@@ -227,5 +261,10 @@ test('blog dev：blog.rss=false 时不服务 /rss.xml（与 build/serve 门控�
     } catch {
       /* 交给进程自然退出 */
     }
+    // 等子进程退出再让 afterAll 统一清理（Windows 文件锁——N4）
+    await Promise.race([
+      new Promise((resolve) => offChild.once('exit', resolve)),
+      new Promise((resolve) => setTimeout(resolve, 5_000)),
+    ])
   }
 })

@@ -606,8 +606,8 @@ function swapContent(doc: Document, url: URL): void {
 /**
  * dev 内容热更新：对当前路由重新 fetch（带 cache-bust 查询串绕过 HTTP 缓存与
  * 预取 LRU）并原地替换内容区 / TOC / 上下页 / 壳层文案——不滚动、不移动焦点、
- * 不写 history，保留用户阅读位置。当前路由已不存在（dev 返回的 404 布局带
- * robots noindex）或 fetch / 解析失败 → 整页刷新兜底。
+ * 不写 history，保留用户阅读位置。当前路由已不存在（服务端返回 404 → fetch 解出
+ * null）或 fetch / 解析失败 → 整页刷新兜底；200 的草稿（noindex）页照常原地热更。
  * 与 navigate 共用 navigationSeq 竞态守卫：热更新途中用户点击链接，导航胜出。
  */
 async function refreshCurrentPage(): Promise<void> {
