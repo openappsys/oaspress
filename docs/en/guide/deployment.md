@@ -244,6 +244,21 @@ export default {
 - **Custom domain**: a custom domain serves from the root, so leave `base` unset
   (see the CNAME steps above).
 
+## Server-side live deployment (`serve`)
+
+Beyond static hosting, oaspress ships a production-grade live deployment server (long-running Node process):
+
+```bash
+oaspress serve [--config <path>] [--port <n>] [--host <addr>] [--log-format <pretty|json>]   # default port 4182
+```
+
+- **Full build at startup, then atomic swaps**: same pipeline as `oaspress build`; content changes are rebuilt into an isolated staging directory and swapped in atomically — a failed refresh keeps serving the previous generation (old stagings are deleted only after their in-flight streams finish, so slow clients are never truncated);
+- **Observability (v0.1.3)**: `GET /healthz` returns 200 JSON (`ok / name / version / uptimeSec / generation / lastRefresh`) for liveness/readiness probes (it stays at the server root and does not move under `base`); `--log-format json` (or `OASPRESS_LOG_FORMAT`) emits single-line JSON logs including per-request access entries (`method / path / status / durationMs`);
+- **Custom error page**: place a `500.md` at the content root to override the built-in self-contained 500 page (also emitted as `500.html` for static hosting fallback);
+- HTML is always served `no-cache`; `/assets/*` hashed files are immutable; br/gzip precompressed sidecars are negotiated and served directly.
+
+Typical use: an intranet knowledge base whose content updates frequently, without a CI release flow — `CMD ["oaspress", "serve", "--host", "0.0.0.0"]` in Docker is a docs service where edits go live on their own.
+
 ## Dev vs build/preview differences
 
 | Aspect | `oaspress dev` | `oaspress build` + `preview` |

@@ -238,12 +238,18 @@ export default {
 oaspress serve   [--config <path>] [--port <n>] [--host <addr>]   # 默认端口 4182
 ```
 
-- **启动即全量构建**：与 `oaspress build` 完全同一条管线（客户端资产 / Pagefind 索引 / llms / sitemap / 404 全部落盘），随后以静态方式分发产物（支持 `config.base` 子路径，口径同 preview）；
-- **内容实时上线**：递归监听内容目录（含 `versions` 本地版本目录），变更后防抖 200ms 自动全量增量重建（全站秒级）——内容改动无需手动重新 build / 上传；
+- **启动即全量构建**：与 `oaspress build` 完全同一条管线（客户端资产 / Pagefind 索引 / llms / sitemap / 404 / 500 全部落盘），随后以静态方式分发产物（支持 `config.base` 子路径，口径同 preview）；
+- **内容实时上线**：递归监听内容目录（含 `versions` 本地版本目录），变更后防抖 200ms 自动全量增量重建（全站秒级）——内容改动无需手动重新 build / 上传；重建进独立 staging 目录、成功后**原子切换**服务根，失败保留旧版继续服务（旧 staging 按在途流量引用计数延迟删除，慢客户端不会被截断）；
 - **失败不中断服务**：重建期错误（如临时死链）保留上一版产物继续服务，错误打印到终端；
 - **配置变更需重启**：修改 `oaspress.config.ts` 后重启进程（dev 才有配置热重载）；
-- **缓存与压缩口径**：HTML 一律 `Cache-Control: no-cache`（实时形态：任何缓存层不得隐藏新内容）；`/assets/*` 带 hash 长缓存 immutable、`/pagefind/*` 短缓存；brotli/gzip 建议前置反向代理（nginx / Caddy / Cloudflare）承担；
-- **边界如实**：内容刷新直写产物目录（非原子交换），极短窗口内理论上存在混合态——需要强一致时可前置维护页；优雅退出已内置（SIGINT / SIGTERM → 关监听与内容监听）；
+- **缓存与压缩口径**：HTML 一律 `Cache-Control: no-cache`；`/assets/*` 带 hash 长缓存 immutable、`/pagefind/*` 短缓存；产物侧 br/gzip 预压缩旁车内置（`Accept-Encoding` 协商分发），大流量仍建议前置 CDN / 反代；
+- **优雅退出已内置**：SIGINT / SIGTERM → 等在途刷新收尾、掐空闲连接、清理 staging。
+
+### 可观测性与运维面（v0.1.3）
+
+- **`/healthz` 健康检查**：`GET /healthz`（支持 HEAD，不随 base 前缀偏移）返回 200 JSON——`{ ok, name, version, uptimeSec, generation, lastRefresh: { ok, at, durationMs?, error? } }`。进程存活即 200（K8s liveness 直接可用）；内容刷新失败仍 200（服务在用上一代内容），readiness 按 `lastRefresh` 字段自判；
+- **结构化日志**：`--log-format json`（或环境变量 `OASPRESS_LOG_FORMAT`）输出单行 JSON（`{ time, level, msg, ... }`，请求访问日志含 `method / path / status / durationMs`），Loki / ClickHouse 直采；缺省 pretty 人读单行；
+- **自定义 500 页**：内容目录根放 `500.md`（title + 正文），serve 渲染失败时返回该页（构建产物同时落盘 `500.html` 供静态托管兜底）；未提供时回内置自包含错误页；
 - **测试口径**：serve 核心（真实构建管线 + 递归监听 + socket）由 Windows CI 单测覆盖；全站规模 serve e2e 列入后续批次。
 
 适用场景：内容频繁更新、没有 CI 发布流程的内网知识库 / 自托管站点——`Docker` 内 `CMD ["oaspress", "serve", "--host", "0.0.0.0"]` 即一个内容改动自动上线的文档服务。纯静态托管仍是零运维首选，两种形态可并存（编辑期用 serve 实时预览上线，定稿后走 build 静态分发）。
