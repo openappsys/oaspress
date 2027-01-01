@@ -168,12 +168,15 @@ export function collectBlogPostMeta(options: {
   const { data, body } = parseFrontmatter(source)
   const slugOverride =
     typeof data.slug === 'string' && data.slug.trim() !== '' ? data.slug.trim() : undefined
-  // 路由安全：slug 只允许单段（无 / \，非 . / ..）——防止经 slug 把产物写出 blog 目录
+  // 路由安全：slug 只允许单段（无路径 / URL / Windows 分隔符与控制字符，非 . / ..）——
+  // 防止经 slug 把产物写出 blog 目录或产出不可寻址 / 语义漂移的路由
   if (
     slugOverride !== undefined &&
-    (!/^[^/\\]+$/.test(slugOverride) || slugOverride === '.' || slugOverride === '..')
+    (!/^[^/\\?#%:*"<>|\x00-\x1f]+$/.test(slugOverride) || slugOverride === '.' || slugOverride === '..')
   ) {
-    throw new Error(`${rel}: frontmatter slug 非法（只允许单一路由段，收到：${slugOverride}）`)
+    throw new Error(
+      `${rel}: frontmatter slug 非法（只允许单一 Unicode 路由段；/ \\ ? # % : * " < > | 与控制字符不允许，收到：${slugOverride}）`,
+    )
   }
   const slug = slugOverride ?? path.basename(file, '.md')
   const title =
@@ -519,6 +522,10 @@ export async function createSiteRenderer(options: {
   // 经 includeDrafts 传入）；collector 三态共用（见模块级 collectBlogPostMeta）。
   const blogPosts: BlogPostMeta[] = []
   for (const file of files) {
+    const relFile = path.relative(contentDir, file).replace(/\\/g, '/')
+    // 根 500.md 是错误页模板（render500Html 单独读取预渲染）：不进常规页面收集——
+    // 否则会出现可索引的 /500 普通页（sitemap / llms / pagefind / .md 镜像全链穿透）
+    if (relFile === '500.md') continue
     const route = routeFromPath(contentDir, file, localeDirKeys)
     const locale = localeForRoute(locales, route)
     sourceFileByRoute.set(route, file)
@@ -1025,6 +1032,11 @@ export async function createSiteRenderer(options: {
       for (const route of [...blogIndex.listPages.keys(), ...blogIndex.tagPages.keys()]) {
         const html = await renderBlogPageHtml(route)
         const outFile = path.join(outDir, route, 'index.html')
+        // 兜底 containment：所有产物必须位于 outDir 内（路由键已做多层校验，纵深防御）
+        const containment = path.relative(outDir, outFile)
+        if (containment.startsWith('..') || path.isAbsolute(containment)) {
+          throw new Error(`blog 合成路由产物越界：${route}（解析到 outDir 外，已中止写入）`)
+        }
         await mkdir(path.dirname(outFile), { recursive: true })
         await writeFile(outFile, html, 'utf8')
       }

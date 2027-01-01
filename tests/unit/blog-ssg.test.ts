@@ -116,8 +116,7 @@ describe('blog 渲染核集成（buildSite 全管线）', () => {
     }
   }, 60_000)
 
-  it('同 locale 文件形态撞车（a.md 与 a/index.md 同路由）构建期报错列出双方', async () => {
-    const src = scaffoldSite('collision-site', {
+  it('同 locale 文件形态撞车（a.md 与 a/index.md 同路由）构建期报错列出双方', async () => {    const src = scaffoldSite('collision-site', {
       'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
       'posts/a.md': postMd('甲', '2026-01-01'),
       'posts/a/index.md': postMd('乙', '2026-01-02'),
@@ -149,5 +148,65 @@ describe('blog 渲染核集成（buildSite 全管线）', () => {
     expect(existsSync(path.join(outDir, 'posts/x/index.html'))).toBe(true)
     expect(existsSync(path.join(outDir, 'posts/index.html'))).toBe(false)
     expect(existsSync(path.join(outDir, 'rss.xml'))).toBe(false)
+  }, 60_000)
+
+  it('危险 tags（路径穿越）构建期拒绝，产物不落盘（K3.1 C1）', async () => {
+    const src = scaffoldSite('evil-tag-site', {
+      'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
+      'posts/evil.md': postMd('坏标签篇', '2026-01-01', 'tags: [../../../escape]\n'),
+    })
+    const config = normalizeUserConfig({
+      title: '坏标签站',
+      contentDir: src,
+      outDir: path.join(src, 'dist'),
+      sidebar: [{ text: '指南', items: [{ text: '首页', link: '/' }] }],
+      blog: {},
+      search: false,
+    })
+    await expect(buildSite({ config, configDir: src })).rejects.toThrow(/tags.*非法路由字符/)
+    // 即使拒绝，outDir 外也不允许出现逃逸产物
+    expect(existsSync(path.join(src, 'escape', 'index.html'))).toBe(false)
+  }, 60_000)
+
+  it('slug 含 URL 分隔符（? # %）构建期拒绝（K3.1 M3）', async () => {
+    const src = scaffoldSite('bad-slug-site', {
+      'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
+      'posts/a.md': postMd('坏 slug 篇', '2026-01-01', 'slug: a?b\n'),
+    })
+    const config = normalizeUserConfig({
+      title: '坏 slug 站',
+      contentDir: src,
+      outDir: path.join(src, 'dist'),
+      sidebar: [{ text: '指南', items: [{ text: '首页', link: '/' }] }],
+      blog: {},
+      search: false,
+    })
+    await expect(buildSite({ config, configDir: src })).rejects.toThrow(/slug 非法/)
+  }, 60_000)
+
+  it('根 500.md 只产错误页形态：无 /500 普通页、不进 sitemap（K3.1 I4）', async () => {
+    const src = scaffoldSite('500md-site', {
+      'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
+      '500.md': '---\ntitle: 服务错误\n---\n\nCUSTOM_500_ONLY\n',
+      'posts/a.md': postMd('文章甲', '2026-01-01'),
+    })
+    const config = normalizeUserConfig({
+      title: '500md站',
+      contentDir: src,
+      outDir: path.join(src, 'dist'),
+      sidebar: [{ text: '指南', items: [{ text: '首页', link: '/' }] }],
+      blog: {},
+      siteUrl: 'https://x500.example.com',
+      search: false,
+    })
+    const { outDir } = await buildSite({ config, configDir: src })
+    expect(existsSync(path.join(outDir, '500.html'))).toBe(true)
+    expect(existsSync(path.join(outDir, '500', 'index.html'))).toBe(false)
+    const sitemap = read(src, outDir, 'sitemap.xml')
+    expect(sitemap).not.toContain('https://x500.example.com/500<')
+    // 错误页本体仍含站点内容且 noindex
+    const html500 = read(src, outDir, '500.html')
+    expect(html500).toContain('CUSTOM_500_ONLY')
+    expect(html500).toContain('noindex')
   }, 60_000)
 })

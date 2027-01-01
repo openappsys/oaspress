@@ -45,7 +45,10 @@ export function parsePostDate(value: unknown, fileLabel: string): Date {
   throw new Error(`${fileLabel}: frontmatter date 缺失或非法（期望 ISO 日期字符串，收到：${received}）`)
 }
 
-/** tags 归一：字符串数组去重保序；非数组 / 含非字符串成员抛错（含文件标签）。 */
+/** 标签路由禁用字符：路径分隔（/ \）、URL 分隔符（? # %）与 Windows 保留字符（: * " < > |）及控制字符。 */
+const TAG_FORBIDDEN_RE = /[/\\?#%:*"<>|\x00-\x1f]/
+
+/** tags 归一：字符串数组去重保序；成员非字符串 / 空串 / 含禁用字符 / 为 . 或 .. → 抛错（含文件标签）。 */
 export function normalizeTags(value: unknown, fileLabel: string): string[] {
   if (!Array.isArray(value)) {
     throw new Error(`${fileLabel}: frontmatter tags 期望字符串数组，收到 ${typeof value}`)
@@ -54,6 +57,11 @@ export function normalizeTags(value: unknown, fileLabel: string): string[] {
   for (const item of value) {
     if (typeof item !== 'string' || item === '') {
       throw new Error(`${fileLabel}: frontmatter tags 期望字符串数组，收到非字符串成员（${typeof item}）`)
+    }
+    if (TAG_FORBIDDEN_RE.test(item) || item === '.' || item === '..') {
+      throw new Error(
+        `${fileLabel}: frontmatter tags 含非法路由字符（/ \\ ? # % : * " < > | 与控制字符不允许；收到：${item}）`,
+      )
     }
     if (!tags.includes(item)) tags.push(item)
   }
