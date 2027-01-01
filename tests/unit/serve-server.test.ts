@@ -123,10 +123,12 @@ describe('oaspress serve（生产级实时部署服务器）', () => {
 
 describe('oaspress serve 传输层（ETag/304、压缩协商、Range、500 页）', () => {
   let tPort: number
+  let transportHandle: ServeServerHandle
 
   beforeAll(async () => {
     tPort = await freePort()
-    handles.push(await startServeServer({ config, configDir: SRC, port: tPort }))
+    transportHandle = await startServeServer({ config, configDir: SRC, port: tPort })
+    handles.push(transportHandle)
   }, 30_000)
 
   it('HTML：强 ETag + If-None-Match 命中 → 304（无响应体，保留 no-cache 与 ETag）', async () => {
@@ -231,5 +233,49 @@ describe('oaspress serve 传输层（ETag/304、压缩协商、Range、500 页�
     expect(res.headers.get('content-type')).toContain('text/html')
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(await res.text()).toContain('500')
+  })
+})
+
+describe('oaspress serve 健康检查（/healthz）', () => {
+  let hPort: number
+  let hHandle: ServeServerHandle
+
+  beforeAll(async () => {
+    hPort = await freePort()
+    hHandle = await startServeServer({ config, configDir: SRC, port: hPort })
+    handles.push(hHandle)
+  }, 30_000)
+
+  it('GET /healthz → 200 JSON（ok/name/version/uptimeSec/generation/lastRefresh），no-store', async () => {
+    const res = await fetch(`http://127.0.0.1:${hPort}/healthz`)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    const body = (await res.json()) as Record<string, unknown>
+    expect(body.ok).toBe(true)
+    expect(body.name).toBe('oaspress-serve')
+    expect(typeof body.version).toBe('string')
+    expect(typeof body.uptimeSec).toBe('number')
+    expect(typeof body.generation).toBe('number')
+    const lastRefresh = body.lastRefresh as { ok: boolean; at: string }
+    expect(lastRefresh.ok).toBe(true)
+    expect(typeof lastRefresh.at).toBe('string')
+  })
+
+  it('HEAD /healthz → 200 无响应体；尾斜杠形态同样命中', async () => {
+    const head = await fetch(`http://127.0.0.1:${hPort}/healthz`, { method: 'HEAD' })
+    expect(head.status).toBe(200)
+    expect(await head.text()).toBe('')
+    const slash = await fetch(`http://127.0.0.1:${hPort}/healthz/`)
+    expect(slash.status).toBe(200)
+  })
+
+  it('rebuild() 后 generation 递增、lastRefresh.durationMs 记录耗时', async () => {
+    const before = ((await (await fetch(`http://127.0.0.1:${hPort}/healthz`)).json()) as Record<string, unknown>).generation as number
+    await hHandle.rebuild()
+    const after = (await (await fetch(`http://127.0.0.1:${hPort}/healthz`)).json()) as Record<string, unknown>
+    expect(after.generation as number).toBe(before + 1)
+    const lastRefresh = after.lastRefresh as { ok: boolean; durationMs?: number }
+    expect(lastRefresh.ok).toBe(true)
+    expect(typeof lastRefresh.durationMs).toBe('number')
   })
 })

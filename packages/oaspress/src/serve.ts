@@ -33,6 +33,7 @@ import { createReadStream, mkdtempSync, rmSync, statSync, watch, type FSWatcher 
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
 import type { DocsConfig } from './types.js'
@@ -44,6 +45,17 @@ import { createSiteRenderer, resolvePaths, type SiteRenderer } from './ssg.js'
 
 /** 动态 Brotli 压缩质量：5 是「压缩率 / 单核耗时」的通行平衡点（11 只用于构建期预压缩）。 */
 const BROTLI_DYNAMIC_QUALITY = 5
+
+/** 包版本号（/healthz 暴露；相对模块定位 package.json，读不到回退 'unknown' 不阻断）。 */
+const SERVE_VERSION: string = (() => {
+  try {
+    const require = createRequire(import.meta.url)
+    const manifest = require('../package.json') as { version?: unknown }
+    return typeof manifest.version === 'string' && manifest.version !== '' ? manifest.version : 'unknown'
+  } catch {
+    return 'unknown'
+  }
+})()
 
 /** 内容摘要 token（sha256 base64url 前 27 字符）——HTML ETag 组装用。 */
 function contentHashToken(content: string | Buffer): string {
@@ -229,6 +241,11 @@ export async function startServeServer(options: {
   let activeDir = ''
   let current: SiteRenderer | null = null
   let swapGeneration = 0
+  /** 最近一次内容刷新状态（/healthz 暴露；初始为启动即一次成功刷新）。 */
+  let lastRefresh: { ok: boolean; at: string; durationMs?: number; error?: string } = {
+    ok: true,
+    at: new Date().toISOString(),
+  }
   let queuedSeq = 0
   let ranSeq = 0
   /** staging 目录按创建顺序（active 为最后一个）；保留最近 2 代，更早的延迟删除。 */
@@ -370,19 +387,31 @@ export async function startServeServer(options: {
   const doRefresh = async (): Promise<void> => {
     const started = Date.now()
     const nextDir = nextStagingDir()
-    const next = await bootInto(nextDir)
-    // 原子切换：指针赋值（渲染缓存随代际号整体失效）；旧 staging 延迟删除
-    // （在途请求仍在读旧文件——2.5s 宽限后清理）
-    const prevDir = activeDir
-    activeDir = nextDir
-    current = next
-    root = nextDir
-    swapGeneration += 1
-    cache.clear()
-    console.log(`oaspress serve：内容变更已上线（staging 原子切换，${Date.now() - started}ms）`)
-    // 多代保留：保留最近 2 代（当前 + 上一代），更旧的延迟删除
-    pruneStaging()
-    later(() => removeDir(prevDir), 2500)
+    try {
+      const next = await bootInto(nextDir)
+      // 原子切换：指针赋值（渲染缓存随代际号整体失效）；旧 staging 延迟删除
+      // （在途请求仍在读旧文件——2.5s 宽限后清理）
+      const prevDir = activeDir
+      activeDir = nextDir
+      current = next
+      root = nextDir
+      swapGeneration += 1
+      cache.clear()
+      lastRefresh = { ok: true, at: new Date().toISOString(), durationMs: Date.now() - started }
+      console.log(`oaspress serve：内容变更已上线（staging 原子切换，${Date.now() - started}ms）`)
+      // 多代保留：保留最近 2 代（当前 + 上一代），更旧的延迟删除
+      pruneStaging()
+      later(() => removeDir(prevDir), 2500)
+    } catch (error) {
+      lastRefresh = {
+        ok: false,
+        at: new Date().toISOString(),
+        durationMs: Date.now() - started,
+        error: error instanceof Error ? error.message.split('\n')[0] : String(error),
+      }
+      removeDir(nextDir)
+      throw error
+    }
   }
 
   /**
@@ -463,6 +492,24 @@ export async function startServeServer(options: {
       }
       const parsed = new URL(req.url ?? '/', 'http://localhost')
       const rawPath = parsed.pathname
+      // 健康检查：探针打服务根（不随 base 前缀偏移）；进程存活即 200，
+      // 刷新失败仍 200（服务在用上一代内容），readiness 语义交给 lastRefresh 字段自判
+      if (rawPath === '/healthz' || rawPath === '/healthz/') {
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        res.setHeader('Cache-Control', 'no-store')
+        res.end(
+          JSON.stringify({
+            ok: true,
+            name: 'oaspress-serve',
+            version: SERVE_VERSION,
+            uptimeSec: Math.floor(process.uptime()),
+            generation: swapGeneration,
+            lastRefresh,
+          }),
+        )
+        return
+      }
       let pathname: string
       try {
         pathname = decodeURIComponent(rawPath)
