@@ -8,7 +8,7 @@
  * 本模块只消费「已决定是否收录」的 post 列表。
  */
 
-import type { BlogConfig, NormalizedBlogConfig, PagerLink } from './types.js'
+import type { NormalizedBlogConfig, PagerLink } from './types.js'
 import { withBase } from './base.js'
 
 /** blog 文章元数据（收集层产出，归一校验后进入本模块）。 */

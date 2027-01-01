@@ -116,7 +116,8 @@ describe('blog 渲染核集成（buildSite 全管线）', () => {
     }
   }, 60_000)
 
-  it('同 locale 文件形态撞车（a.md 与 a/index.md 同路由）构建期报错列出双方', async () => {    const src = scaffoldSite('collision-site', {
+  it('同 locale 文件形态撞车（a.md 与 a/index.md 同路由）构建期报错列出双方', async () => {
+    const src = scaffoldSite('collision-site', {
       'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
       'posts/a.md': postMd('甲', '2026-01-01'),
       'posts/a/index.md': postMd('乙', '2026-01-02'),

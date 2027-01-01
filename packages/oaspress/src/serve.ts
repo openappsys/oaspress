@@ -29,7 +29,7 @@
  *   本机回环归一 / 友好监听错误复用 preview 同口径。
  */
 
-import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'
+import { createReadStream, mkdtempSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'

@@ -174,8 +174,11 @@ test('blog dev：列表/标签/rss 可用、draft 渲染带徽标、内容热更
   const llms = await (await request.get(`${base}/llms.txt`)).text()
   expect(llms).not.toContain('DEV_POST_DRAFT')
 
-  // 根 500.md 排除（N2）：/500 不渲染、sitemap 不含
+  // 根 500.md 排除（N2）：/500 不渲染、/500.md 不暴露原文（404 + 404 页）、sitemap 不含
   expect((await request.get(`${base}/500`)).status()).toBe(404)
+  const md500 = await request.get(`${base}/500.md`)
+  expect(md500.status()).toBe(404)
+  expect(await md500.text()).not.toContain('DEV_500_MARKER')
   expect(sitemap).not.toContain('/500</loc>')
 
   // 新增文章热更（N1）：新文章进列表、有 meta 块、标签路由可用

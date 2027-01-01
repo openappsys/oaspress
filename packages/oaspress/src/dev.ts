@@ -307,14 +307,16 @@ async function createSiteViteServer(
         }
         return { posts, sorted, index, byRoute, bySource, feedPath, feedHref }
       }
-      let blogStatePromise = buildBlogState()
+      // 惰性初始：首个请求触发首次构建——初始即失败也走统一 catch 路径
+      //（该请求 500、脏标记保留、下一请求重试），绝不以未处理拒绝打崩进程
+      let blogStatePromise: Promise<DevBlogState> | null = null
       let blogStateDirty = false
       /** 内容变更 → 置脏：下一请求按需重建（单飞：期间并发请求共享同一次重建）。 */
       const invalidateBlogState = (): void => {
         blogStateDirty = true
       }
       const blogState = async (): Promise<DevBlogState> => {
-        if (blogStateDirty) {
+        if (blogStateDirty || blogStatePromise === null) {
           blogStateDirty = false
           // 重建失败保留脏标记：下一请求重试，绝不把 rejected promise 存成当前状态
           blogStatePromise = buildBlogState().catch((error: unknown) => {
@@ -554,8 +556,11 @@ async function createSiteViteServer(
                 wantsMarkdown ? pathname.replace(/\.md$/, '') : pathname,
               )
         if (!file) return null
-        // 根 500.md 是错误页模板：不渲染为普通页（与 build 同口径，/500 请求 404）
-        if (path.relative(contentDir, file).replace(/\\/g, '/') === '500.md') return null
+        // 根 500.md 是错误页模板：显式 404（不渲染为普通页、也不落入 Vite 静态回退
+        // 暴露 frontmatter 原文——与 build 同口径，/500 与 /500.md 都 404）
+        if (path.relative(contentDir, file).replace(/\\/g, '/') === '500.md') {
+          return { body: await notFoundHtml(), contentType: 'text/html', notFound: true }
+        }
         const route = blogHit !== undefined ? blogHit.route : routeFromPath(contentDir, file, localeDirKeys)
         // slug 覆写文章的文件路径路由：与 build 单 canonical 口径对齐——页面类请求 404
         //（防「本地能开、线上 404」陷阱；.md 镜像按文件路径服务不受影响），
@@ -1125,6 +1130,8 @@ async function createSiteViteServer(
           }
           const page = await renderRoute(pathname)
           if (page) {
+            // notFound 标记（如被排除的 500.md 模板请求）→ 404 状态 + 404 页
+            res.statusCode = page.notFound ? 404 : 200
             res.setHeader('Content-Type', `${page.contentType}; charset=utf-8`)
             res.setHeader('Cache-Control', 'no-store')
             res.end(page.body)
