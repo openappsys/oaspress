@@ -210,3 +210,94 @@ test('内联 module script dev：虚拟模块执行 + 热更新代码生效', as
     }
   }
 })
+
+
+test('内联 module script dev 版本页：同口径抽取回填 + barrel 门禁拒绝（H5 回归）', async ({ request }) => {
+  test.setTimeout(90_000)
+  const dir = mkdtempSync(path.join(tmpdir(), 'oaspress-inline-ver-'))
+  const files: Record<string, string> = {
+    'oaspress.config.ts': [
+      'export default {',
+      "  title: 'inline-ver',",
+      "  lang: 'zh-CN',",
+      '  search: false,',
+      "  contentDir: './content',",
+      "  sidebar: [{ text: 'Guide', items: [{ text: '首页', link: '/' }] }],",
+      '  versions: {',
+      "    items: [{ label: 'v0.1', prefix: 'v0-1', dir: './versions/v0-1' }],",
+      '  },',
+      '}',
+    ].join('\n'),
+    'content/index.md': '---\ntitle: 首页\n---\n\n当前版首页。\n',
+    'content/assets/helper.ts': "export const flag = (v: string): string => `VER_${v}_OK`\n",
+    'versions/v0-1/index.md': [
+      '---',
+      'title: v0.1 首页',
+      '---',
+      '',
+      '<p id="v">等待</p>',
+      '',
+      '<script type="module">',
+      "import { flag } from '/assets/helper.ts'",
+      "document.querySelector('#v')!.textContent = flag('OLD')",
+      '</script>',
+    ].join('\n'),
+    'versions/v0-1/bad.md': [
+      '---',
+      'title: 门禁页',
+      '---',
+      '',
+      '<script type="module">',
+      "import '@oas-ui/ui'",
+      '</script>',
+    ].join('\n'),
+  }
+  for (const [rel, content] of Object.entries(files)) {
+    const full = path.join(dir, rel)
+    mkdirSync(path.dirname(full), { recursive: true })
+    writeFileSync(full, content, 'utf8')
+  }
+  const port = await freePort()
+  const base = `http://127.0.0.1:${port}`
+  const child = spawn(process.execPath, [CLI, 'dev', '--port', String(port), '--host', '127.0.0.1'], {
+    cwd: dir,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  try {
+    await expect
+      .poll(
+        async () => {
+          try {
+            return (await request.get(`${base}/`)).status()
+          } catch {
+            return 0
+          }
+        },
+        { intervals: [300, 600], timeout: 45_000 },
+      )
+      .toBe(200)
+    // 版本页同口径抽取回填（外链真实文件 + ?v= 指纹，无原始 TS 残留）
+    const verHtml = await (await request.get(`${base}/v0-1/`)).text()
+    const verUrl = verHtml.match(/src="([^"]*oaspress-inline[^"]*)"/)?.[1]
+    expect(verUrl, '版本页应回填内联 script 文件地址').toBeTruthy()
+    const verMod = await request.get(new URL(verUrl!, `${base}/`).toString())
+    expect(verMod.status()).toBe(200)
+    const verModBody = await verMod.text()
+    expect(verModBody).toContain('OLD')
+    expect(verModBody).not.toContain("!.")
+    // 版本页 barrel 门禁与主站同口径拒绝（500 + 错误定位）
+    const badRes = await request.get(`${base}/v0-1/bad`)
+    expect(badRes.status(), '版本页 barrel 导入应 500').toBe(500)
+    expect(await badRes.text()).toContain('全量入口导入')
+  } finally {
+    await cleanupChild(child)
+    for (let i = 0; i < 5; i += 1) {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+        break
+      } catch {
+        await new Promise((r) => setTimeout(r, 500))
+      }
+    }
+  }
+})

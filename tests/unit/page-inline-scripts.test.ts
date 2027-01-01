@@ -190,3 +190,62 @@ describe('extractInlineModuleScripts 评审加固（H2/H3/H4/M3/M4）', () => {
     expect(result.scripts[0]!.code).toContain('真')
   })
 })
+
+
+describe('extractInlineModuleScripts 复审加固（H2 残留变体）', () => {
+  it('5+/Tab 缩进代码行的 script 不抽取', () => {
+    const cases = [
+      '段落。\n\n        <script type="module">deep8</script>\n\n<script type="module">真</script>',
+      '段落。\n\n\t<script type="module">tabbed</script>\n\n<script type="module">真</script>',
+    ]
+    for (const src of cases) {
+      const result = extractInlineModuleScripts(src)
+      expect(result.scripts, src.slice(0, 30)).toHaveLength(1)
+      expect(result.scripts[0]!.code).toContain('真')
+    }
+  })
+
+  it('多反引号行内代码（``x``）不抽取，内容区间整体 mask', () => {
+    const src = '示例：``<script type="module">x</script>`` 用法。\n\n<script type="module">真</script>'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('真')
+    expect(result.source).toContain('<script type="module">x</script>')
+  })
+
+  it('跨行行内代码不抽取（等长反引号跑跨行配对）', () => {
+    const src = '开头 `<code>\n<script type="module">跨行</script>\n</code>` 结尾。\n\n<script type="module">真</script>'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('真')
+  })
+
+  it('blockquote 内的围栏与缩进代码不抽取', () => {
+    const fence = ['> ```', '> <script type="module">qfence</script>', '> ```', '', '<script type="module">真</script>'].join('\n')
+    const indented = ['>     <script type="module">qindent</script>', '', '<script type="module">真</script>'].join('\n')
+    for (const src of [fence, indented]) {
+      const result = extractInlineModuleScripts(src)
+      expect(result.scripts, src.slice(0, 20)).toHaveLength(1)
+      expect(result.scripts[0]!.code).toContain('真')
+    }
+  })
+
+  it('相邻两个 pre 块（无间隔行）内的 script 都不抽取（无 lastIndex 状态污染）', () => {
+    const src = [
+      '<pre><script type="module">a</script></pre>',
+      '<pre><script type="module">b</script></pre>',
+      '',
+      '<script type="module">真</script>',
+    ].join('\n')
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('真')
+  })
+
+  it('围栏闭合行带 info 串不闭合（```js 不关闭 ``` 围栏）', () => {
+    const src = ['```', '```js', '<script type="module">x</script>', '```', '', '<script type="module">真</script>'].join('\n')
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('真')
+  })
+})

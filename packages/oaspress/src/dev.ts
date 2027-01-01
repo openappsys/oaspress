@@ -35,6 +35,46 @@ import { buildPager, renderLayout, type LayoutInput, type PageAssets } from './l
 import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } from './i18n.js'
 import { extractInlineModuleScripts, inlineKeyFor, inlineScriptPlaceholder } from './page-inline-scripts.js'
 import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles, collectBlogPostMeta, assertInlineScriptImports } from './ssg.js'
+
+/**
+ * dev 内联 module script 抽取（主站页与版本页共用）：占位过境渲染，抽取代码写
+ * node_modules/.oaspress-inline 真实文件走 Vite 全管线；返回回填所需 URL + 内容
+ * 指纹（?v= 换内容换模块 key 强制重变换——node_modules 不在 Vite watcher 内）。
+ */
+async function extractInlineDevFiles(
+  route: string,
+  source: string,
+  contentDir: string,
+  allowBarrelImport: boolean,
+): Promise<{ source: string; files: Array<{ url: string; stamp: string }> }> {
+  const inlineExtraction = extractInlineModuleScripts(source)
+  const files: Array<{ url: string; stamp: string }> = []
+  for (const script of inlineExtraction.scripts) {
+    assertInlineScriptImports(script.code, `页面 ${route} 的内联 module script`, allowBarrelImport)
+    const fileName = inlineKeyFor(route, script.index)
+    const inlineDir = path.join(contentDir, 'node_modules', '.oaspress-inline')
+    await mkdir(inlineDir, { recursive: true })
+    await writeFile(path.join(inlineDir, fileName), script.code, 'utf8')
+    const stamp = createHash('sha256').update(script.code).digest('base64url').slice(0, 10)
+    files.push({ url: `/node_modules/.oaspress-inline/${fileName}`, stamp })
+  }
+  return { source: inlineExtraction.source, files }
+}
+
+/** 占位回填：inlineScriptPlaceholder(i) → 外链 module script（与 build 同语义）。 */
+function backfillInlineDevScripts(
+  html: string,
+  files: Array<{ url: string; stamp: string }>,
+  base: string | undefined,
+): string {
+  let bodyHtml = html
+  files.forEach(({ url, stamp }, i) => {
+    bodyHtml = bodyHtml
+      .split(inlineScriptPlaceholder(i))
+      .join(`<script type="module" src="${withBase(base, `${url}?v=${stamp}`)}"></script>`)
+  })
+  return bodyHtml
+}
 import {
   assertUniqueRoutes,
   blogDateOrderedPager,
@@ -473,10 +513,19 @@ async function createSiteViteServer(
           // per-page env：markdown 页贯穿管线（插件 markdownIt 置标存活到渲染后），
           // .html 页空 env（插件置标不发生，pageHead 按「无标记」口径不注入）
           const pageEnv: Record<string, unknown> = {}
+          // md 内联 module script 与主站页同口径：抽取 + 门禁 + 占位回填（H5）
+          let inlineDevFiles: Array<{ url: string; stamp: string }> = []
           if (file.endsWith('.html')) {
             page = renderCustomHtmlPage(await readFile(file, 'utf8'), route, versionConfig, locale)
           } else {
-            page = pipeline.render(await readFile(file, 'utf8'), route, locale, pageEnv)
+            const extracted = await extractInlineDevFiles(
+              route,
+              await readFile(file, 'utf8'),
+              contentDir,
+              config.allowBarrelImport === true,
+            )
+            inlineDevFiles = extracted.files
+            page = pipeline.render(extracted.source, route, locale, pageEnv)
           }
           const assets: PageAssets = devPageAssets()
           const pluginCtx: OaspressPluginContext = { config, configDir: ctx.configDir, route }
@@ -506,7 +555,11 @@ async function createSiteViteServer(
             config.plugins,
             pluginCtx,
           )
-          return { body: html, contentType: 'text/html', notFound: false }
+          return {
+            body: backfillInlineDevScripts(html, inlineDevFiles, config.base),
+            contentType: 'text/html',
+            notFound: false,
+          }
         }
         // blog 合成页（列表 / 分页 / 标签）：无源文件生成路由，404 同款生成页模式
         if (bs.index !== undefined) {
@@ -592,22 +645,14 @@ async function createSiteViteServer(
         if (file.endsWith('.html')) {
           page = renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
         } else {
-          const source = await readFile(file, 'utf8')
-          const inlineExtraction = extractInlineModuleScripts(source)
-          for (const script of inlineExtraction.scripts) {
-            assertInlineScriptImports(
-              script.code,
-              `页面 ${route} 的内联 module script`,
-              config.allowBarrelImport === true,
-            )
-            const fileName = inlineKeyFor(route, script.index)
-            const inlineDir = path.join(contentDir, 'node_modules', '.oaspress-inline')
-            await mkdir(inlineDir, { recursive: true })
-            await writeFile(path.join(inlineDir, fileName), script.code, 'utf8')
-            const stamp = createHash('sha256').update(script.code).digest('base64url').slice(0, 10)
-            inlineDevFiles.push({ url: `/node_modules/.oaspress-inline/${fileName}`, stamp })
-          }
-          page = pipeline.render(inlineExtraction.source, route, locale, pageEnv)
+          const extracted = await extractInlineDevFiles(
+            route,
+            await readFile(file, 'utf8'),
+            contentDir,
+            config.allowBarrelImport === true,
+          )
+          inlineDevFiles = extracted.files
+          page = pipeline.render(extracted.source, route, locale, pageEnv)
         }
         // blog 文章页（dev 含草稿渲染）：meta 块 + 日期序上下页（共享实现）+ 草稿 noindex
         const blogMeta = bs.byRoute.get(route)
@@ -652,14 +697,7 @@ async function createSiteViteServer(
         )
         // 内联 module script 占位回填：node_modules/.oaspress-inline 真实文件地址
         // （SPA 重执行由 reviveScripts 承载，与 build 同语义）
-        let bodyHtml = html
-        if (inlineDevFiles.length > 0) {
-          inlineDevFiles.forEach(({ url, stamp }, i) => {
-            bodyHtml = bodyHtml
-              .split(inlineScriptPlaceholder(i))
-              .join(`<script type="module" src="${withBase(config.base, `${url}?v=${stamp}`)}"></script>`)
-          })
-        }
+        const bodyHtml = backfillInlineDevScripts(html, inlineDevFiles, config.base)
         return { body: bodyHtml, contentType: 'text/html', notFound: false }
       }
 

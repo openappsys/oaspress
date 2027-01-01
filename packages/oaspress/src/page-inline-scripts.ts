@@ -85,15 +85,20 @@ export function createInlineScriptsPlugin(registry: ReadonlyMap<string, string>)
   }
 }
 
-/** 代码围栏行（至多 3 前导空格 + 3+ 反引号/波浪号）。 */
-const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})/
-/** 缩进代码行（4+ 前导空格；保守 mask——列表内缩进脚本不抽取，宁可漏不可错吞）。 */
-const INDENTED_CODE_RE = /^ {4}\S/
+/** 代码围栏行（至多 3 前导空格 + 3+ 反引号/波浪号 + 任意 info 串）。 */
+const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
+/** 闭合围栏行：围栏串后仅允许空白（info string 只属开启行，CommonMark 口径）。 */
+const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})\s*$/
+/** 缩进代码行（4+ 空格或制表符；保守 mask——宁可漏抽不可错吞；blockquote 前缀剥除后判定）。 */
+const INDENTED_CODE_RE = /^(?: {4,}|\t)\S/
+/** blockquote 行首前缀（≤3 空格 + > + 至多一个空格）。 */
+const BLOCKQUOTE_PREFIX_RE = /^ {0,3}>[ \t]?/
 /** demo 开/闭（行内出现即认）。 */
 const DEMO_OPEN_RE = /<oaspress-demo\b/g
 const DEMO_CLOSE_RE = /<\/oaspress-demo>/g
-const PRE_OPEN_RE = /<pre\b[^>]*>/gi
-const PRE_CLOSE_RE = /<\/pre>/gi
+/** pre 开/闭（非全局——.test 不受 lastIndex 状态污染）。 */
+const PRE_OPEN_RE = /<pre\b[^>]*>/i
+const PRE_CLOSE_RE = /<\/pre>/i
 const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g
 const SCRIPT_OPEN_RE = /<script\b/i
 const SCRIPT_CLOSE_RE = /<\/script\s*>/gi
@@ -175,6 +180,38 @@ function findTagEnd(text: string, from: number): number {
   return -1
 }
 
+/** 行内代码遮蔽：CommonMark 口径——反引号按「等长跑」配对，可跨行。 */
+function inlineCodeRanges(source: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = []
+  // 收集全部反引号跑（起点 + 长度）
+  const runs: Array<{ start: number; len: number }> = []
+  let i = 0
+  while (i < source.length) {
+    if (source[i] !== '`') {
+      i += 1
+      continue
+    }
+    let j = i
+    while (j < source.length && source[j] === '`') j += 1
+    runs.push({ start: i, len: j - i })
+    i = j
+  }
+  // 配对：一个跑若其后存在等长跑，则二者配对（中间区间即代码段，含跨行）
+  const consumed = new Set<number>()
+  for (let a = 0; a < runs.length; a += 1) {
+    if (consumed.has(a)) continue
+    for (let b = a + 1; b < runs.length; b += 1) {
+      if (consumed.has(b)) continue
+      if (runs[b]!.len !== runs[a]!.len) continue
+      consumed.add(a)
+      consumed.add(b)
+      ranges.push([runs[a]!.start, runs[b]!.start + runs[b]!.len])
+      break
+    }
+  }
+  return ranges
+}
+
 /** 计算「跳过区间」（升序合并后统一判定）。 */
 function maskedRanges(source: string): Array<[number, number]> {
   const ranges: Array<[number, number]> = []
@@ -194,29 +231,21 @@ function maskedRanges(source: string): Array<[number, number]> {
   let demoStart = 0
   let inPre = false
   let preStart = 0
-  /** 行内代码遮蔽：反引号奇偶粗判（同 demo-source 策略），记录行内区间。 */
-  const inlineCodeRanges: Array<[number, number]> = []
   for (const line of lines) {
     const lineStart = offset
     const lineEnd = offset + line.length
     offset = lineEnd + 1
-    // 行内代码奇偶粗判（该行内成对反引号区间）
-    let ticks = 0
-    let tickStart = -1
-    for (let i = 0; i < line.length; i += 1) {
-      if (line[i] !== '`') continue
-      ticks += 1
-      if (ticks % 2 === 1) {
-        tickStart = i
-      } else if (tickStart >= 0) {
-        inlineCodeRanges.push([lineStart + tickStart, lineStart + i + 1])
-        tickStart = -1
-      }
-    }
-    const fenceMatch = line.match(FENCE_LINE_RE)
+    // blockquote 前缀剥除后判定（`> ``` / >     code` 同口径）
+    const stripped = line.replace(BLOCKQUOTE_PREFIX_RE, '')
+    const fenceMatch = stripped.match(FENCE_LINE_RE)
     if (fenceMarker !== '') {
-      // 围栏内：闭合须同字符且长度 ≥ 开启长度
-      if (fenceMatch !== null && fenceMatch[1]![0] === fenceMarker[0] && fenceMatch[1]!.length >= fenceMarker.length) {
+      // 围栏内：闭合须同字符、长度 ≥ 开启、且闭合行围栏串后仅允许空白
+      if (
+        FENCE_CLOSE_RE.test(stripped) &&
+        fenceMatch !== null &&
+        fenceMatch[1]![0] === fenceMarker[0] &&
+        fenceMatch[1]!.length >= fenceMarker.length
+      ) {
         ranges.push([fenceStart, lineEnd])
         fenceMarker = ''
       }
@@ -227,14 +256,14 @@ function maskedRanges(source: string): Array<[number, number]> {
       fenceStart = lineStart
       continue
     }
-    if (INDENTED_CODE_RE.test(line)) {
+    if (INDENTED_CODE_RE.test(stripped)) {
       // 缩进代码行整体 mask（保守——宁可漏抽不可错吞；列表内缩进行不抽取，文档口径）
       ranges.push([lineStart, lineEnd])
       continue
     }
     // pre 块
     if (inPre) {
-      const close = line.match(PRE_CLOSE_RE)
+      const close = PRE_CLOSE_RE.test(line)
       if (close) {
         ranges.push([preStart, lineEnd])
         inPre = false
@@ -242,8 +271,7 @@ function maskedRanges(source: string): Array<[number, number]> {
       continue
     }
     if (PRE_OPEN_RE.test(line)) {
-      const close = line.match(PRE_CLOSE_RE)
-      if (close) {
+      if (PRE_CLOSE_RE.test(line)) {
         ranges.push([lineStart, lineEnd]) // 同行开闭
       } else {
         inPre = true
@@ -263,7 +291,7 @@ function maskedRanges(source: string): Array<[number, number]> {
   if (fenceMarker !== '') ranges.push([fenceStart, source.length])
   if (demoDepth > 0) ranges.push([demoStart, source.length])
   if (inPre) ranges.push([preStart, source.length])
-  ranges.push(...inlineCodeRanges)
+  ranges.push(...inlineCodeRanges(source))
   ranges.sort((a, b) => a[0] - b[0])
   // 合并重叠
   const merged: Array<[number, number]> = []
