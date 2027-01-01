@@ -7,11 +7,15 @@ import { describe, expect, it } from 'vitest'
 import {
   assertUniqueSlugs,
   blogRoutesFor,
+  buildBlogIndex,
+  buildBlogListBody,
+  buildBlogTagBody,
   buildRssFeed,
   localePrefix,
   normalizeTags,
   paginate,
   parsePostDate,
+  plainExcerpt,
   type BlogPostMeta,
 } from '../../packages/oaspress/src/blog.js'
 
@@ -246,5 +250,76 @@ describe('buildRssFeed', () => {
     expect(xml).not.toContain('<item>')
     expect(xml).not.toContain('lastBuildDate')
     expect(xml.trim().endsWith('</rss>')).toBe(true)
+  })
+})
+describe('buildBlogListBody / buildBlogTagBody 结构与分页导航', () => {
+  const manyPosts = Array.from({ length: 25 }, (_, i) =>
+    post({ route: `/posts/p${i}`, slug: `p${i}`, title: `第${i}篇` }),
+  )
+  const paged = (current: number) => {
+    const pages = paginate(manyPosts, 10)
+    return buildBlogListBody({
+      posts: pages[current - 1]!,
+      current,
+      total: pages.length,
+      base: '/posts',
+      locale: 'root',
+    })
+  }
+
+  it('卡片语义：标题链接 / <time datetime> / 摘要 / 标签徽标', () => {
+    const body = buildBlogListBody({
+      posts: [post({ description: '摘要文字', tags: ['note'] })],
+      current: 1,
+      total: 1,
+      base: '/posts',
+      locale: 'root',
+    })
+    expect(body).toContain('<a href="/posts/a/">A</a>')
+    expect(body).toContain('<time datetime="2026-01-01">2026-01-01</time>')
+    expect(body).toContain('摘要文字')
+    expect(body).toContain('class="blog-tag"')
+  })
+
+  it('第 1 页：有 rel=next 无 rel=prev；aria-current 落当前页码', () => {
+    const body = paged(1)
+    expect(body).toContain('rel="next"')
+    expect(body).not.toContain('rel="prev"')
+    expect(body).toContain('aria-current="page">1</span>')
+    expect(body).toContain('href="/posts/page/2"')
+  })
+
+  it('中间页：prev / next 并存，页码链齐全', () => {
+    const body = paged(2)
+    expect(body).toContain('rel="prev"')
+    expect(body).toContain('rel="next"')
+    expect(body).toContain('href="/posts"')
+    expect(body).toContain('href="/posts/page/3"')
+  })
+
+  it('末页：有 rel=prev 无 rel=next', () => {
+    const body = paged(3)
+    expect(body).toContain('rel="prev"')
+    expect(body).not.toContain('rel="next"')
+  })
+
+  it('单页列表不产分页导航', () => {
+    const body = buildBlogListBody({ posts: [post()], current: 1, total: 1, base: '/posts', locale: 'root' })
+    expect(body).not.toContain('blog-pagination')
+  })
+
+  it('标签页 h1 为 tag 原文且含该标签文章卡片', () => {
+    const body = buildBlogTagBody([post({ title: '带标签篇' })], '发布', '/posts')
+    expect(body).toContain('<h1 class="blog-tag-title">发布</h1>')
+    expect(body).toContain('带标签篇')
+  })
+
+  it('plainExcerpt：去 frontmatter / 跳过标题行 / 去 markdown 记号 / 截断', () => {
+    const source = '---\ntitle: x\n---\n\n# 大标题\n\n首段 **加粗** 与 [链接](/x) 与 `代码`。\n\n次段。\n'
+    expect(plainExcerpt(source)).toBe('首段 加粗 与 链接 与 代码。')
+    const long = '汉'.repeat(400)
+    const excerpt = plainExcerpt(`---\nt: 1\n---\n\n${long}`)
+    expect(Array.from(excerpt).length).toBe(301)
+    expect(excerpt.endsWith('…')).toBe(true)
   })
 })
