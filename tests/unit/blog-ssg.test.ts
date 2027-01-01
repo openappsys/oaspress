@@ -88,7 +88,7 @@ describe('blog 渲染核集成（buildSite 全管线）', () => {
     const sitemap = read(src, outDir, 'sitemap.xml')
     expect(sitemap).toContain('https://blog.example.com/posts/a</loc>')
     expect(sitemap).toContain('https://blog.example.com/posts</loc>')
-    expect(sitemap).toContain('https://blog.example.com/posts/tags/发布</loc>')
+    expect(sitemap).toContain('https://blog.example.com/posts/tags/%E5%8F%91%E5%B8%83</loc>')
     expect(sitemap).not.toContain('/posts/c</loc>')
     expect(sitemap).not.toContain('/posts/page/2')
 

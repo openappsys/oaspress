@@ -492,8 +492,14 @@ export async function createSiteRenderer(options: {
   /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
   config: ResolvedDocsConfig
   configDir: string
+  /**
+   * 告警出口（可选）：serve 传入结构化 logger，保证「全行 JSON」采集契约不被
+   * 裸 console.warn 纯文本打破；缺省回退 console.warn（build CLI 人读形态）。
+   */
+  logger?: { warn(message: string): void }
 }): Promise<SiteRenderer> {
   const { config, configDir } = options
+  const warn = options.logger?.warn ?? ((message: string) => console.warn(message))
   const { contentDir, outDir } = resolvePaths(config, configDir)
   const { locales, localeDirKeys } = resolveLocales(config)
 
@@ -547,11 +553,28 @@ export async function createSiteRenderer(options: {
   const blogPosts: BlogPostMeta[] = []
   /** route → md 内联 module script 抽取结果（构建期打包后回填产物地址；dev 侧自行处理）。 */
   const inlineScriptsByRoute = new Map<string, ExtractedInlineScript[]>()
+  /** 站点自定义 500 错误页（contentDir 根 500.md 管线预渲染；写坏 / 不存在 → undefined 回内置页）。 */
+  let page500: { rendered: RenderedPage; env: Record<string, unknown> } | undefined
   for (const file of files) {
     const relFile = path.relative(contentDir, file).replace(/\\/g, '/')
-    // 根 500.md 是错误页模板（render500Html 单独读取预渲染）：不进常规页面收集——
-    // 否则会出现可索引的 /500 普通页（sitemap / llms / pagefind / .md 镜像全链穿透）
-    if (relFile === '500.md') continue
+    // 根 500.md 是错误页模板：不进常规页面收集（sitemap / llms / pagefind / .md
+    // 镜像全链不穿透），但内联 module script 与页面脚本 src 与常规页**同口径**
+    // 抽取 / 门禁 / 打包回填（route '/500'）——否则 500.html 直出原始内联脚本
+    //（CSP 不兼容、依赖不打包、门禁绕过）；渲染失败不阻断站点——兜底链回内置页
+    if (relFile === '500.md') {
+      const source500 = mdSources.get(file) ?? ''
+      const inline500 = extractInlineModuleScripts(source500)
+      if (inline500.scripts.length > 0) {
+        inlineScriptsByRoute.set('/500', inline500.scripts)
+      }
+      const env500: Record<string, unknown> = {}
+      try {
+        page500 = { rendered: pipeline.render(inline500.source, '/500', locales[0]!, env500), env: env500 }
+      } catch {
+        page500 = undefined
+      }
+      continue
+    }
     const route = routeFromPath(contentDir, file, localeDirKeys)
     const locale = localeForRoute(locales, route)
     sourceFileByRoute.set(route, file)
@@ -674,8 +697,12 @@ export async function createSiteRenderer(options: {
   }
 
   // 页面级模块脚本：所有页面渲染完成后收集（内容根绝对路径 src 且文件存在），
-  // 与客户端入口同样过全量导入门禁，再作为并列入口参与打包
-  const pageScripts = await collectPageScripts(pages, contentDir)
+  // 与客户端入口同样过全量导入门禁，再作为并列入口参与打包。
+  // 500 错误页（存在时）同口径参与收集——其 <script src> 一并改写打包。
+  const pageScripts = await collectPageScripts(
+    page500 !== undefined ? [...pages, { route: '/500', rendered: page500.rendered }] : pages,
+    contentDir,
+  )
   for (const file of pageScripts.bySrc.values()) {
     await assertSubpathImports(file, config.allowBarrelImport === true)
   }
@@ -813,8 +840,12 @@ export async function createSiteRenderer(options: {
   // 按页改写 bodyHtml 里的页面脚本 src 为构建产物路径（配置 base 时为带前缀的
   // 根绝对地址，否则页面相对，与客户端脚本同策略）；
   // 标签边界感知：只改写真实 script 开标签内 src 值恰为收集 src 的出现（保留原引号
-  // 样式），注释与展示文本（转义过的写法）不动，未收录的绝对 src 原样保留
-  for (const page of pages) {
+  // 样式），注释与展示文本（转义过的写法）不动，未收录的绝对 src 原样保留。
+  // 500 错误页（存在时）同管线改写（route '/500'）。
+  for (const page of [
+    ...pages,
+    ...(page500 !== undefined ? [{ route: '/500', rendered: page500.rendered }] : []),
+  ]) {
     const rel = relPrefix(page.route)
     const scriptUrl = (file: string): string =>
       config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
@@ -997,35 +1028,35 @@ export async function createSiteRenderer(options: {
     return html404
   }
 
-  // 500 页：站点 contentDir 根 `500.md` 存在则走管线预渲染（per staging 代际缓存），
-  // 缺省内置自包含页；渲染本身失败（500.md 写坏等）回内置页——兜底链绝不递归失败
+  // 500 页：站点 contentDir 根 `500.md` 收集期已管线预渲染（含内联 script 抽取与
+  // 页面脚本 src 改写，route '/500'），此处只做 layout 组装；缺省内置自包含页；
+  // 组装本身失败（插件钩子等）回内置页——兜底链绝不递归失败
   let html500Cache: string | null = null
   const render500Html = async (): Promise<string> => {
     if (html500Cache !== null) return html500Cache
-    const file500 = path.join(contentDir, '500.md')
-    if (!existsSync(file500)) {
+    if (page500 === undefined) {
       html500Cache = INTERNAL_ERROR_HTML
       return html500Cache
     }
     try {
       const clientEntry = clientEntryOf()
       const rootLocale = locales[0]!
-      const env500: Record<string, unknown> = {}
-      const page500 = pipeline.render(await readFile(file500, 'utf8'), '/500', rootLocale, env500)
       const rel = relPrefix('/')
       const assetUrl500 = (file: string): string =>
         config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
+      // 页面脚本 / 内联 script 抽取的 css 并入（与客户端 css 去重，同常规页口径）
+      const pageStyles500 = [...new Set([...(clientEntry.css ?? []), ...(pageScriptCssByRoute.get('/500') ?? [])])]
       const pluginCtx500 = { config, configDir, route: '/500' }
       const extraHead500 = await runTransformHeadHooks(config.plugins, pluginCtx500)
       html500Cache = await runTransformHtmlHooks(
         renderLayout({
-          ...page500,
+          ...page500.rendered,
           // route '/'（覆盖管线路由 '/500'）：同 404 口径——面包屑恒空（500 页不在站点层级里）
           route: '/',
           config,
           assets: {
             scripts: [assetUrl500(clientEntry.file)],
-            styles: (clientEntry.css ?? []).map((css) => assetUrl500(css)),
+            styles: pageStyles500.map((css) => assetUrl500(css)),
           },
           pager: { prev: null, next: null },
           localeRoutes,
@@ -1035,7 +1066,7 @@ export async function createSiteRenderer(options: {
           searchReady: config.search !== false,
           versionDropdown: versionDropdownFor('/500'),
           pluginHead,
-          pluginPageHead: collectPluginPageHead(config.plugins, env500),
+          pluginPageHead: collectPluginPageHead(config.plugins, page500.env),
           extraHead: extraHead500,
         }),
         config.plugins,
@@ -1165,7 +1196,7 @@ export async function createSiteRenderer(options: {
   //    siteUrl 缺省时跳过并告警（item 绝对链接依赖 siteUrl，与 sitemap 同口径）──
   if (blogIndex !== undefined && config.blog?.rss === true) {
     if (siteUrl === undefined) {
-      console.warn('oaspress blog：siteUrl 未配置，跳过 RSS feed 产出（配置 siteUrl 后可用）')
+      warn('oaspress blog：siteUrl 未配置，跳过 RSS feed 产出（配置 siteUrl 后可用）')
     } else {
       // 每 locale 全部已发布文章（listPages 是 sorted posts 的分区，flatMap 即全量）
       const postsByLocale = new Map<string, BlogPostMeta[]>()

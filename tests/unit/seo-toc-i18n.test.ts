@@ -32,12 +32,14 @@ describe('escapeXml / toJsonLdText', () => {
 
 describe('buildSitemapXml / buildRobotsTxt', () => {
   it('路由去重排序、<loc> 拼接 siteUrl、特殊字符转义', () => {
-    const xml = buildSitemapXml(['/b', '/a', '/b', '/x?y=1&z=2'], 'https://docs.example.com')
+    const xml = buildSitemapXml(['/b', '/a', '/b', '/x?y=1&z=2', '/tags/发布'], 'https://docs.example.com')
     const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])
     expect(locs).toEqual([
       'https://docs.example.com/a',
       'https://docs.example.com/b',
-      'https://docs.example.com/x?y=1&amp;z=2',
+      'https://docs.example.com/tags/%E5%8F%91%E5%B8%83',
+      // 路由段百分号编码（绝对 URL 出口合 RFC 3986；含 ? & 的段同样编码，route 键本就不带查询串）
+      'https://docs.example.com/x%3Fy%3D1%26z%3D2',
     ])
     expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true)
     expect(xml.trimEnd().endsWith('</urlset>')).toBe(true)

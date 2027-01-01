@@ -80,8 +80,9 @@ export function createLogger(format: ServeLogFormat): ServeLogger {
         : Object.fromEntries(Object.entries(attrs).filter(([key]) => !LOG_RESERVED_KEYS.has(key)))
     if (format === 'json') {
       const line = JSON.stringify({ time: new Date().toISOString(), level, msg, ...safeAttrs })
-      if (level === 'error') console.error(line)
-      else console.log(line)
+      // 全级别统一 stdout：「全行 JSON」采集契约（pino 惯例）——error 也走
+      // stdout，单流采集（只抓 stdout）不丢日志、不混入非 JSON 文本
+      console.log(line)
       return
     }
     const suffix =
@@ -417,7 +418,7 @@ export async function startServeServer(options: {
     }
     if (dir === activeDir) throw new Error(`staging 目录 ${dir} 正在服务，禁止清空重建`)
     removeDir(dir)
-    const renderer = await createSiteRenderer({ config: { ...config, outDir: dir }, configDir })
+    const renderer = await createSiteRenderer({ config: { ...config, outDir: dir }, configDir, logger })
     // 资产随刷新无条件重建（全站 Vite 构建秒级——每个 staging 自包含全量产物，
     // 语言/脚本集合变化由 structuralSignature 反映，保守起见不复用任何旧资产）
     await renderer.buildAssets()
@@ -769,15 +770,18 @@ export async function startServeServer(options: {
         return
       }
       // 流式分发：在途流按请求时点的服务根计数（close / error / 客户端断开均释放），
-      // 删除调度据此感知——慢客户端不再被固定 2.5s 窗口截断
+      // 删除调度据此感知——慢客户端不再被固定 2.5s 窗口截断。
+      // 客户端中断（res 'close'）必须销毁源流：pipe 不会自动 destroy 源 ReadStream，
+      // 不销毁则源流挂起、计数永不归零，staging 目录泄漏（Windows 下 fd 锁连 60s
+      // 强制删除也回收不了）；releaseStream 以 Set 语义天然幂等
       const streamFile = (target: string, range?: { start: number; end: number }): void => {
         const token = acquireStream(servedRoot)
         const stream = createReadStream(target, range ?? undefined)
         stream.on('close', () => releaseStream(servedRoot, token))
         stream.on('error', () => {
-          releaseStream(servedRoot, token)
           if (!res.writableEnded) res.destroy()
         })
+        res.on('close', () => stream.destroy())
         stream.pipe(res)
       }
       // Range：单区间 206 / 416；与压缩旁车互斥（分段语义针对原文件字节）。

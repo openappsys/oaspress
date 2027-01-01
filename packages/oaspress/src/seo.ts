@@ -4,7 +4,7 @@
  * llms.txt / llms-full.txt。全部纯函数，build（写静态文件）与 dev（动态中间件）共用。
  */
 
-import { withBase } from './base.js'
+import { withBase, encodeRoutePath } from './base.js'
 import { parseFrontmatter } from './markdown.js'
 import type { DocsConfig, SidebarGroup } from './types.js'
 
@@ -15,10 +15,12 @@ export function normalizeSiteUrl(siteUrl: string): string {
 
 /** 站点根 + 路由 → 绝对 URL（route 以 / 开头；根路由得到 `{siteUrl}/`）。
  * `base` 为子路径部署前缀（可选）：先给 route 套前缀再拼 siteUrl，
- * 保证 canonical / og:url 拼出 `https://x.com/oaspress/guide` 形态而不出现双斜杠。 */
+ * 保证 canonical / og:url 拼出 `https://x.com/oaspress/guide` 形态而不出现双斜杠。
+ * 路由段按 encodeRoutePath 百分号编码（Unicode / 空格 slug 与 tag 的绝对 URL
+ * 出口合 RFC 3986；内部 href 在生成处已编码，同源不双编）。 */
 export function absolutePageUrl(siteUrl: string, route: string, base?: string): string {
   const root = normalizeSiteUrl(siteUrl)
-  const target = withBase(base, route)
+  const target = withBase(base, encodeRoutePath(route))
   return target === '/' ? `${root}/` : `${root}${target}`
 }
 

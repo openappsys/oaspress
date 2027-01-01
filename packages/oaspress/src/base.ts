@@ -62,6 +62,20 @@ export function baseNoSlash(base: string | undefined): string {
 }
 
 /**
+ * 路由路径段百分号编码（canonical / og:url / hreflang / sitemap / RSS / JSON-LD
+ * 等**绝对 URL 出口**用）：内部路由键一律原文（解码形态）存储，输出绝对 URL
+ * 时按段 encodeURIComponent（空格 / Unicode 等 → RFC 3986 合规；`/` 结构与
+ * `-` `_` `.` `~` 保留）。站内 href 在生成处已编码（如 tag 链接），与此同源。
+ */
+export function encodeRoutePath(route: string): string {
+  if (route === '/' || route === '') return route
+  return route
+    .split('/')
+    .map((segment) => (segment === '' ? '' : encodeURIComponent(segment)))
+    .join('/')
+}
+
+/**
  * 给站内 URL 统一套 base 前缀（输出侧唯一入口）：
  * - `base` 未配置 → 原样返回 `path`（未配 base 行为 100% 不变）；
  * - 外链 `http(s)://`、`mailto:`、`tel:`、其他 `scheme:`、协议相对 `//`、

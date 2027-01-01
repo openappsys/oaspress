@@ -9,7 +9,7 @@
  */
 
 import type { NormalizedBlogConfig, PagerLink } from './types.js'
-import { withBase } from './base.js'
+import { withBase, encodeRoutePath } from './base.js'
 
 /** blog 文章元数据（收集层产出，归一校验后进入本模块）。 */
 export interface BlogPostMeta {
@@ -129,7 +129,8 @@ export function blogSyntheticLayoutFields(
       description: siteDescription,
       headings: [],
       bodyHtml: '',
-      bodyOverride: buildBlogListBody(list, siteBase, labels),
+      // h1 = 站点/语言标题（与 <title> 同源；axe page-has-heading-one）
+      bodyOverride: buildBlogListBody(list, siteBase, labels, siteTitle),
       pager: { prev: null, next: null },
       sidebarActive: '',
     }
@@ -208,7 +209,7 @@ export function buildRssFeed(opts: RssFeedOptions): string {
   const posts = [...opts.posts].sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, opts.limit)
   const items = posts
     .map((post) => {
-      const link = `${origin}${post.route}`
+      const link = `${origin}${encodeRoutePath(post.route)}`
       const categories = post.tags.map((tag) => `<category>${esc(tag)}</category>`).join('')
       return [
         '<item>',
@@ -321,18 +322,39 @@ export function formatPostDate(date: Date): string {
   return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`
 }
 
-/** 正文首段纯文本摘要（摘 markdown 记号，截断 maxLength 字符，多字节安全）。 */
+/**
+ * 正文首段纯文本摘要（摘 markdown 记号，截断 maxLength 字符，多字节安全）。
+ * 调用方通常传**已剥 frontmatter** 的 body；为直接调用方兼容完整源，仅在
+ * 源以严格多行 frontmatter（`---\n` 起始、独立 `---` 行闭合）开头时剥离——
+ * 正文以 `---` 主题分隔开头（无 frontmatter 结构）不会被误吞。取首个正文段落：
+ * 跳过块级起始行（标题 / 围栏 / 容器 / 引用 / 列表 / 表格），硬换行的段落逐行
+ * 累加，遇空行或新的块级起始行即收尾（与 markdown 分段语义同口径）。
+ */
 export function plainExcerpt(source: string, maxLength = 300): string {
-  const body = source.replace(/^---[\s\S]*?---\s*/, '') // 去 frontmatter
+  const body = source.replace(/^---\n[\s\S]*?\n---(?:\n|$)/, '')
   const lines = body.split('\n')
-  let text = ''
+  const BLOCK_START_RE = /^(#{1,6}\s|```|~~~|:::\s|>|[-*+]\s|\d+\.\s|\|)/
+  const THEMATIC_BREAK_RE = /^(?:-{3,}|\*{3,}|_{3,})$/
+  const paragraph: string[] = []
+  let started = false
   for (const line of lines) {
     const trimmed = line.trim()
-    if (trimmed === '') continue
-    if (/^(#{1,6}\s|```|~~~|:::\s|>|[-*+]\s|\d+\.\s|\|)/.test(trimmed)) continue
-    text = trimmed
-    break
+    if (trimmed === '') {
+      if (started) break
+      continue
+    }
+    if (THEMATIC_BREAK_RE.test(trimmed)) {
+      if (started) break
+      continue
+    }
+    if (BLOCK_START_RE.test(trimmed)) {
+      if (started) break
+      continue
+    }
+    started = true
+    paragraph.push(trimmed)
   }
+  const text = paragraph.join(' ')
   const plain = text
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -408,13 +430,16 @@ function blogPagination(
   return `<nav class="blog-pagination" aria-label="${esc(labels.nav)}">${parts.join('\n')}</nav>`
 }
 
-/** 列表页 body（生成页模式；标题 / 摘要 / 标签 / 分页导航全转义，href 过 withBase）。 */
+/** 列表页 body（生成页模式；h1 = 站点/语言标题（axe page-has-heading-one），
+ *  标题 / 摘要 / 标签 / 分页导航全转义，href 过 withBase）。 */
 export function buildBlogListBody(
   page: BlogListPage,
   siteBase?: string,
   labels?: BlogPaginationLabels,
+  heading?: string,
 ): string {
   return [
+    heading === undefined || heading === '' ? '' : `<h1 class="blog-list-title">${esc(heading)}</h1>`,
     blogCardList(page.posts, page.base, siteBase),
     blogPagination(page.base, page.current, page.total, siteBase, labels),
   ]
