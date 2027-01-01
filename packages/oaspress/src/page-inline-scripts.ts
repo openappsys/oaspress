@@ -14,9 +14,10 @@
  * - **带 `src` 的 module script 一律跳过**（交既有页面脚本管线打包改写，
  *   防静默丢 src 回归）；
  * - **mask 区间**（升序合并后统一判定）：frontmatter 块、代码围栏
- *   （闭合须同字符且长度 ≥ 开启）、行内代码（行内反引号奇偶粗判，
- *   与 demo-source 同策略）、4 空格缩进代码行、`<pre>` 块、HTML 注释区间、
- *   `<oaspress-demo>` 块（demo 预览机制已另行处理）；
+ *   （闭合须同字符、长度 ≥ 开启、行尾仅空白）、行内代码（CommonMark 口径——
+ *   等长反引号跑在段落内配对，不跨空行 / 结构块，转义感知）、4 空格或制表符
+ *   缩进代码行（含混合缩进）、`<pre>` 块、HTML 注释区间、`<oaspress-demo>` 块
+ *   （demo 预览机制已另行处理）；blockquote 剥多层 `>` 前缀后判定；
  * - classic script 原样保留（onclick 助手场景不动）；未闭合 / 闭标签落在
  *   mask 内 → 整段原样放回（防误吞）。
  *
@@ -89,10 +90,10 @@ export function createInlineScriptsPlugin(registry: ReadonlyMap<string, string>)
 const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 /** 闭合围栏行：围栏串后仅允许空白（info string 只属开启行，CommonMark 口径）。 */
 const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})\s*$/
-/** 缩进代码行（4+ 空格或制表符；保守 mask——宁可漏抽不可错吞；blockquote 前缀剥除后判定）。 */
-const INDENTED_CODE_RE = /^(?: {4,}|\t)\S/
-/** blockquote 行首前缀（≤3 空格 + > + 至多一个空格）。 */
-const BLOCKQUOTE_PREFIX_RE = /^ {0,3}>[ \t]?/
+/** 缩进代码行（4+ 空格或制表符开头，含混合缩进；保守 mask——宁可漏抽不可错吞；blockquote 前缀剥除后判定）。 */
+const INDENTED_CODE_RE = /^(?: {4,}| {0,3}\t)[ \t]*\S/
+/** blockquote 行首前缀（≤3 空格 + 一层或多层 `>` 引用，每层至多一个空白）。 */
+const BLOCKQUOTE_PREFIX_RE = /^ {0,3}(?:>[ \t]?)+/
 /** demo 开/闭（行内出现即认）。 */
 const DEMO_OPEN_RE = /<oaspress-demo\b/g
 const DEMO_CLOSE_RE = /<\/oaspress-demo>/g
@@ -180,36 +181,87 @@ function findTagEnd(text: string, from: number): number {
   return -1
 }
 
-/** 行内代码遮蔽：CommonMark 口径——反引号按「等长跑」配对，可跨行。 */
-function inlineCodeRanges(source: string): Array<[number, number]> {
-  const ranges: Array<[number, number]> = []
-  // 收集全部反引号跑（起点 + 长度）
-  const runs: Array<{ start: number; len: number }> = []
-  let i = 0
-  while (i < source.length) {
-    if (source[i] !== '`') {
-      i += 1
+/** 升序合并重叠区间。 */
+function mergeRanges(ranges: Array<[number, number]>): Array<[number, number]> {
+  ranges.sort((a, b) => a[0] - b[0])
+  const merged: Array<[number, number]> = []
+  for (const range of ranges) {
+    const last = merged[merged.length - 1]
+    if (last !== undefined && range[0] <= last[1]) {
+      last[1] = Math.max(last[1], range[1])
+    } else {
+      merged.push([range[0], range[1]])
+    }
+  }
+  return merged
+}
+
+/**
+ * 行内代码 span 遮蔽（CommonMark 口径，防全源配对误 mask 真实 script）：
+ * 反引号按「等长跑」配对——可跨行但**不可跨空行**（段落边界）、**不可跨结构
+ * 区间**（围栏 / 缩进代码 / frontmatter / pre / demo 等）、转义反引号（奇数个
+ * 前导 `\`）不作定界、span 内的其它跑全部作内容消费（不再参与后续配对）。
+ * 找不到等长跑 → 开跑按字面量处理，继续从其后的跑扫描。
+ */
+function inlineCodeRanges(
+  source: string,
+  structural: Array<[number, number]>,
+): Array<[number, number]> {
+  // 结构区间布尔表（O(1) 命中判定）
+  const inStruct = new Uint8Array(source.length)
+  for (const [s, e] of structural) {
+    for (let i = s; i < e; i += 1) inStruct[i] = 1
+  }
+  const runLenAt = (p: number): number => {
+    let q = p
+    while (q < source.length && source[q] === '`') q += 1
+    return q - p
+  }
+  const escaped = (p: number): boolean => {
+    let n = 0
+    for (let q = p - 1; q >= 0 && source[q] === '\\'; q -= 1) n += 1
+    return n % 2 === 1
+  }
+  const spans: Array<[number, number]> = []
+  let pos = 0
+  while (pos < source.length) {
+    if (inStruct[pos] === 1 || source[pos] !== '`' || escaped(pos)) {
+      pos += 1
       continue
     }
-    let j = i
-    while (j < source.length && source[j] === '`') j += 1
-    runs.push({ start: i, len: j - i })
-    i = j
-  }
-  // 配对：一个跑若其后存在等长跑，则二者配对（中间区间即代码段，含跨行）
-  const consumed = new Set<number>()
-  for (let a = 0; a < runs.length; a += 1) {
-    if (consumed.has(a)) continue
-    for (let b = a + 1; b < runs.length; b += 1) {
-      if (consumed.has(b)) continue
-      if (runs[b]!.len !== runs[a]!.len) continue
-      consumed.add(a)
-      consumed.add(b)
-      ranges.push([runs[a]!.start, runs[b]!.start + runs[b]!.len])
-      break
+    const openLen = runLenAt(pos)
+    let q = pos + openLen
+    let closed = false
+    while (q < source.length) {
+      if (inStruct[q] === 1) {
+        q += 1
+        continue
+      }
+      const ch = source[q]
+      if (ch === '\n') {
+        // 行首续扫：空行（段落边界）或结构块起点（围栏 / 缩进代码等）→ 配对失败
+        let r = q + 1
+        while (r < source.length && (source[r] === ' ' || source[r] === '\t')) r += 1
+        if (r >= source.length || source[r] === '\n' || inStruct[r] === 1) break
+        q = r
+        continue
+      }
+      if (ch === '`' && !escaped(q)) {
+        const len = runLenAt(q)
+        if (len === openLen) {
+          spans.push([pos, q + len])
+          closed = true
+          q += len
+          break
+        }
+        q += len // 不等长 → 作内容跳过（其内 run 已被消费）
+        continue
+      }
+      q += 1
     }
+    pos = closed ? q : pos + openLen
   }
-  return ranges
+  return spans
 }
 
 /** 计算「跳过区间」（升序合并后统一判定）。 */
@@ -291,19 +343,9 @@ function maskedRanges(source: string): Array<[number, number]> {
   if (fenceMarker !== '') ranges.push([fenceStart, source.length])
   if (demoDepth > 0) ranges.push([demoStart, source.length])
   if (inPre) ranges.push([preStart, source.length])
-  ranges.push(...inlineCodeRanges(source))
-  ranges.sort((a, b) => a[0] - b[0])
-  // 合并重叠
-  const merged: Array<[number, number]> = []
-  for (const range of ranges) {
-    const last = merged[merged.length - 1]
-    if (last !== undefined && range[0] <= last[1]) {
-      last[1] = Math.max(last[1], range[1])
-    } else {
-      merged.push([range[0], range[1]])
-    }
-  }
-  return merged
+  // 二阶段：结构区间之上的行内代码 span（段落内配对，不跨空行 / 结构块）
+  ranges.push(...inlineCodeRanges(source, ranges))
+  return mergeRanges(ranges)
 }
 
 /**

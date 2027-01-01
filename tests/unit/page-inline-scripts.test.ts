@@ -249,3 +249,68 @@ describe('extractInlineModuleScripts 复审加固（H2 残留变体）', () => {
     expect(result.scripts[0]!.code).toContain('真')
   })
 })
+
+
+describe('extractInlineModuleScripts 行内代码配对边界（High 回归守卫）', () => {
+  it('围栏内的孤立反引号不与正文配对（防跨结构区间误 mask）', () => {
+    const src = ['```sh', 'echo `date', '```', '<script type="module">real</script>', '说明 `code` 用法。'].join('\n')
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('real')
+  })
+
+  it('frontmatter 内的反引号不参与配对', () => {
+    const src = ['---', 'title: 含`反引号`的标题', '---', '', '<script type="module">real</script>', '正文 `x` 说明。'].join('\n')
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('real')
+  })
+
+  it('空行隔断的孤立反引号不成 span（不跨段落配对）', () => {
+    const src = '说明 ` 未闭合\n\n<script type="module">real</script>\n\n另一处 ` 未闭合'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('real')
+  })
+
+  it('转义反引号（\\`）不作行内代码定界', () => {
+    const src = 'shell 转义 \\`date\\` 示例。\n\n<script type="module">real</script>\n\n后文 `code`。'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('real')
+  })
+
+  it('长围栏闭合后，后续围栏的反引号不与区间外内容错配', () => {
+    const src = ['```', '示例', '````', '<script type="module">between</script>', '', '```js', '别的代码', '```'].join('\n')
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('between')
+  })
+
+  it('同段落内未成对反引号包裹的 script 按 CommonMark 口径视为行内代码（与渲染一致）', () => {
+    // CommonMark：段落内两个等长反引号跑构成 code span（可跨行）——
+    // 渲染器同样不会执行其中 script，mask 与渲染语义一致（文档口径）。
+    const src = '说明 ` 开始\n<script type="module">内文</script>\n另一处 ` 结束'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(0)
+  })
+
+  it('嵌套 blockquote 内的围栏不抽取（多层 > 剥除）', () => {
+    const src = ['> > ```', '> > <script type="module">nested</script>', '> > ```', '', '<script type="module">真</script>'].join('\n')
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('真')
+  })
+
+  it('混合缩进（空格+Tab / Tab+空格）的代码行不抽取', () => {
+    const cases = [
+      '段落。\n\n    \t<script type="module">mix1</script>\n\n<script type="module">真</script>',
+      '段落。\n\n\t <script type="module">mix2</script>\n\n<script type="module">真</script>',
+    ]
+    for (const src of cases) {
+      const result = extractInlineModuleScripts(src)
+      expect(result.scripts, src.slice(0, 24)).toHaveLength(1)
+      expect(result.scripts[0]!.code).toContain('真')
+    }
+  })
+})
