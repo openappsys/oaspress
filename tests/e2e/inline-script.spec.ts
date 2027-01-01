@@ -8,7 +8,7 @@
 
 import { test, expect } from '@playwright/test'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -157,7 +157,8 @@ test('内联 module script dev：虚拟模块执行 + 热更新代码生效', as
       )
       .toBe(200)
     const oneHtml = await (await request.get(`${base}/one`)).text()
-    expect(oneHtml).toContain('/node_modules/.oaspress-inline/_one-0.ts')
+    expect(oneHtml).toContain('/node_modules/.oaspress-inline/')
+    expect(oneHtml).toMatch(/\?v=[A-Za-z0-9_-]{10}/)
     // 诊断：内联 script 文件经 Vite 完整管线（TS 已变换：非空断言被剥除、import 被改写）
     const modUrl = oneHtml.match(/src="([^"]*oaspress-inline[^"]*)"/)?.[1]
     expect(modUrl, '应回填内联 script 文件地址').toBeTruthy()
@@ -168,8 +169,8 @@ test('内联 module script dev：虚拟模块执行 + 热更新代码生效', as
     expect(modBody).not.toContain("!.")
     await page.goto(`${base}/one`)
     await expect(page.locator('#t1')).toHaveText('INLINE_ONE_OK')
-    // 热更：改内联 script 内容 → 抽取重写实文件，轮询窗口内新代码落盘
-    //（浏览器侧重执行由内容热更 + reviveScripts 查询串重求值承载，与页面脚本同语义）
+    // 热更：改内联 script 内容 → 抽取重写实文件，SERVED 变换内容随 ?v= 指纹更新
+    //（node_modules 不在 Vite watcher 内，指纹换 URL 即换模块 key 强制重变换——H1 回归护栏）
     const updated = [
       '---',
       'title: 一页',
@@ -188,10 +189,11 @@ test('内联 module script dev：虚拟模块执行 + 热更新代码生效', as
     await expect
       .poll(
         async () => {
-          // 先请求 /one 触发重渲染（抽取重写 .ts 文件发生在渲染路径上）
-          await request.get(`${base}/one`)
-          // 磁盘文件为事实源；Vite 变换缓存由 SPA 侧 reviveScripts 查询串重求值兜底
-          return readFileSync(path.join(dir, 'node_modules', '.oaspress-inline', '_one-0.ts'), 'utf8').includes('HOT')
+          // 触发重渲染 → HTML 里新 ?v= 指纹 → 新 URL 的变换结果必须含新代码
+          const fresh = await (await request.get(`${base}/one`)).text()
+          const freshUrl = fresh.match(/src="([^"]*oaspress-inline[^"]*)"/)?.[1]
+          if (freshUrl === undefined) return false
+          return (await (await request.get(new URL(freshUrl, `${base}/`).toString())).text()).includes('HOT')
         },
         { intervals: [400], timeout: 15_000 },
       )

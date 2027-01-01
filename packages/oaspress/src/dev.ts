@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import * as pagefind from 'pagefind'
 import { createServer, type Connect, type Plugin, type ViteDevServer } from 'vite'
+import { createHash } from 'node:crypto'
 import {
   collectLanguages,
   createHighlighterFor,
@@ -32,8 +33,8 @@ import {
 } from './markdown.js'
 import { buildPager, renderLayout, type LayoutInput, type PageAssets } from './layout.js'
 import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } from './i18n.js'
-import { extractInlineModuleScripts, inlineScriptPlaceholder } from './page-inline-scripts.js'
-import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles, collectBlogPostMeta } from './ssg.js'
+import { extractInlineModuleScripts, inlineKeyFor, inlineScriptPlaceholder } from './page-inline-scripts.js'
+import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles, collectBlogPostMeta, assertInlineScriptImports } from './ssg.js'
 import {
   assertUniqueRoutes,
   blogDateOrderedPager,
@@ -582,25 +583,29 @@ async function createSiteViteServer(
         let page: RenderedPage
         // per-page env（与版本页 / build 同口径）
         const pageEnv: Record<string, unknown> = {}
-        // md 内联 module script 抽取（与 build 同口径）：占位过境渲染；渲染后
-        // 回填 node_modules/.oaspress-inline 下真实 .ts 文件的地址——contentDir
-        // 内的真实文件走 Vite 完整管线（TS 变换 / import 分析 / 文件监听热更），
-        // 与 assets/scripts/*-page.ts 的 dev 服务形态同构（目录 gitignore 惯例内）
-        let inlineDevFiles: string[] = []
+        // md 内联 module script 抽取（与 build 同口径 + 同门禁）：占位过境渲染；
+        // 渲染后回填 node_modules/.oaspress-inline 下真实 .ts 文件地址——contentDir
+        // 内真实文件走 Vite 完整管线（TS 变换 / import 分析），与 *-page.ts 的 dev
+        // 服务形态同构；URL 带内容指纹 ?v=（node_modules 不在 Vite watcher 内，
+        // 指纹换 URL 即换模块 key，强制重变换——防热更后拿到旧代码）
+        let inlineDevFiles: Array<{ url: string; stamp: string }> = []
         if (file.endsWith('.html')) {
           page = renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
         } else {
           const source = await readFile(file, 'utf8')
           const inlineExtraction = extractInlineModuleScripts(source)
           for (const script of inlineExtraction.scripts) {
-            const fileName = `${
-              route === '/' ? 'index' : route.replace(/\//g, '_')
-            }-${script.index}.ts`
+            assertInlineScriptImports(
+              script.code,
+              `页面 ${route} 的内联 module script`,
+              config.allowBarrelImport === true,
+            )
+            const fileName = inlineKeyFor(route, script.index)
             const inlineDir = path.join(contentDir, 'node_modules', '.oaspress-inline')
             await mkdir(inlineDir, { recursive: true })
-            const inlineFile = path.join(inlineDir, fileName)
-            await writeFile(inlineFile, script.code, 'utf8')
-            inlineDevFiles.push(`/node_modules/.oaspress-inline/${fileName}`)
+            await writeFile(path.join(inlineDir, fileName), script.code, 'utf8')
+            const stamp = createHash('sha256').update(script.code).digest('base64url').slice(0, 10)
+            inlineDevFiles.push({ url: `/node_modules/.oaspress-inline/${fileName}`, stamp })
           }
           page = pipeline.render(inlineExtraction.source, route, locale, pageEnv)
         }
@@ -649,10 +654,10 @@ async function createSiteViteServer(
         // （SPA 重执行由 reviveScripts 承载，与 build 同语义）
         let bodyHtml = html
         if (inlineDevFiles.length > 0) {
-          inlineDevFiles.forEach((url, i) => {
+          inlineDevFiles.forEach(({ url, stamp }, i) => {
             bodyHtml = bodyHtml
               .split(inlineScriptPlaceholder(i))
-              .join(`<script type="module" src="${withBase(config.base, url)}"></script>`)
+              .join(`<script type="module" src="${withBase(config.base, `${url}?v=${stamp}`)}"></script>`)
           })
         }
         return { body: bodyHtml, contentType: 'text/html', notFound: false }

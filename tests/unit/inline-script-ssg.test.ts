@@ -89,4 +89,33 @@ describe('md 内联 module script 构建期打包（buildSite 全管线）', () 
       /guide\/page 的内联 module script 包含全量入口导入/,
     )
   }, 60_000)
+
+  it('带 src 的 module script 不抽取——交页面脚本管线改写打包（H3 回归）', async () => {
+    const src = scaffoldSite('inline-src-form', {
+      'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
+      'assets/helper.ts': "export const marker = 'INLINE_OK'\n",
+      'guide/page.md': [
+        '---',
+        'title: src 形态页',
+        '---',
+        '',
+        '<script type="module" src="/assets/helper.ts"></script>',
+      ].join('\n'),
+    })
+    const config = normalizeUserConfig({
+      title: 'inline-src-form',
+      contentDir: src,
+      outDir: path.join(src, 'dist'),
+      sidebar: [{ text: 'Guide', items: [{ text: '首页', link: '/' }] }],
+      search: false,
+    })
+    const { outDir } = await buildSite({ config, configDir: src })
+    const html = readFileSync(path.join(outDir, 'guide/page/index.html'), 'utf8')
+    // src 被页面脚本管线改写为 hash 产物（input 名 pageScriptN 命名，原 src 不丢、无 inlineScript 产物）
+    const rewritten = html.match(/<script type="module" src="([^"]*pageScript0[^"]*\.js)"/)
+    expect(rewritten, 'src 形态应交页面脚本管线改写').toBeTruthy()
+    expect(existsSync(path.join(outDir, 'guide/page', rewritten![1]!))).toBe(true)
+    expect(html).not.toContain('/assets/helper.ts"')
+    expect(html).not.toContain('inlineScript')
+  }, 60_000)
 })

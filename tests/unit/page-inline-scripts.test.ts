@@ -127,3 +127,66 @@ describe('extractInlineModuleScripts', () => {
     expect(result.source).toBe(src)
   })
 })
+
+describe('extractInlineModuleScripts 评审加固（H2/H3/H4/M3/M4）', () => {
+  it('行内代码内的 script 文本不抽取（占位符不泄漏正文）', () => {
+    const src = '用法：`<script type="module">x</script>` 标签即可。\n\n<script type="module">真</script>'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.source).toContain('<script type="module">x</script>')
+    expect(result.scripts[0]!.code).toContain('真')
+  })
+
+  it('`data-type="module"` 是 classic 属性，不抽取', () => {
+    const src = '<script data-type="module">c</script>'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(0)
+    expect(result.source).toBe(src)
+  })
+
+  it('带 src 的 module script 跳过抽取（交页面脚本管线，防丢 src）', () => {
+    const src = '<script type="module" src="/assets/helper.ts"></script>'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(0)
+    expect(result.source).toBe(src)
+  })
+
+  it('围栏闭合须同字符且长度 ≥ 开启（长围栏内短围栏不闭合）', () => {
+    const src = ['````', '```', '<script type="module">x</script>', '```', '````'].join('\n')
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(0)
+  })
+
+  it('大写标签与无引号 type 合法识别', () => {
+    const src = '<SCRIPT TYPE="MODULE">a</SCRIPT>\n\n<script type=module>b</script>'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(2)
+  })
+
+  it('frontmatter 值里的 script 文本不抽取', () => {
+    const src = ['---', 'title: x', 'demo: <script type="module">fm</script>', '---', '', '<script type="module">体</script>'].join('\n')
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('体')
+  })
+
+  it('4 空格缩进代码行的 script 不抽取（保守 mask）', () => {
+    const src = '段落。\n\n    <script type="module">indented</script>\n\n<script type="module">真</script>'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('真')
+  })
+
+  it('HTML 注释与 pre 块内的 script 不抽取', () => {
+    const src = [
+      '<!-- <script type="module">注释</script> -->',
+      '',
+      '<pre><script type="module">pre内</script></pre>',
+      '',
+      '<script type="module">真</script>',
+    ].join('\n')
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('真')
+  })
+})

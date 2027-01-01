@@ -10,6 +10,7 @@ import { readdir, readFile, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import {
   extractInlineModuleScripts,
+  inlineKeyFor,
   inlineScriptPlaceholder,
   inlineVirtualId,
   createInlineScriptsPlugin,
@@ -291,6 +292,22 @@ async function assertSubpathImports(
 
 /** 页面级模块脚本允许的扩展名（.ts / .mts / .js / .mjs）。 */
 const PAGE_SCRIPT_EXT_RE = /\.(?:ts|mts|js|mjs)$/
+
+/** 内联 module script 依赖门禁（与客户端入口同口径：禁 '@oas-ui/ui' 全量导入）。 */
+export function assertInlineScriptImports(
+  code: string,
+  label: string,
+  allowBarrelImport: boolean = false,
+): void {
+  if (allowBarrelImport) return
+  if (BARREL_IMPORT_RE.test(code)) {
+    throw new Error(
+      `${label} 包含全量入口导入 '@oas-ui/ui'：` +
+        '请改为子路径按需导入（如 import \'@oas-ui/ui/basic/button\'），避免把组件库全部组件打入客户端包' +
+        '（确需整库注册时在配置里开启 allowBarrelImport）',
+    )
+  }
+}
 
 /** 判断 src 是否为「内容根绝对路径」（/ 开头且非协议相对）。 */
 function isContentAbsoluteSrc(src: string): boolean {
@@ -592,12 +609,21 @@ export async function createSiteRenderer(options: {
       const locale = localeForRoute(locales, route)
       sourceFileByRoute.set(route, file)
       versionPrefixByRoute.set(route, version.prefix)
-      // 版本页与主站页同口径：markdown 页走管线（env 置标存活），.html 页空 env
+      // 版本页与主站页同口径：markdown 页走管线（env 置标存活），.html 页空 env；
+      // md 内联 module script 与主站同抽取（占位回填走同一 buildAssets 管线）
       const env: Record<string, unknown> = {}
-      const rendered = file.endsWith('.html')
-        ? renderCustomHtmlPage(await readFile(file, 'utf8'), route, versionConfig, locale)
-        : pipeline.render(mdSources.get(file) ?? '', route, locale, env)
-      pages.push({ route, rendered, env, versionConfig })
+      let versionRendered: ReturnType<MarkdownPipeline['render']>
+      if (file.endsWith('.html')) {
+        versionRendered = renderCustomHtmlPage(await readFile(file, 'utf8'), route, versionConfig, locale)
+      } else {
+        const versionSource = mdSources.get(file) ?? ''
+        const versionInline = extractInlineModuleScripts(versionSource)
+        if (versionInline.scripts.length > 0) {
+          inlineScriptsByRoute.set(route, versionInline.scripts)
+        }
+        versionRendered = pipeline.render(versionInline.source, route, locale, env)
+      }
+      pages.push({ route, rendered: versionRendered, env, versionConfig })
     }
   }
   const localeRoutes = groupRoutesByLocale(
@@ -688,15 +714,9 @@ export async function createSiteRenderer(options: {
   let inlineSeq = 0
   for (const [route, scripts] of inlineScriptsByRoute) {
     for (const script of scripts) {
-      if (config.allowBarrelImport !== true && BARREL_IMPORT_RE.test(script.code)) {
-        throw new Error(
-          `页面 ${route} 的内联 module script 包含全量入口导入 '@oas-ui/ui'：` +
-            '请改为子路径按需导入（如 import \'@oas-ui/ui/basic/button\'），避免把组件库全部组件打入客户端包' +
-            '（确需整库注册时在配置里开启 allowBarrelImport）',
-        )
-      }
+      assertInlineScriptImports(script.code, `页面 ${route} 的内联 module script`, config.allowBarrelImport === true)
       const inputName = `inlineScript${inlineSeq}`
-      const key = inlineVirtualId(`${route === '/' ? 'index' : route.replace(/\//g, '_')}-${script.index}.ts`)
+      const key = inlineVirtualId(inlineKeyFor(route, script.index))
       scriptInputs[inputName] = key
       inlineCodeByKey.set(key, script.code)
       const byIndex = inlineInputByRouteIndex.get(route) ?? new Map<number, string>()
