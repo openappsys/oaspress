@@ -50,6 +50,7 @@ import {
 } from '@oas-ui/ui/navigation/sidenav/render'
 
 import { absolutePageUrl, normalizeSiteUrl, renderSeoHead } from './seo.js'
+import { encodeRoutePath } from './base.js'
 import { SPACING_VAR_NAMES, normalizeSpacing } from './config.js'
 import { withBase } from './base.js'
 import { formatPostDate } from './blog.js'
@@ -1125,7 +1126,10 @@ export function renderLayout(input: LayoutInput): string {
   const pagerItem = (item: PagerLink | null, direction: 'prev' | 'next'): string => {
     if (!item) return '<span class="docs-pager-spacer"></span>'
     const label = direction === 'prev' ? t.pagerPrev : t.pagerNext
-    return `<a class="docs-pager-item docs-pager-${direction}" href="${escapeHtml(u(item.link))}"><span class="docs-pager-label">${label}</span><strong>${escapeHtml(item.text)}</strong></a>`
+    // 站内路由段百分号编码（Unicode / 空格 slug 合规，与绝对 URL 出口同口径）；
+    // 外链（http/mailto/tel/# 等）原样
+    const href = /^([a-z][a-z0-9+.-]*:|#)/i.test(item.link) ? item.link : encodeRoutePath(u(item.link))
+    return `<a class="docs-pager-item docs-pager-${direction}" href="${escapeHtml(href)}"><span class="docs-pager-label">${label}</span><strong>${escapeHtml(item.text)}</strong></a>`
   }
 
   // 页级上下页覆写（frontmatter prev / next；false 隐藏方向、string 改链接、对象逐字段覆盖）

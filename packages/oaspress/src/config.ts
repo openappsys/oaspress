@@ -492,6 +492,10 @@ export async function loadConfig(
   cwd: string = process.cwd(),
   options?: { command?: 'serve' | 'build'; mode?: string },
 ): Promise<LoadedConfig> {
+  // oaspress 故意用 Vite 现行 loader 执行 TS 配置（标准做法，加载正常）——
+  // 抑制 Vite「configLoader: 'native' 未来默认」的一次性迁移警告（stderr 纯文本），
+  // 不打断 serve --log-format json 的采集体验
+  process.env.VITE_CONFIG_NATIVE_IGNORE_WARNING ??= 'true'
   const resolved = path.resolve(cwd, configPath ?? 'oaspress.config.ts')
   if (!existsSync(resolved)) {
     throw new Error(`找不到配置文件：${resolved}（可用 --config 指定）`)

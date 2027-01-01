@@ -331,7 +331,10 @@ export function formatPostDate(date: Date): string {
  * 累加，遇空行或新的块级起始行即收尾（与 markdown 分段语义同口径）。
  */
 export function plainExcerpt(source: string, maxLength = 300): string {
-  const body = source.replace(/^---\n[\s\S]*?\n---(?:\n|$)/, '')
+  // 仅当首行 --- 且**下一行形似 YAML 键值**（lookahead 要求行内冒号）才按
+  // frontmatter 剥离——正文以 --- 主题分隔开头（含分隔后再现 ---）不会被误吞；
+  // CRLF 兼容。管线内调用传的是已剥 body，此剥离仅为直接调用完整源的兼容口。
+  const body = source.replace(/^---\r?\n(?=[^\r\n:]+:)[\s\S]*?\r?\n---[ \t]*\r?(?:\n|$)/, '')
   const lines = body.split('\n')
   const BLOCK_START_RE = /^(#{1,6}\s|```|~~~|:::\s|>|[-*+]\s|\d+\.\s|\|)/
   const THEMATIC_BREAK_RE = /^(?:-{3,}|\*{3,}|_{3,})$/
@@ -396,7 +399,7 @@ function blogCardList(
       return [
         '<li>',
         '<article class="blog-card">',
-        `<h2 class="blog-card-title"><a href="${esc(withBase(siteBase, post.route))}">${esc(post.title)}</a></h2>`,
+        `<h2 class="blog-card-title"><a href="${esc(withBase(siteBase, encodeRoutePath(post.route)))}">${esc(post.title)}</a></h2>`,
         `<p class="blog-meta"><time datetime="${esc(formatPostDate(post.date))}">${esc(formatPostDate(post.date))}</time>${tags === '' ? '' : ` · ${tags}`}</p>`,
         post.description === '' ? '' : `<p class="blog-excerpt">${esc(post.description)}</p>`,
         '</article>',

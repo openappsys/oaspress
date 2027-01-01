@@ -496,7 +496,7 @@ export async function createSiteRenderer(options: {
    * 告警出口（可选）：serve 传入结构化 logger，保证「全行 JSON」采集契约不被
    * 裸 console.warn 纯文本打破；缺省回退 console.warn（build CLI 人读形态）。
    */
-  logger?: { warn(message: string): void }
+  logger?: { warn(message: string): void; info?(message: string, attrs?: Record<string, unknown>): void }
 }): Promise<SiteRenderer> {
   const { config, configDir } = options
   const warn = options.logger?.warn ?? ((message: string) => console.warn(message))
@@ -564,12 +564,15 @@ export async function createSiteRenderer(options: {
     if (relFile === '500.md') {
       const source500 = mdSources.get(file) ?? ''
       const inline500 = extractInlineModuleScripts(source500)
-      if (inline500.scripts.length > 0) {
-        inlineScriptsByRoute.set('/500', inline500.scripts)
-      }
       const env500: Record<string, unknown> = {}
       try {
-        page500 = { rendered: pipeline.render(inline500.source, '/500', locales[0]!, env500), env: env500 }
+        const rendered500 = pipeline.render(inline500.source, '/500', locales[0]!, env500)
+        // 注册内联 script（参与门禁 / 打包回填）放在渲染成功之后：坏 500.md 回退
+        // 内置页时不留无引用的虚拟入口与门禁副作用（兜底链不递归失败）
+        if (inline500.scripts.length > 0) {
+          inlineScriptsByRoute.set('/500', inline500.scripts)
+        }
+        page500 = { rendered: rendered500, env: env500 }
       } catch {
         page500 = undefined
       }
@@ -752,10 +755,18 @@ export async function createSiteRenderer(options: {
       inlineSeq += 1
     }
   }
+  // Vite 构建静默：oaspress 自管配置（configFile: false 不加载内容根下的任何
+  // vite.config），不向 stdout 打构建过程文本——serve --log-format json 的
+  // 「全行 JSON」采集契约要求运行期零非 JSON 输出（每次启动 / 内容刷新都会
+  // 触发一次全量构建，否则 chunk 清单等 ~40 行纯文本反复污染日志流）。
+  // 构建信息由注入 logger 以结构化单行输出（缺省静默丢弃）。
+  const buildStarted = Date.now()
   await build({
     root: contentDir,
     base: './',
     appType: 'custom',
+    configFile: false,
+    logLevel: 'silent',
     // 插件客户端脚本并入虚拟入口（dev 同口径；跨插件已保序去重）
     plugins: [
       createClientPlugin({ contentDir, clientScripts: collectPluginClientScripts(config.plugins) }),
@@ -769,6 +780,10 @@ export async function createSiteRenderer(options: {
         input: scriptInputs,
       },
     },
+  })
+  options.logger?.info?.('资产构建完成', {
+    durationMs: Date.now() - buildStarted,
+    entries: Object.keys(scriptInputs).length,
   })
   // 插件静态资产拷贝：Vite build（含 public/ 拷贝）之后整目录拷到同一产物根
   // （emptyOutDir 清空与 public 拷贝都发生在 build 内部，此刻落盘安全）；
@@ -846,7 +861,10 @@ export async function createSiteRenderer(options: {
     ...pages,
     ...(page500 !== undefined ? [{ route: '/500', rendered: page500.rendered }] : []),
   ]) {
-    const rel = relPrefix(page.route)
+    // 500.html 落盘在产物根（与 index.html 同级）：资源相对深度按根路由算
+    //（与 render500Html 的 assetUrl500 同口径），不用 '/500' 的 '../' 深度——
+    // 同页脚本 / 客户端脚本基准一致，任意深度 error_page 托管下都稳定解析
+    const rel = relPrefix(page.route === '/500' ? '/' : page.route)
     const scriptUrl = (file: string): string =>
       config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
     const used = pageScripts.perPage.get(page.route)

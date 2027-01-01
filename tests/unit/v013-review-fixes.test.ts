@@ -69,8 +69,19 @@ describe('I2 plainExcerpt 首段语义', () => {
     expect(plainExcerpt(body)).not.toContain('末段')
   })
 
+  it('正文以 --- 开头且后续再现 ---（双主题分隔）不误吞首段', () => {
+    const body = '---\n\nFirst paragraph kept.\n\n---\n\nSecond paragraph'
+    expect(plainExcerpt(body)).toContain('First paragraph kept')
+    expect(plainExcerpt(body)).not.toContain('Second paragraph')
+  })
+
   it('完整源（带多行 frontmatter）兼容：剥 frontmatter 取首段', () => {
     const source = '---\ntitle: x\n---\n\n# 大标题\n\n首段。\n\n次段。\n'
+    expect(plainExcerpt(source)).toBe('首段。')
+  })
+
+  it('完整源 CRLF 兼容：剥 frontmatter 不返 YAML 行', () => {
+    const source = '---\r\ntitle: x\r\n---\r\n\r\n# H\r\n\r\n首段。\r\n'
     expect(plainExcerpt(source)).toBe('首段。')
   })
 })
@@ -89,6 +100,7 @@ describe('I3 绝对 URL 出口编码', () => {
   it('buildSite：中文标签的 canonical 编码（route 键原文，出口编码同源）', async () => {
     const src = scaffold('oas-i3-', {
       'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
+      'with space.md': '---\ntitle: 空格页\n---\n\n空格页。\n',
       'posts/a.md': '---\ntitle: 甲\ndate: 2026-01-01\ntags: [发布]\n---\n\n甲文。\n',
     })
     const config = normalizeUserConfig({
@@ -103,8 +115,11 @@ describe('I3 绝对 URL 出口编码', () => {
     const { outDir } = await buildSite({ config, configDir: src })
     const tagHtml = readFileSync(path.join(outDir, 'posts/tags/发布/index.html'), 'utf8')
     expect(tagHtml).toContain(
-      `<link rel="canonical" href="https://i3.example.com/posts/tags/${encodeURIComponent('中文' === '' ? '' : '发布')}">`,
+      `<link rel="canonical" href="https://i3.example.com/posts/tags/${encodeURIComponent('发布')}">`,
     )
+    // llms 出口同口径编码（Markdown 链接目标含空格不合规）
+    const llms = readFileSync(path.join(outDir, 'llms.txt'), 'utf8')
+    expect(llms).toContain('https://i3.example.com/with%20space')
     rmSync(src, { recursive: true, force: true })
   }, 60_000)
 })
@@ -156,8 +171,8 @@ describe('I4 客户端中断不泄漏 staging', () => {
       const staging = readdirSync(path.join(tmpdir(), stageRoots[0]!)).filter((entry) =>
         /^staging-/.test(entry),
       )
-      // 正常收敛 = 当前代 + 至多上一代保留；泄漏会多出第三代
-      expect(staging.length, `staging 目录应收敛，实际：${staging.join(', ')}`).toBeLessThanOrEqual(2)
+      // 两次重建 + 过删除宽限后只剩当前代：泄漏会多留一代（修复前实测 2 个）
+      expect(staging.length, `staging 应只剩当前代，实际：${staging.join(', ')}`).toBeLessThanOrEqual(1)
     } finally {
       await handle.close().catch(() => {})
       rmSync(src, { recursive: true, force: true })
@@ -201,6 +216,79 @@ describe('I5 全行 JSON 日志契约', () => {
     expect(consoleSpy).not.toHaveBeenCalled()
     rmSync(src, { recursive: true, force: true })
   }, 60_000)
+
+  it('serve --log-format json：启动 + 请求 + 刷新后 stdout 每一行均可 JSON 解析', async () => {
+    const src = scaffold('oas-i5b-', {
+      'index.md': '---\ntitle: 首页\n---\n\nI5B_MARKER\n',
+    })
+    const config = normalizeUserConfig({
+      title: 'I5B 站',
+      contentDir: src,
+      outDir: path.join(src, 'out'),
+      sidebar: SIDEBAR,
+      search: false,
+    })
+    const probe = createServer()
+    const port = await new Promise<number>((resolve, reject) => {
+      probe.once('error', reject)
+      probe.listen(0, '127.0.0.1', () => resolve((probe.address() as AddressInfo).port))
+    })
+    await new Promise<void>((resolve) => probe.close(() => resolve()))
+    // 拦截 console 输出：oaspress logger 与 Vite 构建输出都经 console 通道——
+    // 契约断言「stdout 全行 JSON」。注意此处不 spy process.stdout.write（vitest
+    // 自有拦截会绕过 spy 造成假阴性）
+    const lines: string[] = []
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(' '))
+    })
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let handle: ServeServerHandle | undefined
+    try {
+      handle = await startServeServer({ config, configDir: src, port, logFormat: 'json' })
+      await new Promise<void>((resolve, reject) => {
+        httpGet({ host: '127.0.0.1', port, path: '/healthz' }, (res) => {
+          res.resume()
+          res.on('end', () => resolve())
+        }).on('error', reject)
+      })
+      await handle.rebuild()
+      const all = [...lines]
+      logSpy.mockRestore()
+      errSpy.mockRestore()
+      warnSpy.mockRestore()
+      const nonJson = all
+        .join('\n')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+        .filter((line) => {
+          try {
+            JSON.parse(line)
+            return false
+          } catch {
+            return true
+          }
+        })
+      expect(nonJson, `stdout 混入非 JSON 行：\n${nonJson.slice(0, 5).join('\n')}`).toEqual([])
+      // 结构化行确实在场（logger 经 stdout 输出）
+      const parsed = all
+        .join('\n')
+        .split('\n')
+        .filter((line) => line.trim() !== '')
+        .map((line) => JSON.parse(line) as { level?: string })
+      expect(
+        parsed.some((entry) => entry.level === 'info'),
+        `应捕获到 info 级 JSON 日志（共 ${all.length} 行）`,
+      ).toBe(true)
+    } finally {
+      logSpy.mockRestore()
+      errSpy.mockRestore()
+      warnSpy.mockRestore()
+      await handle?.close().catch(() => {})
+      rmSync(src, { recursive: true, force: true })
+    }
+  }, 120_000)
 })
 
 describe('I6 500.md 同口径过脚本管线', () => {
@@ -233,6 +321,13 @@ describe('I6 500.md 同口径过脚本管线', () => {
     expect(html500).toMatch(/<script type="module" src="[^"]*inlineScript0[^"]*\.js"/)
     expect(html500).not.toContain('oaspress-inline-script:')
     expect(html500).not.toContain("import { marker } from")
+    // 500.html 落盘产物根：脚本产物地址与客户端资产同基准（根相对 / base 前缀），
+    // 不得出现 ../ 深度漂移；且产物文件真实存在（可解析性）
+    const srcAttr = html500.match(/<script type="module" src="([^"]*inlineScript0[^"]*\.js)"/)?.[1]
+    expect(srcAttr, '应解析到内联 script 产物地址').toBeTruthy()
+    expect(srcAttr!.startsWith('../')).toBe(false)
+    const relOut = srcAttr!.replace(/^\.\//, '')
+    expect(existsSync(path.join(outDir, relOut)), `产物缺失：${relOut}`).toBe(true)
     rmSync(src, { recursive: true, force: true })
   }, 60_000)
 

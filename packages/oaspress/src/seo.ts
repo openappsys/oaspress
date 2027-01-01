@@ -280,9 +280,10 @@ function llmsLinkBase(config: DocsConfig): string {
   return config.siteUrl ? normalizeSiteUrl(config.siteUrl) : ''
 }
 
-/** llms 条目链接：`llmsLinkBase` + base 前缀 + 路由（无 siteUrl 时为带前缀的根相对路径）。 */
+/** llms 条目链接：`llmsLinkBase` + base 前缀 + 路由（无 siteUrl 时为带前缀的根相对路径；
+ *  路由段百分号编码——与 canonical / sitemap 同出口口径，含空格 / Unicode slug 合规）。 */
 function llmsPageUrl(config: DocsConfig, route: string): string {
-  return `${llmsLinkBase(config)}${withBase(config.base, route)}`
+  return `${llmsLinkBase(config)}${withBase(config.base, encodeRoutePath(route))}`
 }
 
 /**
