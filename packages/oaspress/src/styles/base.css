@@ -1221,6 +1221,39 @@ html.dark .docs-code-plain {
   font-weight: 600;
 }
 
+/* 文章页 meta 块（标题 h1 下）与草稿徽标（文案按 html lang 选择器本地化，
+   覆盖 zh / en / ar 三大文档语言，其余语言回落英文） */
+.blog-post-meta {
+  margin: -8px 0 16px;
+}
+
+.blog-draft-badge {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: var(--oas-color-warning, #d97706);
+  color: #fff;
+  font-size: 12px;
+  vertical-align: middle;
+}
+
+html[lang^='zh'] .blog-draft-badge::after {
+  content: '草稿';
+}
+
+html[lang^='en'] .blog-draft-badge::after {
+  content: 'Draft';
+}
+
+html[lang^='ar'] .blog-draft-badge::after {
+  content: 'مسودة';
+}
+
+.blog-draft-badge::after {
+  content: 'Draft';
+}
+
 /* ── <oaspress-demo> 示例容器 ─────────────────────────── */
 
 oaspress-demo {

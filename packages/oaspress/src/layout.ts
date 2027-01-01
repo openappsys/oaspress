@@ -52,6 +52,7 @@ import {
 import { absolutePageUrl, normalizeSiteUrl, renderSeoHead } from './seo.js'
 import { SPACING_VAR_NAMES, normalizeSpacing } from './config.js'
 import { withBase } from './base.js'
+import { formatPostDate } from './blog.js'
 import { escapeHtml } from './markdown.js'
 import { LANG_ICON_SVG, MOON_ICON_SVG, SUN_ICON_SVG } from './theme-icons.js'
 import {
@@ -270,6 +271,16 @@ export interface PageAssets {
   styles: string[]
 }
 
+/** blog 文章页 meta（v0.1.3）：layout 在正文前注入标题 h1 + 日期 / 标签 / 草稿徽标。 */
+export interface BlogPostLayoutMeta {
+  date: Date
+  tags: string[]
+  /** 标签链接基路由（如 /posts、/en/posts）。 */
+  tagBase: string
+  /** dev 草稿：徽标 + noindex（ssg 侧传 noindex）。 */
+  draft: boolean
+}
+
 export interface LayoutInput extends RenderedPage {
   /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
   config: DocsConfig & { title: string }
@@ -277,6 +288,8 @@ export interface LayoutInput extends RenderedPage {
   pager: { prev: PagerLink | null; next: PagerLink | null }
   /** 覆盖正文内容（如 404 页）：直接替换 bodyHtml 渲染。 */
   bodyOverride?: string
+  /** blog 文章页（v0.1.3）：正文前注入「标题 h1 + 日期 / 标签 meta 块」（草稿加徽标）。 */
+  blogPost?: BlogPostLayoutMeta
   /**
    * 侧栏当前激活项（渲染 aria-current="page" 与分组初始展开）。缺省取 route；
    * 404 页等「当前页并不存在」的场景传空字符串——侧栏不展开任何分组、
@@ -1084,7 +1097,30 @@ export function renderLayout(input: LayoutInput): string {
 
   const rawBodyHtml = input.bodyOverride ?? input.bodyHtml
   // home 布局：hero（页面唯一 h1）+ features 卡片网格 + 正文（frontmatter 后正文）
-  const bodyHtml = isHome ? renderHomeExtras(input.hero, input.features, input.title, rawBodyHtml, base) : rawBodyHtml
+  // blog 文章页：正文前注入「标题 h1 + 日期 / 标签 meta 块」（作者不再自写标题 h1）
+  const blogMetaBlock = ((): string => {
+    const meta = input.blogPost
+    if (meta === undefined) return ''
+    const dateText = formatPostDate(meta.date)
+    const tagLinks = meta.tags
+      .map(
+        (tag) =>
+          `<a class="blog-tag" href="${escapeHtml(u(`${meta.tagBase}/tags/${encodeURIComponent(tag)}`))}">${escapeHtml(tag)}</a>`,
+      )
+      .join('')
+    return [
+      `<h1>${escapeHtml(input.title)}</h1>`,
+      `<p class="blog-meta blog-post-meta"><time datetime="${dateText}">${dateText}</time>` +
+        (tagLinks === '' ? '' : ` · ${tagLinks}`) +
+        (meta.draft ? ' <span class="blog-draft-badge"></span>' : '') +
+        '</p>',
+    ].join('\n')
+  })()
+  const bodyHtml = isHome
+    ? renderHomeExtras(input.hero, input.features, input.title, rawBodyHtml, base)
+    : blogMetaBlock === ''
+      ? rawBodyHtml
+      : `${blogMetaBlock}\n${rawBodyHtml}`
 
   const pagerItem = (item: PagerLink | null, direction: 'prev' | 'next'): string => {
     if (!item) return '<span class="docs-pager-spacer"></span>'

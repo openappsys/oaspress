@@ -88,6 +88,14 @@ describe('blog 渲染核集成（buildSite 全管线）', () => {
     expect(sitemap).not.toContain('/posts/c</loc>')
     expect(sitemap).not.toContain('/posts/page/2')
 
+    // 文章页：h1 + <time> meta + 标签链接 + 日期序上下页（较旧=上一篇）
+    const postA = read(src, outDir, 'posts/a/index.html')
+    expect(postA).toContain('<h1>文章甲</h1>')
+    expect(postA).toContain('<time datetime="2026-03-05">2026-03-05</time>')
+    expect(postA).toContain(`/posts/tags/${encodeURIComponent('发布')}`)
+    expect(postA).toContain('href="/posts/b"')
+    expect(postA).toContain('文章乙')
+
     // llms：文章收录
     expect(read(src, outDir, 'llms.txt')).toContain('文章甲')
   }, 60_000)

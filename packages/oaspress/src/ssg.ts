@@ -519,10 +519,11 @@ export async function createSiteRenderer(options: {
   // 列表与标签页是没有源文件的生成路由（404 同款模式），draft 永不进索引。
   const publishedBlogPosts = includeDrafts ? blogPosts.filter((post) => !post.draft) : blogPosts
   let blogIndex: BlogIndex | undefined
+  let sortedBlogPosts: BlogPostMeta[] = []
   if (config.blog !== undefined) {
-    const sorted = [...publishedBlogPosts].sort((a, b) => b.date.getTime() - a.date.getTime())
-    assertUniqueSlugs(sorted)
-    const index = buildBlogIndex(config, sorted)
+    sortedBlogPosts = [...publishedBlogPosts].sort((a, b) => b.date.getTime() - a.date.getTime())
+    assertUniqueSlugs(sortedBlogPosts)
+    const index = buildBlogIndex(config, sortedBlogPosts)
     const collisions = [...index.listPages.keys(), ...index.tagPages.keys()].filter((route) =>
       pagesByRoute.has(route),
     )
@@ -533,6 +534,8 @@ export async function createSiteRenderer(options: {
     }
     blogIndex = index
   }
+  /** route → 文章 meta（含 dev 草稿；文章页 meta 块 / 日期序上下页用）。 */
+  const blogPostByRoute = new Map(blogPosts.map((post) => [post.route, post]))
 
   // 页面级模块脚本：所有页面渲染完成后收集（内容根绝对路径 src 且文件存在），
   // 与客户端入口同样过全量导入门禁，再作为并列入口参与打包
@@ -704,6 +707,26 @@ export async function createSiteRenderer(options: {
       styles: pageStyles.map((css) => assetUrl(css)),
     }
     const mdFile = mdSourceByRoute.get(page.route)?.file
+    // blog 文章页：meta 块（标题 h1 / 日期 / 标签 / 草稿徽标）+ 日期序上下页
+    //（上一篇 = 较旧、下一篇 = 较新；草稿不进链）；草稿整页 noindex
+    const blogMeta = blogPostByRoute.get(page.route)
+    const tagBase = `${locale.prefix === '' ? '' : locale.prefix}/${config.blog?.dir ?? 'posts'}`
+    const blogChain =
+      blogMeta === undefined
+        ? []
+        : sortedBlogPosts.filter((post) => post.locale === blogMeta.locale)
+    const blogChainIndex = blogMeta === undefined ? -1 : blogChain.findIndex((post) => post.route === page.route)
+    const pager =
+      blogMeta === undefined
+        ? buildPager(effectiveSidebar(locale, pageConfig), page.route)
+        : {
+            prev: blogChainIndex >= 0 && blogChainIndex < blogChain.length - 1
+              ? { text: blogChain[blogChainIndex + 1]!.title, link: blogChain[blogChainIndex + 1]!.route }
+              : null,
+            next: blogChainIndex > 0
+              ? { text: blogChain[blogChainIndex - 1]!.title, link: blogChain[blogChainIndex - 1]!.route }
+              : null,
+          }
     // 版本页面包屑 / 品牌链接指向版本首页（该路由真实存在才覆写，防死链）
     let homeHrefOverride: string | undefined
     const hitPrefix = versionPrefixByRoute.get(page.route)
@@ -721,7 +744,12 @@ export async function createSiteRenderer(options: {
         ...page.rendered,
         config: pageConfig,
         assets,
-        pager: buildPager(effectiveSidebar(locale, pageConfig), page.route),
+        pager,
+        blogPost:
+          blogMeta === undefined
+            ? undefined
+            : { date: blogMeta.date, tags: blogMeta.tags, tagBase, draft: blogMeta.draft },
+        noindex: blogMeta?.draft === true,
         localeRoutes,
         // markdown 镜像 href 按真实源文件路径给出（如 /components → components/index.md），
         // 保证 head alternate 与实际落盘的镜像文件一致；版本页不在 mdSourceByRoute
