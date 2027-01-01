@@ -29,7 +29,7 @@
  *   本机回环归一 / 友好监听错误复用 preview 同口径。
  */
 
-import { createReadStream, mkdtempSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'
+import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
@@ -271,10 +271,29 @@ export async function startServeServer(options: {
   const deletedStaging = new Set<string>()
   /** 在途静态流（per staging root 计数）：prune 遇活动流改登记待删，归零即删。 */
   const activeStreams = new Map<string, Set<object>>()
-  /** 有待删登记但因在途流搁置的目录（归零即删，60s 上限强制）。 */
+  /** 有待删登记但因在途流搁置的目录（归零即删 / 重试驱动，60s 上限强制）。 */
   const pendingDeleteDirs = new Set<string>()
   /** 已排期的删除（staging 代际单调不复用，集合只增不减即可幂等）。 */
   const deleteScheduled = new Set<string>()
+  /** 目录仍存在？（删除结果观测；removeDir 容错吞错，以此判定真实结果） */
+  const dirExists = (dir: string): boolean => {
+    try {
+      statSync(dir)
+      return true
+    } catch {
+      return false
+    }
+  }
+  /** 删除目录（最多 4 次尝试、间隔 5s；仍失败保留 pendingDeleteDirs 登记待重试）。 */
+  const tryDeleteDir = (dir: string, attempt = 0): void => {
+    removeDir(dir)
+    if (!dirExists(dir) || attempt >= 3) {
+      if (!dirExists(dir)) pendingDeleteDirs.delete(dir)
+      return
+    }
+    pendingDeleteDirs.add(dir)
+    later(() => tryDeleteDir(dir, attempt + 1), 5000)
+  }
   /** 同路由并发未命中的单飞在途渲染（防缓存未命中风暴）。 */
   const inflight = new Map<string, Promise<PageCacheEntry>>()
   const cache = new Map<string, PageCacheEntry>()
@@ -358,10 +377,10 @@ export async function startServeServer(options: {
     set.delete(token)
     if (set.size === 0) {
       activeStreams.delete(dir)
-      // 计数归零且该目录已出保留窗（有待删登记）→ 实际删除
+      // 计数归零且该目录已出保留窗（有待删登记）→ 实际删除（带重试）
       if (pendingDeleteDirs.has(dir)) {
         pendingDeleteDirs.delete(dir)
-        removeDir(dir)
+        tryDeleteDir(dir)
       }
     }
   }
@@ -374,11 +393,11 @@ export async function startServeServer(options: {
       pendingDeleteDirs.add(dir)
       later(() => {
         pendingDeleteDirs.delete(dir)
-        removeDir(dir)
+        tryDeleteDir(dir)
       }, 60_000)
       return
     }
-    later(() => removeDir(dir), 2500)
+    later(() => tryDeleteDir(dir), 2500)
   }
 
   /** 保留最近 2 代（当前 + 上一代），更旧的经删除调度（在途流感知）。 */
@@ -575,6 +594,21 @@ export async function startServeServer(options: {
 
   const server = createServer((req, res) => {
     try {
+      const parsed = new URL(req.url ?? '/', 'http://localhost')
+      const rawPath = parsed.pathname
+      // 访问日志（含 405 等非 GET/HEAD 响应；/healthz 探针除外防 K8s 探针刷屏；
+      // 状态码在响应 finish 时取定值）——登记在方法门之前，任何方法的响应都有日志
+      if (rawPath !== '/healthz' && rawPath !== '/healthz/') {
+        const requestStarted = Date.now()
+        res.on('finish', () => {
+          logger.request({
+            method: req.method ?? 'GET',
+            path: rawPath,
+            status: res.statusCode,
+            durationMs: Date.now() - requestStarted,
+          })
+        })
+      }
       // 仅 GET / HEAD：其余方法 405 + Allow（SSR 服务器通行口径）
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.statusCode = 405
@@ -582,8 +616,6 @@ export async function startServeServer(options: {
         res.end('Method Not Allowed')
         return
       }
-      const parsed = new URL(req.url ?? '/', 'http://localhost')
-      const rawPath = parsed.pathname
       // 健康检查：探针打服务根（不随 base 前缀偏移）；进程存活即 200，
       // 刷新失败仍 200（服务在用上一代内容），readiness 语义交给 lastRefresh 字段自判
       if (rawPath === '/healthz' || rawPath === '/healthz/') {
@@ -601,18 +633,6 @@ export async function startServeServer(options: {
           }),
         )
         return
-      }
-      // 访问日志（/healthz 探针除外，防 K8s 探针刷屏；状态码在响应 finish 时取定值）
-      if (rawPath !== '/healthz' && rawPath !== '/healthz/') {
-        const requestStarted = Date.now()
-        res.on('finish', () => {
-          logger.request({
-            method: req.method ?? 'GET',
-            path: rawPath,
-            status: res.statusCode,
-            durationMs: Date.now() - requestStarted,
-          })
-        })
       }
       let pathname: string
       try {

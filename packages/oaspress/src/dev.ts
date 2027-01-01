@@ -247,54 +247,79 @@ async function createSiteViteServer(
 
       // blog（v0.1.3）dev 形态：草稿照常渲染（徽标 + noindex），列表 / feed / 链只收
       // 已发布；collector 与 build / serve 共用（collectBlogPostMeta），三态永不漂移。
-      // 内容热更随代重建（本闭包即一代）。
-      const blogPosts: BlogPostMeta[] = []
-      if (config.blog !== undefined) {
-        for (const file of files) {
-          if (!file.endsWith('.md')) continue
-          const route = routeFromPath(contentDir, file, localeDirKeys)
-          const meta = collectBlogPostMeta({
-            config,
-            contentDir,
-            localeDirKeys,
-            file,
-            route,
-            localeKey: localeForRoute(locales, route).key,
-            source: await readFile(file, 'utf8'),
-          })
-          if (meta !== undefined) blogPosts.push(meta)
-        }
+      // 内容热更会置脏标记，请求侧按需单飞重建——元数据（title/date/tags/slug/draft）
+      // 修改、增删文章后列表 / 标签 / feed / 链全部随新快照（K3.1 I2）。
+      interface DevBlogState {
+        /** 全部文章 meta（含草稿）。 */
+        posts: BlogPostMeta[]
+        /** 已发布按 date 倒序（链 / feed / 索引数据源）。 */
+        sorted: BlogPostMeta[]
+        index: BlogIndex | undefined
+        /** route → 文章 meta（含草稿；文章页渲染与 slug 路由解析）。 */
+        byRoute: Map<string, BlogPostMeta>
+        /** 源文件相对路径 → meta（副管线投影：canonical 路由 / draft 门控）。 */
+        bySource: Map<string, BlogPostMeta>
+        feedPath: Map<string, string>
+        feedHref: Map<string, string>
       }
-      const sortedBlogPosts = [...blogPosts.filter((post) => !post.draft)].sort(
-        (a, b) => b.date.getTime() - a.date.getTime(),
-      )
-      assertUniqueRoutes(sortedBlogPosts)
-      const blogIndex: BlogIndex | undefined =
-        config.blog === undefined ? undefined : buildBlogIndex(config, sortedBlogPosts)
-      /** route → 文章 meta（含草稿；文章页 meta 块用）。 */
-      const blogPostByRoute = new Map(blogPosts.map((post) => [post.route, post]))
-      // RSS：路径映射 + autodiscovery href——尊重 blog.rss:false 门控（与 build/serve 同口径），
-      // siteUrl 缺省不产出（item 绝对链接依赖，与 sitemap 同口径）
-      const feedPathByLocale = new Map<string, string>()
-      const feedHrefByLocale = new Map<string, string>()
-      if (
-        blogIndex !== undefined &&
-        config.blog?.rss === true &&
-        typeof config.siteUrl === 'string'
-      ) {
-        // base 归一形态带尾斜杠（/oaspress/）——去尾斜杠再拼，防双斜杠
-        const origin = config.siteUrl.replace(/\/+$/, '') + (config.base ?? '').replace(/\/+$/, '')
-        for (const listPage of blogIndex.listPages.values()) {
-          if (!feedPathByLocale.has(listPage.locale)) {
-            feedPathByLocale.set(listPage.locale, `${localePrefix(listPage.locale)}/rss.xml`)
-            feedHrefByLocale.set(listPage.locale, `${origin}${localePrefix(listPage.locale)}/rss.xml`)
+      const buildBlogState = async (): Promise<DevBlogState> => {
+        const posts: BlogPostMeta[] = []
+        if (config.blog !== undefined) {
+          for (const file of files) {
+            if (!file.endsWith('.md')) continue
+            const route = routeFromPath(contentDir, file, localeDirKeys)
+            const meta = collectBlogPostMeta({
+              config,
+              contentDir,
+              localeDirKeys,
+              file,
+              route,
+              localeKey: localeForRoute(locales, route).key,
+              source: await readFile(file, 'utf8'),
+            })
+            if (meta !== undefined) posts.push(meta)
           }
         }
+        const sorted = [...posts.filter((post) => !post.draft)].sort(
+          (a, b) => b.date.getTime() - a.date.getTime(),
+        )
+        assertUniqueRoutes(sorted)
+        const index = config.blog === undefined ? undefined : buildBlogIndex(config, sorted)
+        const byRoute = new Map(posts.map((post) => [post.route, post]))
+        const bySource = new Map(posts.map((post) => [post.source, post]))
+        // RSS：路径映射 + autodiscovery href——尊重 blog.rss:false 门控（与 build/serve 同口径），
+        // siteUrl 缺省不产出（item 绝对链接依赖，与 sitemap 同口径）
+        const feedPath = new Map<string, string>()
+        const feedHref = new Map<string, string>()
+        if (index !== undefined && config.blog?.rss === true && typeof config.siteUrl === 'string') {
+          // base 归一形态带尾斜杠（/oaspress/）——去尾斜杠再拼，防双斜杠
+          const origin = config.siteUrl.replace(/\/+$/, '') + (config.base ?? '').replace(/\/+$/, '')
+          for (const listPage of index.listPages.values()) {
+            if (!feedPath.has(listPage.locale)) {
+              feedPath.set(listPage.locale, `${localePrefix(listPage.locale)}/rss.xml`)
+              feedHref.set(listPage.locale, `${origin}${localePrefix(listPage.locale)}/rss.xml`)
+            }
+          }
+        }
+        return { posts, sorted, index, byRoute, bySource, feedPath, feedHref }
+      }
+      let blogStatePromise = buildBlogState()
+      let blogStateDirty = false
+      /** 内容变更 → 置脏：下一请求按需重建（单飞：期间并发请求共享同一次重建）。 */
+      const invalidateBlogState = (): void => {
+        blogStateDirty = true
+      }
+      const blogState = async (): Promise<DevBlogState> => {
+        if (blogStateDirty) {
+          blogStateDirty = false
+          blogStatePromise = buildBlogState()
+        }
+        return blogStatePromise
       }
       /** blog feed autodiscovery（与 ssg 的 feedLinkHead 同口径）：按页面 locale 注入。 */
-      const feedLinkHead = (route: string): [string, Record<string, string>][] => {
+      const feedLinkHeadOf = (bs: DevBlogState, route: string): [string, Record<string, string>][] => {
         const locale = localeForRoute(locales, route)
-        const href = feedHrefByLocale.get(locale.key)
+        const href = bs.feedHref.get(locale.key)
         if (href === undefined) return []
         return [['link', { rel: 'alternate', type: 'application/rss+xml', title: locale.title ?? config.title, href }]]
       }
@@ -347,6 +372,13 @@ async function createSiteViteServer(
             routes.push(versionFileRoute(localeDirKeys, version.prefix, version.dirAbs, file))
           }
         }
+        // blog 投影：文章以 canonical 路由（slug 覆写折算后）入册，draft 不入册；
+        // 合成路由（列表 / 标签）一并入册——语言切换与 hreflang 按最终形态判定
+        const bs = await blogState()
+        for (const post of bs.sorted) routes.push(post.route)
+        if (bs.index !== undefined) {
+          routes.push(...bs.index.listPages.keys(), ...bs.index.tagPages.keys())
+        }
         return groupRoutesByLocale(routes, localeDirKeys)
       }
 
@@ -380,10 +412,11 @@ async function createSiteViteServer(
         notFound: boolean
       } | null> => {
         const wantsMarkdown = pathname.endsWith('.md')
+        const bs = await blogState()
         // blog RSS：/rss.xml 与 /<locale>/rss.xml（dev 即时构建；siteUrl 缺省不服务）
-        if (feedPathByLocale.size > 0 && typeof config.siteUrl === 'string') {
+        if (bs.feedPath.size > 0 && typeof config.siteUrl === 'string') {
           const rssNorm = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
-          for (const [localeKey, feedPath] of feedPathByLocale) {
+          for (const [localeKey, feedPath] of bs.feedPath) {
             if (rssNorm === feedPath) {
               const locale = locales.find((l) => l.key === localeKey)
               const body = buildRssFeed({
@@ -392,7 +425,7 @@ async function createSiteViteServer(
                 siteUrl: config.siteUrl.replace(/\/+$/, ''),
                 base: config.base,
                 language: locale?.lang ?? config.lang ?? 'zh-CN',
-                posts: sortedBlogPosts.filter((post) => post.locale === localeKey),
+                posts: bs.sorted.filter((post) => post.locale === localeKey),
                 limit: config.blog!.rssLimit,
               })
               return { body, contentType: 'application/rss+xml', notFound: false }
@@ -454,10 +487,10 @@ async function createSiteViteServer(
           return { body: html, contentType: 'text/html', notFound: false }
         }
         // blog 合成页（列表 / 分页 / 标签）：无源文件生成路由，404 同款生成页模式
-        if (blogIndex !== undefined) {
+        if (bs.index !== undefined) {
           const blogNorm = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
-          const listPage = blogIndex.listPages.get(blogNorm)
-          const tagPage = blogIndex.tagPages.get(blogNorm)
+          const listPage = bs.index.listPages.get(blogNorm)
+          const tagPage = bs.index.tagPages.get(blogNorm)
           if (listPage !== undefined || tagPage !== undefined) {
             const locale = localeForRoute(locales, blogNorm)
             const fields = blogSyntheticLayoutFields(
@@ -482,7 +515,7 @@ async function createSiteViteServer(
                 versionDropdown: await versionDropdownFor(blogNorm),
                 pluginHead,
                 pluginPageHead: collectPluginPageHead(config.plugins, {}),
-                extraHead: [...feedLinkHead(blogNorm), ...extraHead],
+                extraHead: [...feedLinkHeadOf(bs, blogNorm), ...extraHead],
               }),
               config.plugins,
               pluginCtx,
@@ -492,7 +525,7 @@ async function createSiteViteServer(
         }
         // `.md` 镜像请求先剥后缀再解析内容文件（resolveRouteFile 只剥 .html/.htm）。
         // blog 文章 slug 路由：按最终路由索引（文件路径路由在覆写下不可达，源文件经 meta.source 定位）
-        const blogHit = blogPostByRoute.get(
+        const blogHit = bs.byRoute.get(
           pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname,
         )
         const file =
@@ -509,7 +542,7 @@ async function createSiteViteServer(
         // 覆写后的 canonical 路由经 blogHit 正常渲染
         if (blogHit === undefined && !wantsMarkdown) {
           const relSource = path.relative(contentDir, file).replace(/\\/g, '/')
-          const canonical = blogPosts.find((post) => post.source === relSource)
+          const canonical = bs.bySource.get(relSource)
           if (canonical !== undefined && canonical.route !== route) return null
         }
         const locale = localeForRoute(locales, route)
@@ -529,12 +562,12 @@ async function createSiteViteServer(
           page = pipeline.render(await readFile(file, 'utf8'), route, locale, pageEnv)
         }
         // blog 文章页（dev 含草稿渲染）：meta 块 + 日期序上下页（共享实现）+ 草稿 noindex
-        const blogMeta = blogPostByRoute.get(route)
+        const blogMeta = bs.byRoute.get(route)
         const tagBase = `${locale.prefix === '' ? '' : locale.prefix}/${config.blog?.dir ?? 'posts'}`
         const pager =
           blogMeta === undefined
             ? buildPager(effectiveSidebar(locale, config), route)
-            : blogDateOrderedPager(blogMeta, sortedBlogPosts)
+            : blogDateOrderedPager(blogMeta, bs.sorted)
         const assets: PageAssets = devPageAssets()
         // 插件钩子（与 build 全链路一致）：transformHead → renderLayout 注入 head
         // → transformHtml；ctx.configDir 用当代配置目录（热重载后闭包随代更新）
@@ -563,7 +596,7 @@ async function createSiteViteServer(
             pageMeta: resolvePageMetaExtras(config, ctx.configDir, file),
             pluginHead,
             pluginPageHead: collectPluginPageHead(config.plugins, pageEnv),
-            extraHead: [...feedLinkHead(route), ...extraHead],
+            extraHead: [...feedLinkHeadOf(bs, route), ...extraHead],
             versionDropdown: await versionDropdownFor(route),
           }),
           config.plugins,
@@ -654,9 +687,16 @@ async function createSiteViteServer(
           ctx.configDir,
         )
         const localeRoutes = await currentLocaleRoutes()
+        const bs = await blogState()
         for (const file of currentFiles) {
           if (genClosed) return
-          const route = routeFromPath(contentDir, file, localeDirKeys)
+          const fileRoute = routeFromPath(contentDir, file, localeDirKeys)
+          // blog 投影：文章按 canonical 路由（slug 覆写折算后）入索引；draft 不进索引
+          //（与 build 口径一致——dist 本就不含 draft，dev 索引同样排除）
+          const relSource = path.relative(contentDir, file).replace(/\\/g, '/')
+          const blogMeta = bs.bySource.get(relSource)
+          if (blogMeta?.draft === true) continue
+          const route = blogMeta !== undefined ? blogMeta.route : fileRoute
           const locale = localeForRoute(locales, route)
           const page = file.endsWith('.html')
             ? renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
@@ -940,17 +980,30 @@ async function createSiteViteServer(
               return
             }
             // 与 build 一致：主内容 + 本地版本页全部真实路由都进 sitemap
-            //（版本目录近期有增删时先刷新清单再读，保证路由集不过期）
+            //（版本目录近期有增删时先刷新清单再读，保证路由集不过期）。
+            // blog 投影：文章按 canonical 路由（slug 覆写折算后）入册、draft 不入册；
+            // 合成路由（列表第 1 页 + 标签页）入册，分页页不入（canonical 集中第 1 页）
             await ensureVersionListsFresh()
+            const bs = await blogState()
             const mainRoutes = filterMainContentFiles(
               await scanContentFiles(contentDir),
               config,
               ctx.configDir,
-            ).map((file) => routeFromPath(contentDir, file, localeDirKeys))
+            ).map((file) => {
+              const meta = bs.bySource.get(path.relative(contentDir, file).replace(/\\/g, '/'))
+              if (meta === undefined) return routeFromPath(contentDir, file, localeDirKeys)
+              return meta.draft ? null : meta.route
+            }).filter((route): route is string => route !== null)
             for (const { version, files: vFiles } of versionFileLists) {
               for (const file of vFiles) {
                 mainRoutes.push(versionFileRoute(localeDirKeys, version.prefix, version.dirAbs, file))
               }
+            }
+            if (bs.index !== undefined) {
+              mainRoutes.push(
+                ...[...bs.index.listPages.keys()].filter((route) => !/\/page\/\d+$/.test(route)),
+                ...bs.index.tagPages.keys(),
+              )
             }
             res.setHeader('Content-Type', 'application/xml; charset=utf-8')
             res.setHeader('Cache-Control', 'no-store')
@@ -971,8 +1024,13 @@ async function createSiteViteServer(
               description: string
               markdown: string
             }> = []
+            const bs = await blogState()
             for (const file of currentFiles) {
-              const route = routeFromPath(contentDir, file, localeDirKeys)
+              const fileRoute = routeFromPath(contentDir, file, localeDirKeys)
+              // blog 投影：canonical 路由 + draft 排除（与 build 的 llms 口径一致）
+              const meta = bs.bySource.get(path.relative(contentDir, file).replace(/\\/g, '/'))
+              if (meta?.draft === true) continue
+              const route = meta !== undefined ? meta.route : fileRoute
               const locale = localeForRoute(locales, route)
               const source = await readFile(file, 'utf8')
               if (file.endsWith('.html')) {
@@ -1107,6 +1165,7 @@ async function createSiteViteServer(
         }
         if (genClosed) return
         devServer.ws.send({ type: 'custom', event: 'oaspress:content-changed', data: {} })
+        invalidateBlogState()
         scheduleSearchRebuild()
       }
 

@@ -456,6 +456,32 @@ describe('oaspress serve staging 引用计数删除（慢客户端不截断）',
     expect(Buffer.from(heldBytes).equals(Buffer.from(full))).toBe(true)
   }, 60_000)
 })
+describe('oaspress serve 405 访问日志（K3.1 M5）', () => {
+  it('非 GET/HEAD 方法响应同样入访问日志（status=405）', async () => {
+    const lines: string[] = []
+    const spy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(' '))
+    })
+    try {
+      const port = await freePort()
+      const handle = await startServeServer({ config, configDir: SRC, port, logFormat: 'json' })
+      handles.push(handle)
+      await fetch(`http://127.0.0.1:${port}/`, { method: 'POST' })
+      const parsed = lines.map((line) => {
+        try {
+          return JSON.parse(line) as Record<string, unknown>
+        } catch {
+          return null
+        }
+      })
+      const req = parsed.find((entry) => entry?.msg === 'request' && entry.method === 'POST')
+      expect(req).toMatchObject({ level: 'info', status: 405 })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
 describe('oaspress serve 日志健壮性（deferred minors 修复验证）', () => {
   it('json attrs 与保留键（time/level/msg）同名时予以剔除，键稳定契约不破', () => {
     const lines: string[] = []

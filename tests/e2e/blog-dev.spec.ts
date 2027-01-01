@@ -125,14 +125,40 @@ test('blog dev：列表/标签/rss 可用、draft 渲染带徽标、内容热更
   expect((await request.get(`${base}/posts/hello`)).status()).toBe(200)
   expect((await request.get(`${base}/posts/2026-03-05-hello`)).status()).toBe(404)
 
-  // 内容热更：改文章标题 → 轮询窗口内上线
-  writePost('a.md', 'DEV_POST_A2', '2026-03-05', 'tags: [devtag]\n')
+  // 内容热更：改文章标题 + 换标签 → 轮询窗口内文章 / 列表 / 标签路由 / feed 全部随新快照（K3.1 I2）
+  writePost('a.md', 'DEV_POST_A2', '2026-03-05', 'tags: [devtag2]\n')
   await expect
     .poll(
       async () => (await (await request.get(`${base}/posts/a`)).text()).includes('DEV_POST_A2'),
       { intervals: [400], timeout: 15_000 },
     )
     .toBe(true)
+  await expect
+    .poll(
+      async () => (await (await request.get(`${base}/posts`)).text()).includes('DEV_POST_A2'),
+      { intervals: [400], timeout: 15_000 },
+    )
+    .toBe(true)
+  // 新标签路由上线、旧标签路由下线；RSS 用新标题
+  await expect
+    .poll(
+      async () => (await request.get(`${base}/posts/tags/devtag2`)).status(),
+      { intervals: [400], timeout: 15_000 },
+    )
+    .toBe(200)
+  expect((await request.get(`${base}/posts/tags/devtag`)).status()).toBe(404)
+  const rssAfter = await (await request.get(`${base}/rss.xml`)).text()
+  expect(rssAfter).toContain('DEV_POST_A2')
+  expect(rssAfter).not.toContain('DEV_POST_A</title>')
+
+  // dev sitemap / llms 走 blog 投影（K3.1 I3）：canonical slug 路由入册、文件路由与 draft 不入册
+  const sitemap = await (await request.get(`${base}/sitemap.xml`)).text()
+  expect(sitemap).toContain('https://dev.example.com/posts/hello</loc>')
+  expect(sitemap).not.toContain('/posts/2026-03-05-hello</loc>')
+  expect(sitemap).not.toContain('/posts/c</loc>')
+  expect(sitemap).toContain('https://dev.example.com/posts</loc>')
+  const llms = await (await request.get(`${base}/llms.txt`)).text()
+  expect(llms).not.toContain('DEV_POST_DRAFT')
 })
 
 test('blog dev：blog.rss=false 时不服务 /rss.xml（与 build/serve 门控同口径）', async ({ request }) => {

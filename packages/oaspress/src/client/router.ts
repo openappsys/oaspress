@@ -629,9 +629,9 @@ async function refreshCurrentPage(): Promise<void> {
     return
   }
   const doc = new DOMParser().parseFromString(html, 'text/html')
-  const stillExists =
-    doc.querySelector('main.docs-content') !== null &&
-    doc.querySelector('meta[name="robots" i][content~="noindex" i]') === null
+  // 200 且内容区存在 = 页面仍在（草稿等 noindex 页同样原地热更）；
+  // 真实 404 由 fetchPageHtml 的 null 分支兜底（非 2xx → null → 整页刷新）
+  const stillExists = doc.querySelector('main.docs-content') !== null
   if (!stillExists) {
     location.reload()
     return
