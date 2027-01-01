@@ -1,6 +1,6 @@
 {
   "name": "oaspress-plugin-d2",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "oaspress 官方 D2 文本制图插件：```d2 围栏构建期渲染为内联 SVG（SSR，零客户端 JavaScript），暗色双份自动切换",
   "type": "module",
   "license": "MIT OR Apache-2.0",
@@ -47,7 +47,7 @@
     "@d2lang/d2": "^0.5.1"
   },
   "peerDependencies": {
-    "oaspress": ">=0.1.2"
+    "oaspress": ">=0.1.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
