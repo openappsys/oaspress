@@ -7,9 +7,9 @@
 
 中文 | [English](#english)
 
-原生、框架无关的文档站框架。输入 markdown 与一份 `oaspress.config.ts`，
+原生、框架无关的内容站框架，面向文档、博客与 API 参考类内容站。输入 markdown 与一份 `oaspress.config.ts`，
 输出静态 HTML / CSS + 原生 Web Components（壳层由 [oas-ui](https://oas-ui.dev/) 组件构成），
-**客户端零框架运行时**——页面里没有任何组件库以外的 JS 框架。
+**客户端零框架运行时**——页面里没有任何组件库以外的 JS 框架。支持 `oaspress build` 静态产出与 `oaspress serve` 按需 SSR 双模部署；博客已内置，OpenAPI 文档生成属后续规划。
 
 ### 核心特性
 
@@ -45,7 +45,7 @@ pnpm dev        # http://localhost:4180
 | --- | --- |
 | [快速开始](https://oaspress.dev/guide/getting-started) | 安装、三种起步方式、CLI 参考与仓库开发测试 |
 | [配置参考](https://oaspress.dev/guide/configuration) | `DocsConfig` 全部字段、骨架、间距、主题与多版本 |
-| [页面编写](https://oaspress.dev/guide/authoring) | frontmatter、容器、代码块增强、示例块与页面脚本 |
+| [页面编写](https://oaspress.dev/guide/authoring) | frontmatter、容器、代码块增强与页面脚本 |
 | [构建与部署](https://oaspress.dev/guide/deployment) | 产物结构、SEO、静态托管、子路径部署、局域网访问与 dev 细节 |
 | [站内搜索](https://oaspress.dev/guide/search) | Pagefind 索引、搜索弹层交互与多语言检索 |
 | [多语言与 RTL](https://oaspress.dev/guide/i18n) | locales 路由、界面词表覆写与 RTL 推导 |
@@ -62,7 +62,7 @@ MIT 或 Apache-2.0 双许可（任选其一，与 `oas-ui` 一致），见 `LICE
 
 [中文](#简体中文) | English
 
-A native, framework-agnostic docs site framework. Write markdown and an `oaspress.config.ts`; the build outputs static HTML / CSS plus native Web Components (the page shell is composed of [oas-ui](https://oas-ui.dev/) components) with **zero client framework runtime** — no JS framework beyond the component library ever ships to the page.
+A native, framework-agnostic content site framework for documentation, blogs, and API references. Write markdown and an `oaspress.config.ts`; the build outputs static HTML / CSS plus native Web Components (the page shell is composed of [oas-ui](https://oas-ui.dev/) components) with **zero client framework runtime** — no JS framework beyond the component library ever ships to the page. It supports both static output via `oaspress build` and on-demand SSR via `oaspress serve`; blogging is built in, with OpenAPI docs generation planned next.
 
 ### Features
 
@@ -98,7 +98,7 @@ Full guides live on the docs site:
 | --- | --- |
 | [Getting Started](https://oaspress.dev/guide/getting-started) | Installation, three ways to start, CLI reference, repo development & testing |
 | [Configuration](https://oaspress.dev/guide/configuration) | Every `DocsConfig` field, shells, spacing, theme, multi-version |
-| [Authoring](https://oaspress.dev/guide/authoring) | Frontmatter, containers, code block enhancements, demo blocks, page scripts |
+| [Authoring](https://oaspress.dev/guide/authoring) | Frontmatter, containers, code block enhancements, page scripts |
 | [Deployment](https://oaspress.dev/guide/deployment) | Output structure, SEO, static hosting, sub-path deployment, LAN access, dev details |
 | [Site Search](https://oaspress.dev/guide/search) | Pagefind indexing, palette interactions, multilingual search |
 | [i18n & RTL](https://oaspress.dev/guide/i18n) | locales routing, UI string overrides, RTL derivation |

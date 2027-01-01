@@ -39,7 +39,7 @@ export function registerShellIcons(): void {
 /* ── 共享去重 Promise：同一组件模块整个会话只加载一次 ────────────────── */
 
 let buttonPromise: Promise<void> | null = null
-/** `<oas-button>`：正文直接使用 / demo 源码开关 / 自定义页按钮。 */
+/** `<oas-button>`：正文直接使用 / 自定义页按钮（示例块开关按钮由对应官方插件自管加载）。 */
 export function ensureButton(): Promise<void> {
   buttonPromise ??= import('@oas-ui/ui/basic/button').then(() => undefined)
   return buttonPromise
@@ -95,7 +95,7 @@ export function ensureSelect(): Promise<void> {
 }
 
 let codePromise: Promise<void> | null = null
-/** `<oas-code>`：demo 源码块 / 正文代码组件。 */
+/** `<oas-code>`：正文代码组件（示例块源码面板的代码组件由对应官方插件自管加载）。 */
 export function ensureCode(): Promise<void> {
   codePromise ??= import('@oas-ui/ui/data/code').then(() => undefined)
   return codePromise

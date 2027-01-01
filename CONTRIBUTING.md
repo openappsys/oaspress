@@ -2,7 +2,7 @@
 
 中文 | [English](#english)
 
-感谢你有兴趣改进 OASPress——一个原生、框架无关的文档站框架：输入 markdown 与一份 `oaspress.config.ts`，构建期输出静态 HTML / CSS，页面壳层由原生 Web Components 构成，客户端零前端框架运行时。
+感谢你有兴趣改进 OASPress——一个原生、框架无关的内容站框架（面向文档、博客与 API 参考）：输入 markdown 与一份 `oaspress.config.ts`，构建期输出静态 HTML / CSS，页面壳层由原生 Web Components 构成，客户端零前端框架运行时。
 
 各种规模的贡献都欢迎：一行文档修正、一次认真报告的 Bug、一个论据充分的功能想法、一个新插件，同样珍贵。
 
@@ -79,7 +79,7 @@ OASPress 在 MIT 许可证与 Apache 许可证 2.0 下双许可，任选其一�
 
 [中文](#贡献指南) | English
 
-Thank you for your interest in improving OASPress — a framework-agnostic documentation site framework that turns markdown and a single `oaspress.config.ts` into static HTML / CSS with a native Web Components shell and a zero-framework client runtime.
+Thank you for your interest in improving OASPress — a framework-agnostic content site framework for documentation, blogs, and API references that turns markdown and a single `oaspress.config.ts` into static HTML / CSS with a native Web Components shell and a zero-framework client runtime.
 
 Contributions of every size are welcome: a one-line docs fix, a carefully reported bug, a well-argued feature idea, or a new plugin are all equally valuable.
 

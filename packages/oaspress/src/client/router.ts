@@ -311,7 +311,7 @@ function syncHeadMeta(doc: Document): void {
     document.head.append(link)
   }
 
-  // 每页 markdown 镜像 alternate：href 逐页不同（如 /index.md vs /components/demo.md），
+  // 每页 markdown 镜像 alternate：href 逐页不同（如 /index.md vs /guide/authoring.md），
   // SPA 换页按新文档重建（新页无镜像如 404 时移除，不残留上一页链接）
   for (const current of Array.from(
     document.head.querySelectorAll('link[rel="alternate"][type="text/markdown"]'),

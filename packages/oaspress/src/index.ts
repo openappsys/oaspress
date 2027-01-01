@@ -113,7 +113,6 @@ export {
   renderFooter,
 } from './layout.js'
 export { slugify, SlugAllocator } from './toc.js'
-export { extractDemoBlocks, restoreDemoBlocks } from './demo-source.js'
 export { initProject, packageNameFromDir, type InitProjectOptions, type InitProjectResult } from './init.js'
 export {
   buildVersionConfigView,

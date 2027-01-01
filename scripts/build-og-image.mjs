@@ -50,7 +50,7 @@ function buildHtml() {
     '  <div class="icon-wrap">' + iconInline + '</div>',
     '  <div class="brand">OASPress</div>',
     '  <div class="h1">原生、框架无关的</div>',
-    '  <div class="h2">文档站框架</div>',
+    '  <div class="h2">内容站框架</div>',
     '  <div class="sub">Markdown 进、静态 HTML 出，客户端零框架运行时</div>',
     '  <div class="pills"><div class="pill" style="width:236px">Web Components</div><div class="pill" style="width:156px">构建期高亮</div><div class="pill" style="width:112px">多语言</div></div>',
     '  <div class="url">oaspress.dev</div>',

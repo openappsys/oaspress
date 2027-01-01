@@ -1,7 +1,7 @@
 /**
  * dev server：Vite dev server + markdown 路由中间件。
  *
- * - 访问 `/`、`/components/demo`、`/en/components/demo` 等路由实时渲染 markdown；
+ * - 访问 `/`、`/guide/authoring`、`/en/guide/authoring` 等路由实时渲染 markdown；
  * - 客户端入口走 Vite 虚拟模块 `virtual:oaspress-client`（与 build 共用同一
  *   插件工厂，行为严格一致：站点有自定义 assets/client.ts 时由它接管，缺省
  *   加载包内基线样式 + 客户端运行时）；

@@ -16,7 +16,7 @@ import { check } from './helpers'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const DOCS_DIR = path.join(ROOT, 'docs')
 const CLI_PATH = path.join(ROOT, 'packages', 'oaspress', 'dist', 'cli.js')
-const DEMO_MD = path.join(DOCS_DIR, 'components', 'demo.md')
+const DEMO_MD = path.join(DOCS_DIR, 'guide', 'roadmap.md')
 
 function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -96,7 +96,7 @@ test.describe('dev 体验实测（自起 dev server）', () => {
       page.on('pageerror', (error) => consoleErrors.push(`pageerror: ${error.message}`))
 
       // ── 1. markdown 热更新 ──────────────────────────────
-      await page.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 30_000 })
+      await page.goto(`${base}/guide/roadmap`, { waitUntil: 'load', timeout: 30_000 })
       await page.waitForTimeout(800)
       // 打开搜索弹层确认 data-search-src 存在（dev 搜索入口）
       const hasSearchSrc = await page.evaluate(
@@ -225,7 +225,7 @@ test.describe('dev 体验实测（自起 dev server）', () => {
       await fillSearch('')
 
       // 点击结果 SPA 跳转
-      await fillSearch('组件演示')
+      await fillSearch('非目标与路线图')
       await page.waitForFunction(() => {
         const el = document.getElementById('docs-search-command')
         const items = JSON.parse(el?.getAttribute('items') ?? '[]')
@@ -234,7 +234,7 @@ test.describe('dev 体验实测（自起 dev server）', () => {
       await page.keyboard.press('Enter') // 选中高亮第一项 → oas-select → SPA 跳转
       await page.waitForTimeout(1200)
       const spaUrl = page.url()
-      check('点击搜索结果 SPA 跳转', new URL(spaUrl).pathname === '/components/demo', spaUrl)
+      check('点击搜索结果 SPA 跳转', new URL(spaUrl).pathname === '/guide/roadmap', spaUrl)
       await page.keyboard.press('Escape')
 
       // 还原内容文件（等待热更新落盘后再核对 console）

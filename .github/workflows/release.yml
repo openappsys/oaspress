@@ -159,7 +159,7 @@ jobs:
       - name: Example site build smoke
         run: pnpm --filter oaspress-example build
 
-      # 五包逐目录 npm pack --dry-run 演练（零 registry 写入），清单与顺序由脚本维护
+      # 各包逐目录 npm pack --dry-run 演练（零 registry 写入），清单与顺序由脚本维护
       - name: Pack tarballs (dry run, no registry write)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run' }}
         run: node scripts/publish-packages.mjs --pack-dry-run

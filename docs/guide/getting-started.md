@@ -5,7 +5,7 @@ description: 安装 oaspress、准备壳层模板与依赖、写出第一份配�
 
 # 快速开始
 
-oaspress 是一个原生、框架无关的文档站框架：你编写 Markdown（或原生 HTML 页面）和一份 `oaspress.config.ts`，构建期输出完整的静态 HTML、CSS 与少量原生模块脚本，壳层使用 oas-ui 的 Web Components，客户端不加载任何前端框架运行时，也不加载 Markdown 解析器或代码高亮器。
+oaspress 是一个原生、框架无关的内容站框架（面向文档、博客与 API 参考）：你编写 Markdown（或原生 HTML 页面）和一份 `oaspress.config.ts`，构建期输出完整的静态 HTML、CSS 与少量原生模块脚本，壳层使用 oas-ui 的 Web Components，客户端不加载任何前端框架运行时，也不加载 Markdown 解析器或代码高亮器。
 
 ## 环境要求
 
@@ -75,8 +75,6 @@ my-docs/
 │   └── og-image.jpg
 ├── index.md                # 首页（路由 /）
 ├── guide/                  # 指南页目录（guide/xxx.md → /guide/xxx）
-├── components/
-│   └── demo.md             # /components/demo
 ├── custom-page.html        # 自定义原生 HTML 页（路由 /custom-page）
 ├── en/                     # 非 root 语言目录（en/index.md → /en）
 │   ├── index.md
@@ -272,4 +270,4 @@ docs/                自托管示例站与框架指南站（本目录）
 - 阅读 [构建与部署](/guide/deployment)，了解产物清单、SEO 与静态托管配置。
 - 阅读 [多语言与 RTL](/guide/i18n) 与 [站内搜索](/guide/search)，了解多语言路由、界面词表与全文搜索用法。
 - 阅读 [非目标与路线图](/guide/roadmap)，了解当前不做项、已知限制与后续方向。
-- 打开 [组件演示](/components/demo)，查看高亮、容器与 oas-ui 组件的真实效果。
+- 打开 [自定义页面](/custom-page)，查看原生 HTML 与页面级模块脚本的运行效果。

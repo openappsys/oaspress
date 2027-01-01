@@ -155,7 +155,7 @@ export function localeForRoute(locales: ResolvedLocale[], route: string): Resolv
   return root
 }
 
-/** 去掉 locale 路由前缀：'/en/components/demo' → '/components/demo'，'/en' → '/'。 */
+/** 去掉 locale 路由前缀：'/en/guide/authoring' → '/guide/authoring'，'/en' → '/'。 */
 export function stripLocalePrefix(locale: ResolvedLocale, route: string): string {
   if (locale.prefix === '') return route
   if (route === locale.prefix) return '/'
@@ -164,7 +164,7 @@ export function stripLocalePrefix(locale: ResolvedLocale, route: string): string
 }
 
 /**
- * 给站内链接补 locale 前缀（root 不加）：'/components/demo' → '/en/components/demo'，
+ * 给站内链接补 locale 前缀（root 不加）：'/guide/authoring' → '/en/guide/authoring'，
  * '/' → '/en'（locale 首页路由与 routeFromPath 的目录式约定一致，无尾斜杠）。
  * 已带该前缀 / 外链（http(s):、协议相对 //、mailto:、tel:）/ 锚点 # 原样返回。
  */

@@ -1,7 +1,7 @@
 /**
  * 静态站点构建：扫描 markdown → 渲染页面 → Vite 产出客户端资源 → 套 layout 写 dist。
  * 多语言：contentDir 顶层文件属 root locale，`<locale>/**` 目录属对应 locale
- * （`en/index.md` → `/en`、`en/components/demo.md` → `/en/components/demo`）。
+ * （`en/index.md` → `/en`、`en/guide/authoring.md` → `/en/guide/authoring`）。
  */
 
 import { brotliCompressSync, gzipSync } from 'node:zlib'
@@ -106,7 +106,7 @@ export async function scanContentFiles(contentDir: string): Promise<string[]> {
  * （与 resolveRouteFile 的解析方向一致，前后对称）：
  * - `index.md` → `/`；`components/index.md` → `/components`；`components/index.html` → `/components`；
  * - `en/index.md` → `/en`；`en/components/index.md` → `/en/components`；
- * - 非 index 文件原样映射：`components/demo.md` → `/components/demo`；custom.html 同理。
+ * - 非 index 文件原样映射：`guide/authoring.md` → `/guide/authoring`；custom.html 同理。
  *
  * localeDirKeys 参数保留在签名里以兼容既有调用方，归一规则对全部目录统一适用，
  * 不再区分 locale 目录。
@@ -1153,8 +1153,8 @@ export async function createSiteRenderer(options: {
     )
 
     // 每页 markdown 镜像：按源文件相对路径落盘（`/` → dist/index.md，
-    // `/components/demo` → dist/components/demo.md，目录式路由 `/components` →
-    // dist/components/index.md，locale 首页 `/en` → dist/en/index.md），
+    // `/guide/authoring` → dist/guide/authoring.md，目录式路由 `/guide` →
+    // dist/guide/index.md，locale 首页 `/en` → dist/en/index.md），
     // 与 head 中 alternate href（同源文件推导）严格一致
     for (const [, md] of mdSourceByRoute) {
       const mirrorHref = `/${path.relative(contentDir, md.file).replace(/\\/g, '/')}`

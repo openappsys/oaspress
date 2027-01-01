@@ -39,7 +39,6 @@
     "test:config-reload": "playwright test tests/e2e/dev-config-reload",
     "test:versions": "playwright test tests/e2e/versions",
     "test:base": "playwright test tests/e2e/base-path",
-    "test:demo": "playwright test tests/e2e/demo-search",
     "test:logo": "playwright test tests/e2e/brand-logo",
     "og:build": "node scripts/build-og-image.mjs"
   },

@@ -45,7 +45,7 @@ docs/dist/
 ├── guide/
 │   ├── getting-started/index.html # /guide/getting-started
 │   └── ...                        # 其余指南页按目录式落盘
-├── components/demo/index.html     # /components/demo
+├── custom-page/index.html         # /custom-page
 ├── en/                            # 非 root 语言前缀目录
 │   └── index.html
 ├── assets/                        # Vite 打包的 hash JS / CSS 与静态资源

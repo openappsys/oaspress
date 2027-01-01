@@ -215,7 +215,7 @@ test.describe('门面首页与三语介绍页域', () => {
         )
         check(
           '首页唯一 H1 门面大标题、<title> 精确为 OASPress、无未转义自定义标签泄漏（main oas-app-bar = 0）',
-          homeState.h1Count === 1 && homeState.h1Text.includes('原生、框架无关的') && homeState.h1Text.includes('文档站框架') &&
+          homeState.h1Count === 1 && homeState.h1Text.includes('原生、框架无关的') && homeState.h1Text.includes('内容站框架') &&
             homeState.docTitle === 'OASPress' && homeState.leakedCustomTags === 0,
           JSON.stringify({ h1Count: homeState.h1Count, h1Text: homeState.h1Text, docTitle: homeState.docTitle, leaked: homeState.leakedCustomTags }),
         )
@@ -229,7 +229,7 @@ test.describe('门面首页与三语介绍页域', () => {
           '首页结构：安装命令文本、无指标条与 Bento 残留（.home-metrics/.home-bcard = 0）、6 张特性卡且无底部 mono 小标签、区块标题「功能特性」、卡片链接逐一对应该表、LTR 箭头 →（CSS 伪元素）',
           homeState.installCmd === 'pnpm dlx oaspress init my-docs' && homeState.metricsCount === 0 && homeState.bcardCount === 0 &&
             homeState.featCardCount === 6 && homeState.featTagCount === 0 && homeState.secHeadTitle === '功能特性' &&
-            JSON.stringify(homeState.featHrefs) === JSON.stringify(['/guide/authoring', '/components/demo', '/guide/configuration', '/guide/deployment', '/guide/configuration', '/guide/deployment']) &&
+            JSON.stringify(homeState.featHrefs) === JSON.stringify(['/guide/authoring', '/guide/authoring', '/guide/configuration', '/guide/deployment', '/guide/configuration', '/guide/deployment']) &&
             zhArrow === '→',
           JSON.stringify({ installCmd: homeState.installCmd, metricsCount: homeState.metricsCount, bcardCount: homeState.bcardCount, featCardCount: homeState.featCardCount, featTagCount: homeState.featTagCount, secHeadTitle: homeState.secHeadTitle, featHrefs: homeState.featHrefs, zhArrow }),
         )
@@ -633,7 +633,7 @@ test.describe('门面首页与三语介绍页域', () => {
         check(
           '阿语首页：dir=rtl、门面态、顶栏品牌链接指向 /ar、H1 可见、箭头镜像为 ←（CSS RTL 伪元素）、特性卡 6 张、1440 无横向溢出',
           arHome.dir === 'rtl' && arHome.layout === 'home' && arHome.sidebar === 'off' && arHome.brandHref === '/ar' && arHome.h1Visible &&
-            arHome.h1Text.includes('لمواقع التوثيق') && arArrow === '←' &&
+            arHome.h1Text.includes('لمواقع المحتوى') && arArrow === '←' &&
             arHome.featCardCount === 6 && arHome.overflowX === 0,
           JSON.stringify({ ...arHome, arArrow }),
         )

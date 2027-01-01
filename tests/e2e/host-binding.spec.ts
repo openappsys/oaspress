@@ -179,7 +179,7 @@ function writeTempConfig(fields: Record<string, string | number | boolean>): str
   const lines = [
     'export default {',
     "  title: 'Host 测试站',",
-    "  sidebar: [{ text: '指南', items: [{ text: '组件演示', link: '/components/demo' }] }],",
+    "  sidebar: [{ text: '指南', items: [{ text: '页面编写', link: '/guide/authoring' }] }],",
     `  contentDir: ${JSON.stringify(DOCS_DIR.replace(/\\/g, '/'))},`,
   ]
   for (const [key, value] of Object.entries(fields)) {
@@ -275,8 +275,8 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
         'CLI --host 127.0.0.1',
         (port) => ['dev', '--config', writeTempConfig({ outDir: path.join(tempRoot, 'out-loopback') }), '--port', String(port), '--host', '127.0.0.1'],
         async (entry, port) => {
-          await waitHttpInclude(`http://127.0.0.1:${port}/components/demo`, '组件演示', entry)
-          check('CLI --host 127.0.0.1：IPv4 回环访问 /components/demo 200 且含页面标题', true)
+          await waitHttpInclude(`http://127.0.0.1:${port}/guide/authoring`, '页面编写', entry)
+          check('CLI --host 127.0.0.1：IPv4 回环访问 /guide/authoring 200 且含页面标题', true)
           const out = stripAnsi(entry.getOutput())
           check(
             'CLI --host 127.0.0.1：输出具体监听地址提示行',
@@ -291,8 +291,8 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
         (port) => ['dev', '--config', writeTempConfig({ outDir: path.join(tempRoot, 'out-lan') }), '--port', String(port), '--host', '0.0.0.0'],
         async (entry, port) => {
           const lanBase = `http://${lanIp}:${port}`
-          await waitHttpInclude(`${lanBase}/components/demo`, '组件演示', entry)
-          check(`CLI --host 0.0.0.0：经局域网地址 ${lanBase}/components/demo 200 可达`, true)
+          await waitHttpInclude(`${lanBase}/guide/authoring`, '页面编写', entry)
+          check(`CLI --host 0.0.0.0：经局域网地址 ${lanBase}/guide/authoring 200 可达`, true)
           const out = stripAnsi(entry.getOutput())
           check(
             'CLI --host 0.0.0.0：dev 输出含 Vite Network 地址行且端口一致',
@@ -360,8 +360,8 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
             const r5c = await rawHttpGet('/pagefind/%zz')
             check('pagefind 索引路径畸形 % 编码返回 400（不抛未处理拒绝）', r5c.status === 400, `status=${r5c.status}`)
             // ⑥ 随后正常请求仍 200：证明 server 健康、未被畸形请求打崩
-            const r6 = await rawHttpGet('/components/demo')
-            check('穿越/畸形请求后正常页面仍 200（server 健康未崩）', r6.status === 200 && r6.body.includes('组件演示'), `status=${r6.status}`)
+            const r6 = await rawHttpGet('/guide/authoring')
+            check('穿越/畸形请求后正常页面仍 200（server 健康未崩）', r6.status === 200 && r6.body.includes('页面编写'), `status=${r6.status}`)
             check('畸形请求后 dev 子进程仍存活（exitCode 为 null）', entry.child.exitCode === null, `exitCode=${entry.child.exitCode}`)
             rmSync(travDir, { recursive: true, force: true })
           }
@@ -380,12 +380,12 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
             // networkidle（而非 load）：冷启动的 dev server 在页面打开后仍可能完成
             // optimizeDeps 并触发一次自动整页刷新，若点击目录流程撞上该刷新会重置
             // 滚动动画；等网络空闲（含刷新后的第二次加载）再执行交互断言
-            const response = await page.goto(`${lanBase}/components/demo`, { waitUntil: 'networkidle', timeout: 30_000 })
+            const response = await page.goto(`${lanBase}/guide/authoring`, { waitUntil: 'networkidle', timeout: 30_000 })
             const title = await page.title()
             const bodyText = await page.evaluate(() => document.body.textContent ?? '')
             check(
-              '局域网 IP 打开 /components/demo：页面 title 含「组件演示」且未被 allow list 拦截',
-              (response?.status() ?? 0) === 200 && title.includes('组件演示') && !bodyText.includes('Blocked request'),
+              '局域网 IP 打开 /guide/authoring：页面 title 含「页面编写」且未被 allow list 拦截',
+              (response?.status() ?? 0) === 200 && title.includes('页面编写') && !bodyText.includes('Blocked request'),
               `status=${response?.status()} title=${JSON.stringify(title)}`,
             )
 
@@ -404,14 +404,14 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
             })
             check('局域网 IP：.docs-anchor 已升级，shadow 内出现目录链接', linkCount > 0, `links=${linkCount}`)
 
-            // 真鼠标点击右栏目录「代码块」→ 标题顶距顶 72px（容差 4）+ active 同步
+            // 真鼠标点击右栏目录「代码块与高亮」→ 标题顶距顶 72px（容差 4）+ active 同步
             const spot: any = await page.evaluate(() => {
               const host = document.querySelector('.docs-anchor')
               if (!host || !host.shadowRoot) return { error: 'no-anchor' }
               const links = [...host.shadowRoot.querySelectorAll('[part="link"]')]
               const match = (raw: string | null) => {
-                if (raw === '#代码块') return true
-                try { return decodeURIComponent(raw ?? '') === '#代码块' } catch { return false }
+                if (raw === '#代码块与高亮') return true
+                try { return decodeURIComponent(raw ?? '') === '#代码块与高亮' } catch { return false }
               }
               const link = links.find((a) => match(a.getAttribute('href') ?? ''))
               if (!link) return { error: 'no-link', have: links.map((a) => a.getAttribute('href')) }
@@ -432,11 +432,11 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
             try {
               await page.waitForFunction(
                 () => {
-                  const el = document.querySelector('#代码块')
+                  const el = document.querySelector('#代码块与高亮')
                   const host = document.querySelector('.docs-anchor')
                   if (!el || !host) return false
                   const top = el.getBoundingClientRect().top
-                  return Math.abs(top - 72) <= 4 && (host.getAttribute('active') ?? '') === '#代码块'
+                  return Math.abs(top - 72) <= 4 && (host.getAttribute('active') ?? '') === '#代码块与高亮'
                 },
                 null,
                 { polling: 50, timeout: 8000 },
@@ -444,7 +444,7 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
               landed = true
             } catch { /* 下方读取现场报告失败 */ }
             const tocState: any = await page.evaluate(() => {
-              const el = document.querySelector('#代码块')
+              const el = document.querySelector('#代码块与高亮')
               const host = document.querySelector('.docs-anchor')
               return {
                 headingTop: el ? Math.round(el.getBoundingClientRect().top * 10) / 10 : null,
@@ -452,9 +452,9 @@ test.describe('监听地址（host / --host）实测（自起随机端口 dev / 
               }
             })
             check(
-              '局域网 IP：真鼠标点击目录「代码块」→ 标题顶距顶 72px（容差 4）且 active 同步',
+              '局域网 IP：真鼠标点击目录「代码块与高亮」→ 标题顶距顶 72px（容差 4）且 active 同步',
               landed && tocState.headingTop !== null && Math.abs(tocState.headingTop - 72) <= 4 &&
-                tocState.active === '#代码块',
+                tocState.active === '#代码块与高亮',
               JSON.stringify({ click: spot, landed, state: tocState }),
             )
 

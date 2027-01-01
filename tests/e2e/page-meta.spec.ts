@@ -178,7 +178,7 @@ function writeSiteFiles(): void {
       'layout: home',
       'hero:',
       '  name: 元信息站',
-      '  text: 一站式文档站框架',
+      '  text: 一站式内容站框架',
       '  tagline: 写 markdown，得到带完整壳层的静态站点',
       '  actions:',
       '    - text: 看自定义页',
@@ -405,7 +405,7 @@ test.describe('页面级 / 站点级文档元信息回归', () => {
           }
         })
         check('preview 首页壳层布局生效（高度>200、背景非透明）', homeState.shellH > 200 && !['', 'rgba(0, 0, 0, 0)', 'transparent'].includes(homeState.bg), JSON.stringify(homeState))
-        check('preview 首页 hero 文本与 3 卡片渲染', homeState.h1 === '一站式文档站框架' && homeState.tagline.includes('写 markdown') && homeState.cards === 3, JSON.stringify({ h1: homeState.h1, cards: homeState.cards }))
+        check('preview 首页 hero 文本与 3 卡片渲染', homeState.h1 === '一站式内容站框架' && homeState.tagline.includes('写 markdown') && homeState.cards === 3, JSON.stringify({ h1: homeState.h1, cards: homeState.cards }))
         check('preview 首页无面包屑节点、pager 无子项', homeState.crumbs === 0 && homeState.pagerChildren === 0, JSON.stringify({ crumbs: homeState.crumbs, pager: homeState.pagerChildren }))
         await noHorizontalOverflow(page, '首页 1280')
 
@@ -864,44 +864,44 @@ test.describe('示例站 SEO 产物（og:image · hreflang · JSON-LD · SPA 换
     )
 
     /* ── SPA 换页：canonical / og:url / hreflang / JSON-LD 随新页同步、无旧页残留 ──
-     * introduction 页 hreflang = {en, ar}，components/demo 页 = {en, ar}（ar 已补齐镜像页）——
+     * introduction 页 hreflang = {en, ar}，authoring 页 = {en, ar}（ar 已补齐镜像页）——
      * 换页后集合必须精确重建：旧页 zh-CN 条目不得残留。 */
     await page.goto('/guide/introduction', { waitUntil: 'networkidle' })
     await page.evaluate(() => {
       ;(window as any).__seoSpaKeep = '1'
     })
     await expandSidebarGroups()
-    await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/components/demo"]')
+    await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/guide/authoring"]')
     // 同步门：等 canonical 落新值（head 同步异步于 pushState，不能只等 URL 变化；
     // 期望值经 arg 传入——waitForFunction 序列化进浏览器，闭包不携带外层变量）
     await page.waitForFunction(
       (origin) =>
         document.head.querySelector('link[rel="canonical"]')?.getAttribute('href') ===
-        `${origin}/components/demo`,
+        `${origin}/guide/authoring`,
       SITE_ORIGIN,
       { timeout: 15000 },
     )
     const spaKeep = await page.evaluate(() => (window as any).__seoSpaKeep === '1')
     const demo = await readSeoHead()
     check(
-      'SPA introduction→demo：canonical / og:url 随新页更新且非整页刷新（marker 存活）',
-      demo.canonical === `${SITE_ORIGIN}/components/demo` &&
+      'SPA introduction→authoring：canonical / og:url 随新页更新且非整页刷新（marker 存活）',
+      demo.canonical === `${SITE_ORIGIN}/guide/authoring` &&
         demo.ogUrl === demo.canonical &&
         spaKeep,
       `canonical=${demo.canonical} og:url=${demo.ogUrl} keep=${spaKeep}`,
     )
     check(
-      'SPA introduction→demo：hreflang 随新页重建（en + ar 两条，旧页 zh-CN 条目移除无残留）',
+      'SPA introduction→authoring：hreflang 随新页重建（en + ar 两条，旧页 zh-CN 条目移除无残留）',
       hreflangSet(demo.hreflangs) ===
         hreflangSet([
-          { lang: 'en', href: `${SITE_ORIGIN}/en/components/demo` },
-          { lang: 'ar', href: `${SITE_ORIGIN}/ar/components/demo` },
+          { lang: 'en', href: `${SITE_ORIGIN}/en/guide/authoring` },
+          { lang: 'ar', href: `${SITE_ORIGIN}/ar/guide/authoring` },
         ]),
       JSON.stringify(demo.hreflangs),
     )
     const demoWebpage = ldNodes(demo, 'WebPage')
     check(
-      'SPA introduction→demo：JSON-LD 单脚本、WebPage url / name 随新页更新',
+      'SPA introduction→authoring：JSON-LD 单脚本、WebPage url / name 随新页更新',
       demo.ldScriptCount === 1 &&
         demoWebpage.length === 1 &&
         demoWebpage[0]!.url === demo.canonical &&
@@ -909,7 +909,7 @@ test.describe('示例站 SEO 产物（og:image · hreflang · JSON-LD · SPA 换
       JSON.stringify({ url: demoWebpage[0]?.url, name: demoWebpage[0]?.name, scripts: demo.ldScriptCount }),
     )
     check(
-      'SPA introduction→demo：og:image / twitter:image / twitter:card 保持站点级不变',
+      'SPA introduction→authoring：og:image / twitter:image / twitter:card 保持站点级不变',
       demo.ogImage === `${SITE_ORIGIN}/og-image.jpg` &&
         demo.twitterImage === demo.ogImage &&
         demo.twitterCard === 'summary_large_image',

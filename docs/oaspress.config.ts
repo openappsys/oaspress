@@ -10,7 +10,7 @@ import { mermaid } from 'oaspress-plugin-mermaid'
 
 export default {
   title: 'OASPress',
-  description: '原生、框架无关的文档站框架示例站点',
+  description: '原生、框架无关的内容站框架示例站点',
   // 站点根 URL（影响 canonical / og:url / sitemap / llms 链接）：主域 oaspress.dev（注册商购买域名后生效）；
   // 部署 workflow 可用 OASPRESS_SITE_URL 环境变量覆盖（未设置保持默认）
   siteUrl: process.env.OASPRESS_SITE_URL || 'https://oaspress.dev',
@@ -36,8 +36,8 @@ export default {
   // 无障碍标题）+ KaTeX 公式（构建期 SSR 零客户端 JS、公式页自动注入样式、katex
   // 资产由插件包自动供给）+ D2 文本制图（```d2 围栏构建期渲染内联 SVG，零客户端
   // JS、暗色双份切换）+ 数据图表（```chart 围栏 Chart.js 客户端按需渲染、
-  // 视口内才拉引擎、站点 token 主题感知与暗色跟随）。插件的 markdownIt 钩子在
-  // 站点 markdown 配置之后执行；接入教程见 /guide/diagrams-math，包内实现见各包 README
+  // 视口内才拉引擎、站点 token 主题感知与暗色跟随）。
+  // 插件的 markdownIt 钩子在站点 markdown 配置之后执行；接入教程见 /guide/diagrams-math，包内实现见各包 README
   plugins: [mermaid(), katex(), d2(), chart()],
   nav: [
     { text: '首页', link: '/' },
@@ -46,7 +46,6 @@ export default {
       // 分组导航（一层）：父项 text + 子项 items；子链接写相对路由即自动加语言前缀
       text: '示例',
       items: [
-        { text: '组件演示', link: '/components/demo' },
         { text: '自定义页面', link: '/custom-page' },
       ],
     },
@@ -75,7 +74,6 @@ export default {
     {
       text: '示例',
       items: [
-        { text: '组件演示', link: '/components/demo' },
         { text: '自定义页面', link: '/custom-page' },
       ],
     },
@@ -109,7 +107,7 @@ export default {
     en: {
       label: 'English',
       lang: 'en',
-      description: 'Example site of the native, framework-agnostic docs site framework',
+      description: 'Example site of the native, framework-agnostic content site framework',
       nav: [
         { text: 'Home', link: '/' },
         { text: 'Guide', link: '/guide/getting-started' },
@@ -117,7 +115,6 @@ export default {
           // en 树与 zh 全镜像：分组列出全部真实存在的示例页，避免死链
           text: 'Examples',
           items: [
-            { text: 'Component demo', link: '/components/demo' },
             { text: 'Custom page', link: '/custom-page' },
           ],
         },
@@ -145,7 +142,6 @@ export default {
         {
           text: 'Examples',
           items: [
-            { text: 'Component demo', link: '/components/demo' },
             { text: 'Custom page', link: '/custom-page' },
           ],
         },
@@ -157,7 +153,7 @@ export default {
     ar: {
       label: 'العربية',
       lang: 'ar',
-      description: 'موقع توضيحي لإطار عمل مواقع التوثيق الأصيل المستقل عن الأطر',
+      description: 'موقع توضيحي لإطار عمل مواقع المحتوى الأصيل المستقل عن الأطر',
       nav: [
         { text: 'الرئيسية', link: '/' },
         { text: 'الدليل', link: '/guide/getting-started' },
@@ -165,7 +161,6 @@ export default {
           // 分组导航（一层）：与 zh / en 树同构，子链接写相对路由即自动加 ar 前缀
           text: 'أمثلة',
           items: [
-            { text: 'عرض المكوّنات', link: '/components/demo' },
             { text: 'صفحة مخصصة', link: '/custom-page' },
           ],
         },
@@ -193,7 +188,6 @@ export default {
         {
           text: 'أمثلة',
           items: [
-            { text: 'عرض المكوّنات', link: '/components/demo' },
             { text: 'صفحة مخصصة', link: '/custom-page' },
           ],
         },

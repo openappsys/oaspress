@@ -100,7 +100,7 @@ export function buildPageJsonLd(input: {
 export interface SeoHeadInput {
   /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
   config: DocsConfig & { title: string }
-  /** 页面路由（`/`、`/components/demo`、`/en`）。 */
+  /** 页面路由（`/`、`/guide/authoring`、`/en`）。 */
   route: string
   /** 完整页面标题（与 `<title>` 一致，含站点后缀）。 */
   pageTitle: string
@@ -125,7 +125,7 @@ export interface SeoHeadInput {
 
 /**
  * 路由 → 每页 markdown 镜像路径的纯路由推导（工具函数，公开导出保留）：
- * `/` → `/index.md`，`/components/demo` → `/components/demo.md`，
+ * `/` → `/index.md`，`/guide/authoring` → `/guide/authoring.md`，
  * locale 首页（路由恰为一个 locale 目录 key，如 `/en`）→ `/en/index.md`。
  * 注意：head alternate 现在只认真实源文件（`markdownHref`），不再使用本函数作
  * head 输出 fallback；导出仅保留给消费方做自己的镜像路径推导。

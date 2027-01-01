@@ -18,8 +18,8 @@ import { AXE_TAGS } from './helpers'
  *     runner webServer 已先行产出 docs/dist）。
  *  2. 轮询 HTTP 就绪后用 chromium 扫描页面：
  *     - 桌面 1280×720：每页 light / dark 各一遍（dark = 根元素加 `dark` 类，
- *       与站点主题约定一致），另测 /components/demo 上搜索弹层打开态；
- *     - 移动端 390×844：MOBILE_PAGES（首页、中文指南 4 页、组件演示）light / dark 各一遍，附带横向
+ *       与站点主题约定一致），另测 /guide/plugin-author 上搜索弹层打开态；
+ *     - 移动端 390×844：MOBILE_PAGES（首页、中文指南页、插件编写指南页及阿语页）light / dark 各一遍，附带横向
  *       溢出门禁（全页 scrollWidth 不得超视口），并扫描移动抽屉打开态（面板 +
  *       遮罩）与关闭验证；
  *     - 主题 auto 态：独立 context（colorScheme=dark、无 localStorage）验证
@@ -67,7 +67,7 @@ const SCAN_PAGES = [
   '/guide/search',
   '/guide/accessibility',
   '/guide/roadmap',
-  '/components/demo',
+  '/guide/plugin-author',
   '/custom-page',
   '/en',
   '/en/guide/introduction',
@@ -81,7 +81,7 @@ const SCAN_PAGES = [
   '/en/guide/search',
   '/en/guide/accessibility',
   '/en/guide/roadmap',
-  '/en/components/demo',
+  '/en/guide/plugin-author',
   '/en/custom-page',
   '/ar',
   '/ar/guide/introduction',
@@ -91,18 +91,18 @@ const SCAN_PAGES = [
   '/ar/guide/search',
   '/ar/guide/accessibility',
   '/ar/guide/roadmap',
-  '/ar/components/demo',
+  '/ar/guide/plugin-author',
   '/ar/custom-page',
   '/no-such-page',
 ]
 
 /** 搜索弹层打开态扫描的宿主页面。 */
-const SEARCH_HOST_PAGE = '/components/demo'
+const SEARCH_HOST_PAGE = '/guide/plugin-author'
 
 /** 导航分组下拉打开态扫描的宿主页面（顶栏含「示例」分组）。 */
 const NAV_DROPDOWN_HOST_PAGE = '/'
 
-/** 移动端（390×844）扫描页面：首页、全部中文指南模板与组件演示（light + dark + 横向溢出）。 */
+/** 移动端（390×844）扫描页面：首页、全部中文指南模板、插件编写指南页与阿语对应页（light + dark + 横向溢出）。 */
 const MOBILE_PAGES = [
   '/',
   '/guide/introduction',
@@ -116,9 +116,9 @@ const MOBILE_PAGES = [
   '/guide/search',
   '/guide/accessibility',
   '/guide/roadmap',
-  '/components/demo',
+  '/guide/plugin-author',
   '/ar/guide/introduction',
-  '/ar/components/demo',
+  '/ar/guide/plugin-author',
 ]
 
 /** 移动端视口（390×844，iPhone 12/13/14 尺寸）。 */
@@ -449,7 +449,7 @@ test.describe('axe 无障碍门禁', () => {
         )
       }
 
-      // 移动端（390×844）：首页与组件演示 × light / dark，附带横向溢出门禁
+      // 移动端（390×844）：MOBILE_PAGES 各页 × light / dark，附带横向溢出门禁
       const mobileContext = await browser.newContext({ viewport: MOBILE_VIEWPORT })
       const mobilePage = await mobileContext.newPage()
       for (const route of MOBILE_PAGES) {

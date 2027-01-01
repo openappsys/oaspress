@@ -18,7 +18,6 @@ import {
   transformerNotationFocus,
   transformerNotationHighlight,
 } from '@shikijs/transformers'
-import { extractDemoBlocks, restoreDemoBlocks } from './demo-source.js'
 import { slugify } from './toc.js'
 import { withBase } from './base.js'
 import { uiStrings, effectiveUiStrings, type ResolvedLocale, type UiStrings } from './i18n.js'
@@ -1131,16 +1130,14 @@ export class MarkdownPipeline {
     this.strings = locale
       ? effectiveUiStrings(locale)
       : uiStrings(this.siteConfig.lang ?? '')
-    const { md, demos } = extractDemoBlocks(body)
-    const html = this.md.render(md, env)
-    const bodyHtml = restoreDemoBlocks(html, demos)
+    const html = this.md.render(body, env)
     const title = data.title ?? this.firstH1 ?? route
     const description = data.description ?? locale?.description ?? this.siteConfig.description ?? ''
     return {
       route,
       title,
       description,
-      bodyHtml,
+      bodyHtml: html,
       headings: this.headings,
       // frontmatter 页级元信息原样传递（缺省字段省略，不给 layout 的 config 判断覆盖默认值）
       titleTemplate: data.titleTemplate,

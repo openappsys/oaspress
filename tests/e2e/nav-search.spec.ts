@@ -366,7 +366,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
       await page.keyboard.press('Enter')
       await page.waitForTimeout(1200)
       const afterKeyboard = new URL(page.url()).pathname
-      check('键盘 Enter→↓→Enter 选中子项 SPA 跳转', afterKeyboard === '/components/demo', afterKeyboard)
+      check('键盘 Enter→↓→Enter 选中子项 SPA 跳转', afterKeyboard === '/custom-page', afterKeyboard)
 
       // SPA 换页后组内当前页：触发器 aria-current="page"
       const triggerCurrent = await page.evaluate(() => {
@@ -387,7 +387,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
       })
       check(
         '面板内仅当前页子项 aria-current="page"',
-        anchorCurrent.includes('/components/demo=page') && !anchorCurrent.includes('/custom-page=page'),
+        anchorCurrent === '/custom-page=page',
         anchorCurrent,
       )
 
@@ -424,8 +424,8 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
       await mobilePage.close()
 
       /* ── 5. 搜索高亮（build 产物）+ XSS 安全 ─────────── */
-      // 搜索高亮在中文演示页验证：前序段可能停在语言切换后的页面，先整页回到 /components/demo
-      await page.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
+      // 搜索高亮在中文文档页验证：前序段可能停在语言切换后的页面，先整页回到 /guide/authoring
+      await page.goto('/guide/authoring', { waitUntil: 'load', timeout: 20_000 })
       await page.waitForTimeout(900)
       await page.click('#docs-search-trigger')
       await page.waitForFunction(() => document.getElementById('docs-search-command')?.hasAttribute('open') === true, { timeout: 5000 })
@@ -468,7 +468,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
       await page.keyboard.press('Escape')
 
       /* ── 6. 侧栏 `<oas-sidenav>`：组件驱动 / SSR 直出 / 原位接管 / 抽屉 / 多语言 ── */
-      await page.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
+      await page.goto('/custom-page', { waitUntil: 'load', timeout: 20_000 })
       await page.waitForTimeout(900)
 
       // 6.1 桌面初始态：宿主即 <oas-sidenav>、已升级、无 shadow、每页恰一份样式；
@@ -501,10 +501,10 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
         }
       })
       check(
-        '桌面侧栏：宿主为 oas-sidenav 且已升级（.is-enhanced / 无 shadow）、无菜单角色、当前页唯一 aria-current（组件演示）、初始只展开当前组',
+        '桌面侧栏：宿主为 oas-sidenav 且已升级（.is-enhanced / 无 shadow）、无菜单角色、当前页唯一 aria-current（自定义页面）、初始只展开当前组',
         navInit.tag === 'oas-sidenav' && navInit.enhanced && navInit.noShadow &&
           navInit.menuRoles === 0 && navInit.groupCount === 2 &&
-          navInit.currentCount === 1 && navInit.currentText === '组件演示' &&
+          navInit.currentCount === 1 && navInit.currentText === '自定义页面' &&
           navInit.g0Expanded === 'false' && navInit.g0Inert === true &&
           navInit.g1Expanded === 'true' && navInit.g1Inert === false,
         JSON.stringify(navInit),
@@ -558,20 +558,29 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
         () => document.querySelector('#docs-nav-desktop button.oas-sidenav-group-btn[data-group-key="__g_0"]')?.getAttribute('aria-expanded'),
       )
       check('键盘 Enter 切换分组展开', kbOpen === 'true', String(kbOpen))
-      await page.focus('#docs-nav-desktop a.oas-sidenav-link[href="/custom-page"]')
+      await page.focus('#docs-nav-desktop a.oas-sidenav-link[href="/guide/introduction"]')
       await page.keyboard.press('Enter')
-      await page.waitForFunction(() => location.pathname === '/custom-page', { timeout: 10_000 })
+      await page.waitForFunction(() => location.pathname === '/guide/introduction', { timeout: 10_000 })
       await page.waitForTimeout(400)
       const kbNav = await page.evaluate(() => ({ markerKept: window.__m === 1 }))
       check('键盘 Enter 点叶子链接走 SPA（marker 保留，非整页刷新）', kbNav.markerKept)
 
       // 6.4 真实鼠标点击叶子链接：SPA 换页、侧栏节点原地保留、高亮迁移、手动展开组保留、组名可见
-      await page.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
+      await page.goto('/guide/introduction', { waitUntil: 'load', timeout: 20_000 })
       await page.waitForTimeout(900)
       await page.evaluate(() => { window.__m = 1 })
-      // 手动展开指南组（模拟用户操作）
-      await page.click('#docs-nav-desktop button.oas-sidenav-group-btn[data-group-key="__g_0"]')
-      await page.waitForTimeout(400)
+      // 手动确保指南组展开（模拟用户操作，幂等保证后续断言的展开态为用户手动保留）
+      const g0BtnSel = '#docs-nav-desktop button.oas-sidenav-group-btn[data-group-key="__g_0"]'
+      if ((await page.getAttribute(g0BtnSel, 'aria-expanded')) !== 'true') {
+        await page.click(g0BtnSel)
+        await page.waitForTimeout(400)
+      }
+      // 目标链接在组 1（当前页在指南组时组 1 初始收起）：确保目标组也已展开、链接可见可悬停
+      const g1BtnSel = '#docs-nav-desktop button.oas-sidenav-group-btn[data-group-key="__g_1"]'
+      if ((await page.getAttribute(g1BtnSel, 'aria-expanded')) !== 'true') {
+        await page.click(g1BtnSel)
+        await page.waitForTimeout(400)
+      }
       // 记录侧栏链接节点引用：SPA 换页后同 locale 的 items 未变，组件不重建 DOM，
       // 新文档里对应 <a> 应与该引用 ===（节点身份原地保留）
       await page.evaluate(() => {
@@ -687,7 +696,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
             col.children[1]?.matches('oas-sidenav.docs-sidenav') === true,
         }
       })
-      // 恢复组 1 展开（后续用例走 /components/demo 链接需组 1 内链接可见）
+      // 恢复组 1 展开（后续用例走 /custom-page 链接需组 1 内链接可见）
       await ensureOpen('__g_1')
       check(
         `无全收起总开关按钮，侧栏列内子元素符合骨架（${EXPECT_LAYOUT}）`,
@@ -714,10 +723,10 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
       )
 
       // 6.6 语言切换 zh → en：侧栏分组英文、aria-current 指向 en 路由、可读名称英文
-      await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/components/demo"]')
-      await page.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
+      await page.click('#docs-nav-desktop a.oas-sidenav-link[href="/custom-page"]')
+      await page.waitForFunction(() => location.pathname === '/custom-page', { timeout: 10_000 })
       await switchLang(page, 'en')
-      await page.waitForFunction(() => location.pathname === '/en/components/demo', { timeout: 10_000 })
+      await page.waitForFunction(() => location.pathname === '/en/custom-page', { timeout: 10_000 })
       await page.waitForTimeout(600)
       const enSidebar = await page.evaluate(() => {
         const nav = document.getElementById('docs-nav-desktop')
@@ -735,9 +744,9 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
         }
       })
       check(
-        '语言切换后侧栏英文（Guide/Examples）、aria-current 指向 /en/components/demo、可读名称为英文「Site navigation」、分组按钮状态属性齐全',
+        '语言切换后侧栏英文（Guide/Examples）、aria-current 指向 /en/custom-page、可读名称为英文「Site navigation」、分组按钮状态属性齐全',
         enSidebar.texts.includes('Guide') && enSidebar.texts.includes('Examples') &&
-          enSidebar.currentHref === '/en/components/demo' &&
+          enSidebar.currentHref === '/en/custom-page' &&
           enSidebar.groupCount === 2 && enSidebar.allHaveExpanded &&
           enSidebar.hostLabel === 'Site navigation' && enSidebar.ariaLabel === 'Site navigation',
         JSON.stringify(enSidebar),
@@ -775,12 +784,12 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
         }
       })
       check(
-        '/ar：dir=rtl、无横向溢出、侧栏 aria-current 至多一项（ar 侧栏与 zh/en 同构不列首页，/ar 无当前项属正常）、分组名为阿语文案（الدليل + أمثلة）、示例组两项带 /ar 前缀',
+        '/ar：dir=rtl、无横向溢出、侧栏 aria-current 至多一项（ar 侧栏与 zh/en 同构不列首页，/ar 无当前项属正常）、分组名为阿语文案（الدليل + أمثلة）、示例组含 /ar/custom-page 且全部侧栏链接带 /ar 前缀',
         arNav.dir === 'rtl' && arNav.overflow === 0 && arNav.currentCount <= 1 &&
           arNav.groupLabel === 'الدليل' &&
           arNav.groupLabels.includes('أمثلة') &&
-          arNav.exampleLinks.includes('/ar/components/demo') &&
-          arNav.exampleLinks.includes('/ar/custom-page'),
+          arNav.exampleLinks.includes('/ar/custom-page') &&
+          arNav.exampleLinks.every((h) => h.startsWith('/ar/')),
         JSON.stringify(arNav),
       )
 
@@ -829,12 +838,12 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
       check('抽屉内分组开合', drawerGroup.expanded === 'true' && drawerGroup.inert === false, JSON.stringify(drawerGroup))
 
       // 真实鼠标点击抽屉内链接 → SPA 换页且抽屉自动关闭、menu-open 移除
-      await drawerPage.click('oas-sidenav[data-docs-nav="drawer"] a.oas-sidenav-link[href="/components/demo"]')
+      await drawerPage.click('oas-sidenav[data-docs-nav="drawer"] a.oas-sidenav-link[href="/custom-page"]')
       await drawerPage.waitForFunction(
         () => document.getElementById('docs-nav-drawer')?.hasAttribute('visible') === false,
         { timeout: 10_000 },
       )
-      await drawerPage.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
+      await drawerPage.waitForFunction(() => location.pathname === '/custom-page', { timeout: 10_000 })
       const drawerClosed = await drawerPage.evaluate(
         () => document.querySelector('.docs-topbar')?.hasAttribute('menu-open') === false,
       )
@@ -858,7 +867,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
       await drawerPage.close()
 
       // 6.9 原始 HTTP HTML 即组件 SSR 输出（不是旧的手写树）
-      const rawHtml = await (await fetch(`${baseURL}/components/demo`)).text()
+      const rawHtml = await (await fetch(`${baseURL}/guide/authoring`)).text()
       check(
         '原始 HTTP HTML 即 oas-sidenav SSR 输出（含 nav/data-items-sig/data-id-prefix，无 docs-side-* 旧类名）',
         rawHtml.includes('<oas-sidenav') &&
@@ -877,7 +886,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
       try {
         const noJsPage = await noJsContext.newPage()
         noJsPage.on('pageerror', (error) => noJsErrors.push(`pageerror: ${error.message}`))
-        await noJsPage.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
+        await noJsPage.goto('/guide/authoring', { waitUntil: 'load', timeout: 20_000 })
         const noJs = await noJsPage.evaluate(() => {
           const nav = document.getElementById('docs-nav-desktop')
           const links = [...(nav?.querySelectorAll('a.oas-sidenav-link') ?? [])]
@@ -920,7 +929,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
           })
           ap.on('pageerror', (error) => apConsole.push(`pageerror: ${error.message}`))
           trackBadResponses(ap, apBadResponses)
-          await ap.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
+          await ap.goto('/guide/authoring', { waitUntil: 'load', timeout: 20_000 })
           await ap.waitForTimeout(900)
           const modes = await ap.evaluate(() => ({
             lang: document.body.dataset.langSwitch ?? '',
@@ -1101,7 +1110,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
             const before = await langState()
             check(
               'icon 语言外观初始态：文A 翻译字形图标、value=root、中文可访问名称（切换语言）、菜单未打开无 portal 残留',
-              before.path === '/components/demo' && before.value === 'root' && before.open === false &&
+              before.path === '/guide/authoring' && before.value === 'root' && before.open === false &&
                 before.svgCount === 1 && before.iconKind === 'translate' &&
                 before.label === '切换语言' && before.title === '切换语言' && before.portalCount === 0,
               JSON.stringify(before),
@@ -1150,14 +1159,14 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
               JSON.stringify({ keyboardMenu, menuVisible, afterEsc }),
             )
 
-            // 真鼠标：点图标 → 点 English → SPA 换到 /en/components/demo、弹层关闭、新控件 value=en / 菜单英文
+            // 真鼠标：点图标 → 点 English → SPA 换到 /en/guide/authoring、弹层关闭、新控件 value=en / 菜单英文
             await ap.click('.docs-lang-icon-trigger')
             await ap.waitForFunction(
               () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true,
               { timeout: 5000 },
             )
             await ap.getByText('English', { exact: true }).last().click()
-            await ap.waitForFunction(() => location.pathname === '/en/components/demo', { timeout: 10_000 })
+            await ap.waitForFunction(() => location.pathname === '/en/guide/authoring', { timeout: 10_000 })
             await ap.waitForTimeout(700)
             const afterEn = await langState()
             await ap.click('.docs-lang-icon-trigger')
@@ -1173,8 +1182,8 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
               { timeout: 5000 },
             )
             check(
-              'icon 语言切换（真鼠标 zh → en）：SPA 换页到 /en/components/demo、弹层关闭无残留、新控件 value=en、菜单勾选 English、可访问名称英文 Switch language',
-              afterEn.path === '/en/components/demo' && afterEn.value === 'en' &&
+              'icon 语言切换（真鼠标 zh → en）：SPA 换页到 /en/guide/authoring、弹层关闭无残留、新控件 value=en、菜单勾选 English、可访问名称英文 Switch language',
+              afterEn.path === '/en/guide/authoring' && afterEn.value === 'en' &&
                 afterEn.open === false && afterEn.portalCount === 0 && afterEn.svgCount === 1 &&
                 afterEn.label === 'Switch language' &&
                 enMenu !== null && enMenu.length === 3 &&
@@ -1183,19 +1192,19 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
               JSON.stringify({ afterEn, enMenu }),
             )
 
-            // 再切回中文（同样真鼠标）：菜单英文文案 → 点 简体中文 回 /components/demo
+            // 再切回中文（同样真鼠标）：菜单英文文案 → 点 简体中文 回 /guide/authoring
             await ap.click('.docs-lang-icon-trigger')
             await ap.waitForFunction(
               () => document.querySelector('.docs-lang-icon-dropdown')?.hasAttribute('open') === true,
               { timeout: 5000 },
             )
             await ap.getByText('简体中文', { exact: true }).last().click()
-            await ap.waitForFunction(() => location.pathname === '/components/demo', { timeout: 10_000 })
+            await ap.waitForFunction(() => location.pathname === '/guide/authoring', { timeout: 10_000 })
             await ap.waitForTimeout(600)
             const afterZh = await langState()
             check(
-              'icon 语言切换（真鼠标 en → zh）：回到 /components/demo、新控件 value=root、弹层关闭无残留',
-              afterZh.path === '/components/demo' && afterZh.value === 'root' &&
+              'icon 语言切换（真鼠标 en → zh）：回到 /guide/authoring、新控件 value=root、弹层关闭无残留',
+              afterZh.path === '/guide/authoring' && afterZh.value === 'root' &&
                 afterZh.open === false && afterZh.portalCount === 0 && afterZh.label === '切换语言',
               JSON.stringify(afterZh),
             )
@@ -1248,7 +1257,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
           })
           tg.on('pageerror', (error) => consoleMessages.push(`trigger pageerror: ${error.message}`))
           trackBadResponses(tg)
-          await tg.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
+          await tg.goto('/guide/authoring', { waitUntil: 'load', timeout: 20_000 })
           const trigReady = await tg
             .waitForFunction(
               () => {
@@ -1613,7 +1622,7 @@ test.describe('导航 / 搜索 / 侧栏交互域', () => {
           })
           tpTouch.on('pageerror', (error) => consoleMessages.push(`touch pageerror: ${error.message}`))
           trackBadResponses(tpTouch)
-          await tpTouch.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
+          await tpTouch.goto('/guide/authoring', { waitUntil: 'load', timeout: 20_000 })
           const touchReady = await tpTouch
             .waitForFunction(
               () =>

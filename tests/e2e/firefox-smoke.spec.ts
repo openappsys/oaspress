@@ -161,7 +161,7 @@ test.describe('Firefox 跨引擎冒烟', () => {
         '门面首页：title=OASPress、data-layout=home + sidebar/toc/footer off、唯一 H1 门面大标题、侧栏列隐藏',
         homeFacade.title === 'OASPress' && homeFacade.layout === 'home' && homeFacade.sidebar === 'off' &&
           homeFacade.toc === 'off' && homeFacade.footer === 'off' && homeFacade.h1Count === 1 &&
-          homeFacade.h1Text.includes('文档站框架') && homeFacade.sidebarColDisplay === 'none',
+          homeFacade.h1Text.includes('内容站框架') && homeFacade.sidebarColDisplay === 'none',
         JSON.stringify(homeFacade),
       )
 

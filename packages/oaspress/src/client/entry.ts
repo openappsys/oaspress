@@ -20,7 +20,6 @@ import '@oas-ui/ui/navigation/anchor'
 import '@oas-ui/ui/navigation/breadcrumb'
 import '@oas-ui/ui/navigation/sidenav'
 import '@oas-ui/theme'
-import { defineDocsDemoElement } from './demo-element.js'
 import { bootRouter, invalidatePageCache, localeKeyFromPathname, navigateTo, refreshCurrentPageAsync, siteBase } from './router.js'
 import { stripBase, withBase } from '../base.js'
 import { bootSearch, resetSearchIndex } from './search.js'
@@ -444,7 +443,6 @@ export async function bootDocsClient(): Promise<void> {
   if (booted) return
   booted = true
   registerShellIcons()
-  defineDocsDemoElement()
   bootRouter()
   bootShellControls()
   bootMobileDrawer()

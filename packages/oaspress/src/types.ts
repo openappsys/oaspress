@@ -836,7 +836,7 @@ export interface PagerLink {
 
 /** 渲染完成的页面数据，交给 layout 生成最终 HTML。 */
 export interface RenderedPage {
-  /** 路由路径，如 `/`、`/components/demo`。 */
+  /** 路由路径，如 `/`、`/guide/authoring`。 */
   route: string
   /** 页面标题（frontmatter title 或首个 h1）。 */
   title: string

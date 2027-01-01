@@ -26,7 +26,7 @@ test.describe('正文 markdown 特性域', () => {
     })
     page.on('pageerror', (error) => consoleMessages.push(`pageerror: ${error.message}`))
 
-    await page.goto('/components/demo')
+    await page.goto('/guide/authoring')
     await page.waitForTimeout(900)
 
     /* ── 3. 嵌套容器渲染 ─────────────────────────────── */
@@ -42,7 +42,7 @@ test.describe('正文 markdown 特性域', () => {
         innerDefined: inner instanceof customElements.get('oas-alert') ? true : inner?.localName === 'oas-alert',
       }
     })
-    check('嵌套容器渲染（tip 套 warning，双层闭合）', nested !== null && nested.outerType === 'info' && nested.innerType === 'warning', JSON.stringify(nested))
+    check('嵌套容器渲染（tip 套 danger，双层闭合）', nested !== null && nested.outerType === 'info' && nested.innerType === 'error', JSON.stringify(nested))
 
     /* ── 4. 行号列横向滚动固定 + 截图 ─────────────────── */
     const lineBox = page.locator('.docs-code.line-numbers pre')

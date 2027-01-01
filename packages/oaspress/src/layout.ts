@@ -412,7 +412,7 @@ function renderSpacingStyle(raw: DocsConfig['spacing']): string {
   return `<style data-docs-spacing>html:root { ${declarations.join(' ')} }</style>`
 }
 
-/** 路由深度 → 资源相对前缀（'/'→''，'/components/demo'→'../../'）。 */
+/** 路由深度 → 资源相对前缀（'/'→''，'/guide/authoring'→'../../'）。 */
 export function relPrefix(route: string): string {
   const depth = route.split('/').filter(Boolean).length
   return depth === 0 ? '' : '../'.repeat(depth)

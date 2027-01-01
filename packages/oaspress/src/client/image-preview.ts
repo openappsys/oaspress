@@ -15,7 +15,6 @@
  *
  * 接管边界（不合格图一律保持原生行为）：
  * - 包在链接里的图（`closest('a')` 非 null）：保留链接导航行为，不被预览劫持；
- * - 示例块内的图（`closest('oaspress-demo')` 非 null）：示例自身交互不被接管；
  * - 代码块容器内的图（`closest('.docs-code-block')` 非 null）：防御性排除；
  * - 首页 hero 横幅图（`closest('.docs-hero-media')` 非 null）：横幅有专属版式
  *   规则（`.docs-hero-media img` 边框圆角），不是正文配图，替换后该规则失配
@@ -43,7 +42,6 @@ function isEnhanceable(img: HTMLImageElement): boolean {
   // 无 src 的占位图没有预览对象
   if (!img.getAttribute('src')) return false
   if (img.closest('a') !== null) return false
-  if (img.closest('oaspress-demo') !== null) return false
   if (img.closest('.docs-code-block') !== null) return false
   if (img.closest('.docs-hero-media') !== null) return false
   return true

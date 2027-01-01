@@ -143,7 +143,7 @@ test.describe('壳层骨架域', () => {
         if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`geo ${message.type()}: ${message.text()}`)
       })
       geoPage.on('pageerror', (error) => consoleMessages.push(`geo pageerror: ${error.message}`))
-      await geoPage.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+      await geoPage.goto(`${base}/guide/authoring`, { waitUntil: 'load', timeout: 20_000 })
       await geoPage.waitForTimeout(900)
       const desktopGeo = await geoPage.evaluate(() => {
         const bar = document.querySelector('.docs-topbar')
@@ -495,7 +495,7 @@ test.describe('壳层骨架域', () => {
           brandNav.path === '/' && brandNav.markerKept,
           JSON.stringify(brandNav),
         )
-        await geoPage.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+        await geoPage.goto(`${base}/guide/authoring`, { waitUntil: 'load', timeout: 20_000 })
         await geoPage.waitForTimeout(700)
       } else {
         check(
@@ -613,7 +613,7 @@ test.describe('壳层骨架域', () => {
           if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`tablet ${message.type()}: ${message.text()}`)
         })
         tabletPage.on('pageerror', (error) => consoleMessages.push(`tablet pageerror: ${error.message}`))
-        await tabletPage.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+        await tabletPage.goto(`${base}/guide/authoring`, { waitUntil: 'load', timeout: 20_000 })
         await tabletPage.waitForTimeout(800)
         const tabletGeo = await tabletPage.evaluate(() => {
           const mainCol = document.querySelector('.docs-main-col')
@@ -645,7 +645,7 @@ test.describe('壳层骨架域', () => {
         if (message.type() === 'error' || message.type() === 'warning') consoleMessages.push(`geo-mobile ${message.type()}: ${message.text()}`)
       })
       geoMobile.on('pageerror', (error) => consoleMessages.push(`geo-mobile pageerror: ${error.message}`))
-      await geoMobile.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+      await geoMobile.goto(`${base}/guide/authoring`, { waitUntil: 'load', timeout: 20_000 })
       await geoMobile.waitForTimeout(800)
       const mobileGeo = await geoMobile.evaluate(() => {
         const bar = document.querySelector('.docs-topbar')
@@ -698,7 +698,7 @@ test.describe('壳层骨架域', () => {
           await p.addInitScript((value) => {
             try { localStorage.setItem('oaspress:theme', value) } catch { /* 存储不可用 */ }
           }, theme)
-          await p.goto(`${base}/components/demo`, { waitUntil: 'load', timeout: 20_000 })
+          await p.goto(`${base}/guide/authoring`, { waitUntil: 'load', timeout: 20_000 })
           await p.waitForTimeout(900)
           const sampleTopbar = () => p.evaluate(() => {
             const bar = document.querySelector('.docs-topbar')
@@ -927,8 +927,8 @@ test.describe('壳层骨架域', () => {
           await hydPage.waitForTimeout(300)
           const afterOpen = await g1State()
           check(
-            '升级后真点击：收起组正常展开（aria=true、面板 >50px、箭头 ≈0°）',
-            afterOpen.aria === 'true' && afterOpen.h > 50 && Math.abs(afterOpen.deg) <= 5,
+            '升级后真点击：收起组正常展开（aria=true、面板单行高度 >20 且 <40px、箭头 ≈0°）',
+            afterOpen.aria === 'true' && afterOpen.h > 20 && afterOpen.h < 40 && Math.abs(afterOpen.deg) <= 5,
             JSON.stringify(afterOpen),
           )
           await hydPage.click(g1Btn)
@@ -968,8 +968,8 @@ test.describe('壳层骨架域', () => {
             }
           })
           check(
-            '无 JS：html 无 JS 标记、两组面板全展开可见（>50px）、aria-expanded 均 true',
-            nj.jsFlag === false && nj.g0.h > 50 && nj.g0.aria === 'true' && nj.g1.h > 50 && nj.g1.aria === 'true',
+            '无 JS：html 无 JS 标记、两组面板全展开可见（组0 >50px、组1 单行 >25 且 <40px）、aria-expanded 均 true',
+            nj.jsFlag === false && nj.g0.h > 50 && nj.g0.aria === 'true' && nj.g1.h > 25 && nj.g1.h < 40 && nj.g1.aria === 'true',
             JSON.stringify(nj),
           )
           await njPage.click('#docs-nav-desktop li[data-group-key="__g_1"] a.oas-sidenav-link[href="/custom-page"]')
@@ -1319,13 +1319,11 @@ test.describe('壳层骨架域', () => {
           await tp.waitForTimeout(200)
           const mSpa = await measureToc()
           checkTocGeom('SPA 换页后', mSpa)
-          // 短目录特写（示例站首页为 home 布局无目录；用条目最短的组件演示页代替，
-          // 对应短目录版式核对）亮 / 暗各一张。/components/demo 在「示例」组内、
-          // SPA 换页后该组初始收起：先真点组按钮展开再点链接
-          await tp.click('#docs-nav-desktop li[data-group-key="__g_1"] > button.oas-sidenav-group-btn')
-          await tp.waitForTimeout(300)
-          await tp.click('#docs-nav-desktop a.oas-sidenav-link[href="/components/demo"]')
-          await tp.waitForURL('**/components/demo', { timeout: 15_000 })
+          // 短目录特写（示例站首页为 home 布局无目录；用条目最短的介绍页（2 个目录项）代替，
+          // 对应短目录版式核对）亮 / 暗各一张。/guide/introduction 与上一页同在「指南」组内，
+          // 当前组保持展开可直接点击
+          await tp.click('#docs-nav-desktop a.oas-sidenav-link[href="/guide/introduction"]')
+          await tp.waitForURL('**/guide/introduction', { timeout: 15_000 })
           await tp.waitForFunction(
             () => (document.querySelector('.docs-toc .docs-anchor')?.shadowRoot?.querySelector('[part="link"]') ?? null) !== null,
             null,

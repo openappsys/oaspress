@@ -2,7 +2,7 @@
 
 中文 | [English](#english)
 
-原生、框架无关的文档站框架：输入 Markdown 与一份 `oaspress.config.ts`，构建期输出静态 HTML / CSS 与原生 Web Components（壳层由 `@oas-ui/ui` 组件构成），**客户端零前端框架运行时**。
+原生、框架无关的内容站框架（面向文档、博客与 API 参考）：输入 Markdown 与一份 `oaspress.config.ts`，构建期输出静态 HTML / CSS 与原生 Web Components（壳层由 `@oas-ui/ui` 组件构成），**客户端零前端框架运行时**。支持 `oaspress build` 静态产出与 `oaspress serve` 按需 SSR 双模部署；博客体系已内置（`blog`），OpenAPI 文档生成列入后续路线图。
 
 ## 安装
 
@@ -98,15 +98,6 @@ export default {
 `siteUrl` 的分工：`siteUrl` 只写协议 + 域名根，路径前缀由 `base` 表达。未配置
 时为根路径部署，行为不变。详见仓库根 README「子路径部署（base）」。
 
-## 示例块源码查看与下载
-
-`<oaspress-demo>`（框架内置示例容器）在「查看源码」面板按需懒加载 `oas-code` 展示
-源码：同时含 HTML 与内联脚本时提供 HTML / TS(JS) 标签切换（点击与左右方向键、
-`Home` / `End` 跳转首尾，标签与面板完整双向 ARIA 关联），单源码直接展示、不渲染标签
-条；每个代码块独立复制。源码工具条提供「下载 HTML」按钮，一键下载含预览 HTML 与
-内联脚本的独立单文件（脚本内闭合标签统一转义防提前截断），保存后双击即可离线运行，
-零外网依赖、代码不外发。
-
 ## 构建期死链检查
 
 `build` 在产物写完后默认扫描渲染产物的内部 `<a href>`（页面路由 / 静态文件 / 页内锚点；
@@ -168,7 +159,7 @@ export default { plugins: [mermaid(), katex()] }
 
 [中文](#oaspress) | English
 
-A native, framework-agnostic docs site framework: feed it Markdown and an `oaspress.config.ts`, and the build outputs static HTML / CSS plus native Web Components (the page shell is composed of `@oas-ui/ui` components) with **zero client framework runtime**.
+A native, framework-agnostic content site framework (for documentation, blogs, and API references): feed it Markdown and an `oaspress.config.ts`, and the build outputs static HTML / CSS plus native Web Components (the page shell is composed of `@oas-ui/ui` components) with **zero client framework runtime**. It supports both static output via `oaspress build` and on-demand SSR via `oaspress serve`; the blog system is built in (`blog`), with OpenAPI docs generation on the roadmap.
 
 ### Installation
 
@@ -252,10 +243,6 @@ For the full list of config fields, page shells (`shellLayout`), page geometry (
 ### Sub-path deployment (`base`)
 
 When the site lives under a sub-path of a domain (e.g. a GitHub Pages project URL), configure `base` (e.g. `base: '/oaspress/'`; the value is normalized automatically): the output still sits flat in the `outDir` root, and you mount the output directory as a whole under the server's sub-path; all site-internal output URLs (navigation / sidebar / SEO / sitemap / llms / search index, etc.) are automatically prefixed, and dev / preview strip the prefixed requests back to core routes. Division of labor with `siteUrl`: `siteUrl` only carries protocol + domain root, while path prefixes are expressed via `base`. When unset, deployment stays at the root path and behavior is unchanged. See the root README's "Sub-path deployment (base)".
-
-### Demo block source viewing and download
-
-`<oaspress-demo>` (the framework's built-in demo container) lazy-loads `oas-code` on demand in its "view source" panel to show the source: when a demo contains both HTML and an inline script, it offers HTML / TS(JS) tab switching (click and left/right arrow keys, `Home` / `End` to jump to first/last, with tabs and panel fully bidirectionally ARIA-associated); a single source is shown directly without a tab bar; each code block has its own copy button. The source toolbar provides a "Download HTML" button that downloads, in one click, a standalone single file containing the preview HTML and the inline script (closing tags inside the script are uniformly escaped to prevent premature truncation); after saving, double-click it to run offline, with zero external-network dependencies and no code sent out.
 
 ### Build-time dead-link checking
 

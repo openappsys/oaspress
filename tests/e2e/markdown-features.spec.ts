@@ -129,27 +129,6 @@ const PAGE_MD = [
   '',
   '行内地址 `https://oaspress.dev/guide/a` 与无连字符超长标识 `Xk9m2Pq7R4vL8nB1cZ6tY3wS5aD0fGhJ9Kp2Qm7Rx4Lv8Tn1Bz` 在移动端不得撑宽页面。',
   '',
-  '## 示例块开闭形态',
-  '',
-  '独占行写法（经典块级）：',
-  '',
-  '<oaspress-demo title="独占行示例">',
-  '<p>块级示例内容</p>',
-  '</oaspress-demo>',
-  '',
-  '同行成对写法：开头 <oaspress-demo title="同行成对示例"> <p>同行内容</p> </oaspress-demo> 结尾。',
-  '',
-  '跨行混排：行文开头 <oaspress-demo title="跨行混排示例">',
-  '<p>混排内容</p>',
-  '</oaspress-demo>',
-  '',
-  '行内代码提及 `<oaspress-demo>` 与 `</oaspress-demo>` 不应被误认为示例块。',
-  '',
-  `${F}html`,
-  '<oaspress-demo title="围栏内写法">',
-  '</oaspress-demo>',
-  F,
-  '',
   '页面级脚本引用与展示文本（展示文本不得被改写为产物路径）：',
   '',
   '<script type="module" src="/assets/scripts/counter.mjs"></script>',
@@ -322,21 +301,6 @@ async function unitChecks(): Promise<void> {
   const plainLiWithoutTaskClass = [...pageHtml.matchAll(/<li([^>]*)>([\s\S]*?)<\/li>/g)].some((m) => m[2].includes('普通有序列表对照项') && !String(m[1]).includes('docs-task-item'))
   check('普通列表项不误伤（无任务类、独立列表）', plainLiWithoutTaskClass)
 
-  // 示例块开闭形态：独占行 / 同行成对 / 跨行混排全捕获 + 防误认护栏
-  const demoEls = [...pageHtml.matchAll(/<oaspress-demo([^>]*)>/g)].map((m) => m[1])
-  check(
-    '示例块三形态全部捕获且均带 data-source（独占行 / 同行成对 / 跨行混排）',
-    (pageHtml.match(/<oaspress-demo/g) ?? []).length === 3 &&
-      demoEls.every((a) => a.includes('data-source=')) &&
-      demoEls.some((a) => a.includes('title="独占行示例"')) &&
-      demoEls.some((a) => a.includes('title="同行成对示例"')) &&
-      demoEls.some((a) => a.includes('title="跨行混排示例"')),
-    JSON.stringify(demoEls),
-  )
-  check('同行成对示例的前文与后文行文保留', pageHtml.includes('同行成对写法：开头') && pageHtml.includes('结尾。'))
-  check('跨行混排示例的开标签前行文保留', pageHtml.includes('跨行混排：行文开头'))
-  check('行内代码提及不误认（转义文本原样保留）', pageHtml.includes('<code>&lt;oaspress-demo&gt;</code>'))
-  check('围栏内示例写法原样进入 code 文本（不捕获）', codeSnippets(pageHtml).some((c) => c.replace(/<[^>]+>/g, '').includes('&#x3C;oaspress-demo title="围栏内写法"')), codeSnippets(pageHtml).map((s) => s.replace(/<[^>]+>/g, '').slice(0, 60)).join(' | '))
   check('页面脚本真实标签与展示文本在 pipeline 级均原样（改写只发生在构建期）', pageHtml.includes('src="/assets/scripts/counter.mjs"') && pageHtml.includes('&lt;script src="/assets/scripts/counter.mjs"&gt;'))
 
   // markdown.options 覆盖与用户钩子
@@ -398,7 +362,6 @@ async function buildPreviewChecks(browser: Browser): Promise<void> {
   const rewrittenSrc = builtHtml.match(/<script type="module" src="\.\.\/assets\/[^"]+"/)
   check('页面脚本 src 改写为带 hash 产物相对路径（真实 script 标签）', rewrittenSrc !== null && String(rewrittenSrc[0]).includes('pageScript'), (builtHtml.match(/<script[^>]*src="[^"]*"/g) ?? []).join(' | '))
   check('展示用转义文本的 src 不被改写（保留原始内容根路径）', builtHtml.includes('&lt;script src="/assets/scripts/counter.mjs"&gt;') && !builtHtml.includes('<script type="module" src="/assets/scripts/counter.mjs"'))
-  check('示例块三形态在构建产物中均带 data-source（同行成对被捕获）', (builtHtml.match(/<oaspress-demo/g) ?? []).length === 3 && builtHtml.includes('title="同行成对示例" data-source='), String((builtHtml.match(/<oaspress-demo/g) ?? []).length))
 
   const port = await findFreePort()
   const preview = spawn(process.execPath, [CLI_PATH, 'preview', '--port', String(port)], {

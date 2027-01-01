@@ -45,7 +45,7 @@ docs/dist/
 ├── guide/
 │   ├── getting-started/index.html # /guide/getting-started
 │   └── ...                        # بقية صفحات الدليل تُكتب ببنية المجلدات
-├── components/demo/index.html     # /components/demo
+├── custom-page/index.html         # /custom-page
 ├── en/                            # مجلد بادئة لغة غير root
 │   └── index.html
 ├── assets/                        # JS / CSS ذات hash من حزم Vite والأصول الساكنة

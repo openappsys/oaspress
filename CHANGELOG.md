@@ -9,6 +9,11 @@
 - **内置博客体系（`blog` 配置，v0.1.3）**：`posts` 目录约定的文章 / 列表分页 / 标签归档 / RSS 2.0——`blog: {}` 即开启（未配置 = 关闭，`posts/` 目录按普通页面路由，行为不变）；frontmatter `date` 必填（缺失构建报错定位文件）、`draft` 在 build / serve 全链排除（dev 渲染 + 徽标 + noindex）、`tags` 去重保序、`slug` 覆写；路由 `/{dir}/{slug}`、`/{dir}/page/{n}`、`/{dir}/tags/{tag}`（Unicode 标签百分号编码）；文章页自动渲染标题 h1 + 日期 / 标签 meta 块 + 日期序上下页；RSS 2.0 按 locale 产出（`/rss.xml`、`/{locale}/rss.xml`，摘要制 item、全转义、默认 20 篇），全站 head 自动注入 feed autodiscovery；多语言正交（每 locale 独立列表 / 标签 / feed，无空壳路由）；列表 / 标签页不进 llms，分页页不进 sitemap；合成路由与既有页面冲突构建期报错；dev / serve / build 三态同一渲染核（collector 单实现共用）。
 - **`oaspress serve` 可观测性与运维面（v0.1.3）**：`/healthz` 健康检查端点（200 JSON：版本 / uptime / 代际 / 最近一次刷新状态，不随 base 偏移，K8s 双探针口径）；结构化日志 `--log-format json`（env `OASPRESS_LOG_FORMAT` 同义）——单行 JSON + 请求访问日志（method / path / status / durationMs），`/healthz` 探针不入访问日志防刷屏；站点自定义 500 页（contentDir 根 `500.md` 约定，serve 兜底链优先用、构建落盘 `500.html`，缺省回内置自包含页）；staging 目录改在途流引用计数删除（替代固定 2.5s 窗口，慢客户端跨重建读取不再截断，60s 强制上限防泄漏）。
 
+### 变更
+
+- **`<oaspress-demo>` 示例块整体移除（含内核实现/文档/测试；组件库演示场景由站点自行用 `::: code-group` + 页面脚本实现）**：同步删除上一批抽离的官方插件包与发布清单条目、示例站插件接入与演示页、相关单测与 e2e，并移除图片预览守卫中的示例容器判断。
+- **定位收敛**：定位为面向内容站（文档 / 博客 / API 参考）的框架无关内容站框架，支持 `build` 静态产出与 `serve` 按需 SSR 双模；博客体系已内置，OpenAPI 接口文档生成列入后续路线图。
+
 ## [0.1.2] - 2026-12-31
 
 ### 新增

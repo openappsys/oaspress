@@ -186,7 +186,7 @@ test.describe('兜底交互域', () => {
       })
       page.on('pageerror', (error) => consoleMessages.push(`toc pageerror: ${error.message}`))
 
-      await page.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
+      await page.goto('/guide/authoring', { waitUntil: 'load', timeout: 20_000 })
       await waitAnchorReady()
       await page.waitForTimeout(600)
       await resetToTop()
@@ -246,7 +246,7 @@ test.describe('兜底交互域', () => {
 
         // —— 暗色主题复测：切暗色 → 刷新回顶部 → 重新推导目标并点击，留 dark 截图 ——
         await page.evaluate(() => localStorage.setItem('oaspress:theme', 'dark'))
-        await page.goto('/components/demo', { waitUntil: 'load', timeout: 20_000 })
+        await page.goto('/guide/authoring', { waitUntil: 'load', timeout: 20_000 })
         await waitAnchorReady()
         await page.waitForFunction(() => document.documentElement.classList.contains('dark'), null, { polling: 50, timeout: 5000 }).catch(() => {})
         await page.waitForTimeout(600)

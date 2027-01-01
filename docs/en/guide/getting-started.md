@@ -5,7 +5,7 @@ description: Install oaspress, prepare the shell template and dependencies, writ
 
 # Getting started
 
-oaspress is a native, framework-agnostic documentation site framework: you write Markdown (or plain HTML pages) plus an `oaspress.config.ts`, and the build emits static HTML, CSS, and small native module scripts. The shell uses oas-ui Web Components, with **zero front-end framework runtime** and no Markdown parser or syntax highlighter shipped to the browser.
+oaspress is a native, framework-agnostic content site framework for documentation, blogs, and API references: you write Markdown (or plain HTML pages) plus an `oaspress.config.ts`, and the build emits static HTML, CSS, and small native module scripts. The shell uses oas-ui Web Components, with **zero front-end framework runtime** and no Markdown parser or syntax highlighter shipped to the browser.
 
 ## Requirements
 
@@ -70,8 +70,6 @@ my-docs/
 │   └── og-image.jpg
 ├── index.md                # Home page (route /)
 ├── guide/                  # Guide pages (guide/xxx.md → /guide/xxx)
-├── components/
-│   └── demo.md             # /components/demo
 ├── custom-page.html        # Custom native HTML page (route /custom-page)
 ├── en/                     # Non-root locale directory (en/index.md → /en)
 │   ├── index.md
@@ -257,4 +255,4 @@ docs/                Self-hosted example site and framework guide site (this dir
 - Read [Build & deployment](/en/guide/deployment) for the output layout, SEO files, and static hosting recipes.
 - Read [i18n & RTL](/en/guide/i18n) and [Site search](/en/guide/search) for multi-locale routing, UI strings, and full-text search.
 - Read [Non-goals & roadmap](/en/guide/roadmap) for current non-goals, known limitations, and upcoming directions.
-- Open the [component demo](/en/components/demo) for live highlighter, container, and oas-ui component examples.
+- Open the [custom page](/en/custom-page) to see a native HTML page and page-level module scripts in action.

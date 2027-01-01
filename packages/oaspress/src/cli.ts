@@ -19,7 +19,7 @@ interface CliOptions {
   logFormat?: 'pretty' | 'json'
 }
 
-const USAGE = `oaspress — 原生、框架无关的文档站框架
+const USAGE = `oaspress — 原生、框架无关的内容站框架
 
 用法：
   oaspress dev     [--config <path>] [--port <n>] [--host <addr>]   启动开发服务器（默认端口 4180）

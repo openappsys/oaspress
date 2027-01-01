@@ -10,14 +10,14 @@ import { AXE_TAGS, check } from './helpers'
 /**
  * 正文图片点击预览（渐进增强）回归测试（自建临时站点 + 自起 preview，只杀自己启动的进程），
  * 自 tests/image-preview.test.mjs 原样包成标准 runner spec：
- *  1. 临时站点（junction 依赖、随机端口）三张原创内联 SVG（480×240）：
- *     `/` 含普通 markdown 图、链接内图片（[![b](/img-b.svg)](/guide/getting-started)）、
- *     `<oaspress-demo>` 示例块内原生 img；`/guide/getting-started` 含第 4 张正文图；`/plain` 纯文字无图。
+ *  1. 临时站点（junction 依赖、随机端口）两张原创内联 SVG（480×240）：
+ *     `/` 含普通 markdown 图、链接内图片（[![b](/img-b.svg)](/guide/getting-started)）；
+ *     `/guide/getting-started` 含第二张正文图；`/plain` 纯文字无图。
  *  2. 无 JS 上下文（javaScriptEnabled: false）：SSR 基线完好——DOM 里是原生 `<img>`
- *     （无 `<oas-image>` 标签）、布局盒可见（宽 ≈ 480）、三张 SVG 全部 200 真实加载。
+ *     （无 `<oas-image>` 标签）、布局盒可见（宽 ≈ 480）、SVG 全部 200 真实加载。
  *  3. JS 桌面（1280×900）：纯文字页不加载 image 组件（customElements.get('oas-image')
  *     为 undefined、构建产物中 image chunk 零请求）；侧栏点击 SPA 进含图首页后按需加载，
- *     合格图替换为 `oas-image.docs-md-image[preview]`（数量恰 1）、链接内图与示例块内图
+ *     合格图替换为 `oas-image.docs-md-image[preview]`（数量恰 1）、链接内图
  *     保持原生 img；替换后显示宽度与原 img（480px）差 ≤ 8px、不超过正文列宽、高度不塌陷。
  *  4. 真鼠标点击打开全屏预览浮层：宿主 `preview-open` + body portal 出现 +
  *     `oas-preview-change` 收到 open:true；工具栏关闭钮在场；点放大后预览图 transform
@@ -120,9 +120,8 @@ function writeSiteFiles() {
   )
   fs.writeFileSync(path.join(PUBLIC, 'img-a.svg'), svg('#2f6feb', 'IMG A'), 'utf8')
   fs.writeFileSync(path.join(PUBLIC, 'img-b.svg'), svg('#2da44e', 'IMG B'), 'utf8')
-  fs.writeFileSync(path.join(PUBLIC, 'img-c.svg'), svg('#8250df', 'IMG C'), 'utf8')
 
-  // 首页：普通 markdown 图 + 链接内图 + 示例块内原生图
+  // 首页：普通 markdown 图 + 链接内图
   fs.writeFileSync(
     path.join(CONTENT, 'index.md'),
     [
@@ -139,14 +138,6 @@ function writeSiteFiles() {
       '第二张包在链接里（保持链接行为，不启用预览）：',
       '',
       '[![图B](/img-b.svg)](/guide/getting-started)',
-      '',
-      '第三张在示例块里（保持示例自身交互）：',
-      '',
-      '<oaspress-demo title="示例块内图片">',
-      '',
-      '<img src="/img-c.svg" alt="示例C">',
-      '',
-      '</oaspress-demo>',
       '',
       '结尾段落。',
       '',
@@ -272,21 +263,21 @@ test.describe('正文图片点击预览（渐进增强）', () => {
         const svgStatus = new Map<string, number>()
         page.on('response', (response) => {
           const url = new URL(response.url())
-          if (/^\/img-[abc]\.svg$/.test(url.pathname)) svgStatus.set(url.pathname, response.status())
+          if (/^\/img-[ab]\.svg$/.test(url.pathname)) svgStatus.set(url.pathname, response.status())
         })
         await page.goto(`${base}/`, { waitUntil: 'load' })
         await sleep(400)
         const html = await page.content()
         check('无 JS：SSR HTML 不含 oas-image 标签（保持原生 img）', !html.includes('<oas-image'))
         const imgCount = await page.locator('main.docs-content img').count()
-        check('无 JS：正文原生 img 数量恰 3', imgCount === 3, `count=${imgCount}`)
+        check('无 JS：正文原生 img 数量恰 2', imgCount === 2, `count=${imgCount}`)
         const box = await page.locator('main.docs-content img[src="/img-a.svg"]').first().boundingBox()
         check(
           '无 JS：普通图布局盒可见且宽 ≈480（±8）',
           box !== null && box.width > 100 && Math.abs(box.width - 480) <= 8 && box.height > 80,
           box ? `width=${Math.round(box.width)} height=${Math.round(box.height)}` : 'null',
         )
-        for (const name of ['img-a', 'img-b', 'img-c']) {
+        for (const name of ['img-a', 'img-b']) {
           check(`无 JS：/${name}.svg 真实加载 200`, svgStatus.get(`/${name}.svg`) === 200, `status=${svgStatus.get(`/${name}.svg`)}`)
         }
         await ctx.close()
@@ -346,13 +337,11 @@ test.describe('正文图片点击预览（渐进增强）', () => {
           const main = document.querySelector('main.docs-content')
           const el = main?.querySelector('oas-image.docs-md-image')
           const linkImg = main?.querySelector('a[href="/guide/getting-started"] img[src="/img-b.svg"]') ?? null
-          const demoImg = document.querySelector('oaspress-demo img[src="/img-c.svg"]')
           return {
             enhancedCount: main?.querySelectorAll('oas-image.docs-md-image[preview]').length ?? 0,
             elHtml: el ? el.outerHTML.slice(0, 160) : null,
             plainImgGone: (main?.querySelectorAll('img[src="/img-a.svg"]').length ?? 0) === 0,
             linkImgInAnchor: linkImg !== null && linkImg.closest('a') !== null,
-            demoImgNative: demoImg !== null && demoImg.tagName === 'IMG',
             mainWidth: main?.clientWidth ?? 0,
           }
         })
@@ -363,7 +352,6 @@ test.describe('正文图片点击预览（渐进增强）', () => {
         )
         check('首页：普通原生图已被替换（img[src=img-a] 归零）', diag.plainImgGone)
         check('首页：链接内图片保持原生 img 且仍在 <a> 内', diag.linkImgInAnchor)
-        check('首页：示例块内图片保持原生 img', diag.demoImgNative)
 
         const box = await page.locator('main.docs-content oas-image.docs-md-image').boundingBox()
         check(
@@ -516,7 +504,7 @@ test.describe('正文图片点击预览（渐进增强）', () => {
         )
         const mBox = await mobilePage.locator('main.docs-content oas-image.docs-md-image').boundingBox()
         const mMain = await mobilePage.evaluate(() => document.querySelector('main.docs-content')?.clientWidth ?? 0)
-        // 整页溢出与增强无关（链接内/示例块内未接管的图保持原生行为，与无 JS 基线一致），
+        // 整页溢出与增强无关（链接内未接管的图保持原生行为，与无 JS 基线一致），
         // 本门禁只针对增强后的宿主：受 max-inline-size 约束收缩到列宽、盒不超视口
         check(
           '移动端 390：增强图受 max-inline-size 约束（宽 ≤ 正文列宽、盒不超视口、不塌陷）',
@@ -528,7 +516,7 @@ test.describe('正文图片点击预览（渐进增强）', () => {
             && mBox.height > 60,
           `overflow(全页)=${overflow}px width=${mBox ? Math.round(mBox.width) : 'null'} x=${mBox ? Math.round(mBox.x) : '-'} mainWidth=${mMain}`,
         )
-        check('移动端 390：整页（含链接内图与示例内图经基线 max-inline-size 限宽后）横向溢出为 0', overflow === 0, `overflow=${overflow}px`)
+        check('移动端 390：整页（含链接内图经基线 max-inline-size 限宽后）横向溢出为 0', overflow === 0, `overflow=${overflow}px`)
         await mobileCtx.close()
         await ctx.close()
       }

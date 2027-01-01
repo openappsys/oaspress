@@ -1,13 +1,15 @@
 ---
 title: 'Introduction'
-description: oaspress — a native, framework-agnostic docs site framework
+description: oaspress — a native, framework-agnostic content site framework (docs, blogs, API references)
 ---
 
 # Introduction
 
-oaspress is a **native, framework-agnostic** docs site framework: markdown in,
+oaspress is a **native, framework-agnostic** content site framework for documentation, blogs, and API references: markdown in,
 static HTML + native Web Components out (the shell is built from
 [oas-ui](https://oas-ui.dev/) components), with a zero-framework client runtime.
+It offers dual deployment modes — `oaspress build` for static output and `oaspress serve` for on-demand SSR. The blog system
+is built in (`blog` config), and OpenAPI reference generation is planned on the [roadmap](/en/guide/roadmap).
 
 ## Features
 
@@ -16,7 +18,7 @@ static HTML + native Web Components out (the shell is built from
 - **Build-time code highlighting**: fenced code blocks are highlighted by Shiki
   at build time (light / dark dual theme), with line highlight / line focus /
   diff marks / line numbers and a copy button (see the
-  [component demo](/en/components/demo));
+  [writing pages guide](/en/guide/authoring));
 - **Heading anchors**: h2 / h3 automatically get ids, hovering reveals an
   anchor link that jumps straight to the section;
 - **Content containers**: `::: tip / warning / danger / details` render as
@@ -56,6 +58,6 @@ TS modules.
 
 - [Getting started](/en/guide/getting-started): dependencies, template assets, first config, and CLI.
 - [Configuration reference](/en/guide/configuration): every `DocsConfig` field, layout, spacing, and locales.
-- [Writing pages](/en/guide/authoring): frontmatter, containers, code syntax, demo blocks, and page scripts.
+- [Writing pages](/en/guide/authoring): frontmatter, containers, code syntax, and page scripts.
 - [Build & deployment](/en/guide/deployment): output files, SEO / llms, and GitHub Pages / Nginx hosting.
-- [Component demo](/en/components/demo): live containers, code blocks, and component interactions.
+- [Custom page](/en/custom-page): native HTML page with inline and module scripts.

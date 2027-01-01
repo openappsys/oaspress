@@ -193,7 +193,7 @@ export default {
 layout: home
 hero:
   name: 我的文档站
-  text: 一站式文档站框架
+  text: 一站式内容站框架
   tagline: 写 markdown，得到带完整壳层的静态站点
   actions:
     - text: 快速开始
@@ -237,7 +237,7 @@ nav: [
   {
     text: '示例',
     items: [
-      { text: '组件演示', link: '/components/demo' },
+      { text: '图表与数学公式', link: '/guide/diagrams-math' },
       { text: '自定义页面', link: '/custom-page' },
     ],
   },
@@ -569,7 +569,7 @@ import type { DocsConfig } from 'oaspress'
 
 export default {
   title: 'OASPress',
-  description: '原生、框架无关的文档站框架',
+  description: '原生、框架无关的内容站框架',
   lang: 'zh-CN',
   siteUrl: 'https://oaspress.dev',
   favicon: '/favicon.svg',
@@ -603,7 +603,7 @@ export default {
     en: {
       label: 'English',
       lang: 'en',
-      description: 'A native, framework-agnostic documentation site framework',
+      description: 'A native, framework-agnostic content site framework',
       nav: [{ text: 'Guide', link: '/guide/getting-started' }],
       sidebar: [
         {

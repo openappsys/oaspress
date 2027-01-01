@@ -255,7 +255,7 @@ export async function search(term) {
         if (mode === 'mouse') {
           await page.locator('.docs-topbar .docs-nav-dropdown button').first().click()
           await page.waitForTimeout(500)
-          await page.getByRole('menuitem', { name: '组件演示' }).click()
+          await page.getByRole('menuitem', { name: '自定义页面' }).click()
         } else {
           await page.locator('.docs-topbar .docs-nav-dropdown button').first().focus()
           await page.keyboard.press('Enter')
@@ -263,10 +263,10 @@ export async function search(term) {
           await page.keyboard.press('ArrowDown')
           await page.keyboard.press('Enter')
         }
-        await page.waitForFunction(() => location.pathname === '/components/demo', null, { timeout: 10000 })
+        await page.waitForFunction(() => location.pathname === '/custom-page', null, { timeout: 10000 })
         await sleep(500)
         const pushCount = await page.evaluate(() => (window as unknown as Record<string, number>).__pushCount)
-        check(`顶栏分组下拉（${mode === 'mouse' ? '鼠标点击' : '键盘导航'}）跳转仅 pushState 1 次`, pushCount === 1, `pushCount=${pushCount} path=/components/demo`)
+        check(`顶栏分组下拉（${mode === 'mouse' ? '鼠标点击' : '键盘导航'}）跳转仅 pushState 1 次`, pushCount === 1, `pushCount=${pushCount} path=/custom-page`)
         await ctx.close()
       }
 
@@ -281,7 +281,7 @@ export async function search(term) {
         await page.goto(`${base}/`, { waitUntil: 'networkidle' })
         // 先真实预取 A / B 两页进 router 缓存：后续两次点击都走纯缓存同步路径，
         // click A 的 pushState 与 startViewTransition（applyA 捕获）在同一任务内完成
-        for (const href of ['/guide/getting-started', '/components/demo']) {
+        for (const href of ['/guide/getting-started', '/guide/authoring']) {
           const resp = page.waitForResponse((r) => r.url().includes(href) && r.request().resourceType() === 'fetch' && r.status() === 200, { timeout: 15000 })
           await page.locator(`#docs-nav-desktop a.oas-sidenav-link[href="${href}"]`).dispatchEvent('pointerenter')
           await resp
@@ -292,7 +292,7 @@ export async function search(term) {
           // 锚点直接从宿主 light DOM 取
           const w = window as unknown as Record<string, string>
           const linkA = document.querySelector('#docs-nav-desktop a[href="/guide/getting-started"]')
-          const linkB = document.querySelector('#docs-nav-desktop a[href="/components/demo"]')
+          const linkB = document.querySelector('#docs-nav-desktop a[href="/guide/authoring"]')
           if (!linkA || !linkB) throw new Error('sidenav 链接缺失')
           w.__rapidMark = 'kept'
           linkA.click() // 缓存命中：pushState + startViewTransition 同步完成，applyA 已捕获
@@ -301,7 +301,7 @@ export async function search(term) {
           }
           linkB.click() // 同一同步任务内立即接管：applyB 取代 applyA
         })
-        await page.waitForFunction(() => location.pathname === '/components/demo', null, { timeout: 10000 })
+        await page.waitForFunction(() => location.pathname === '/guide/authoring', null, { timeout: 10000 })
         await sleep(800) // 等被调度的旧 updateCallback 落定（旧实现此处会把 DOM 覆盖回 A）
         const rapid = await page.evaluate(() => ({
           path: location.pathname,
@@ -310,7 +310,7 @@ export async function search(term) {
         }))
         check(
           '同帧快速连续导航：最终停在最后点击的 B 页（URL 与正文 h1 一致，不回跳 A 页内容）',
-          rapid.path === '/components/demo' && rapid.h1 === '组件演示' && rapid.mark === 'kept',
+          rapid.path === '/guide/authoring' && rapid.h1 === '页面编写' && rapid.mark === 'kept',
           JSON.stringify(rapid),
         )
         check('快速连续导航全程无 pageerror', rapidErrors.length === 0, rapidErrors.slice(0, 2).join(' | '))

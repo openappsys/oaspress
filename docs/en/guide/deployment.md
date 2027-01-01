@@ -45,7 +45,7 @@ docs/dist/
 ├── guide/
 │   ├── getting-started/index.html # /guide/getting-started
 │   └── ...                        # Other guide routes as <route>/index.html
-├── components/demo/index.html     # /components/demo
+├── custom-page/index.html         # /custom-page
 ├── en/                            # Non-root locale prefix directories
 │   └── index.html
 ├── assets/                        # Hashed JS / CSS bundles from Vite

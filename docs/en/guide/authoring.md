@@ -1,6 +1,6 @@
 ---
 title: Writing pages
-description: Frontmatter, internal links, containers, code groups, footnotes, alerts, task lists, Shiki code block syntax, component demo blocks, and custom HTML pages
+description: Frontmatter, internal links, containers, code groups, footnotes, alerts, task lists, Shiki code block syntax, and custom HTML pages
 ---
 
 # Writing pages
@@ -50,8 +50,7 @@ Markdown is rendered by `markdown-it` with `html: true` (raw HTML allowed in con
   and the client loads the component on demand and swaps it in place — the component never
   enters the first-frame static dependency graph, so pages without images download zero
   extra JS. **Images wrapped in links** (`[![alt](img)](link)`) keep their link behavior
-  without preview, images inside **demo blocks** keep the demo's own interactions, and the
-  home page hero image is not taken over either.
+  without preview, and the home page hero image is not taken over either.
 
 ## Content containers
 
@@ -209,6 +208,7 @@ export interface SiteMeta {
   nav?: string[] // [!code highlight]
   author?: string
 }
+const docsExampleUrl = 'https://oaspress.dev/guide/authoring?meta=line-numbers&stickyGutter=true&theme=github-dark&lang=en&highlight=2&focus=5#horizontal-scroll-check'
 ```
 
 ```diff
@@ -229,52 +229,6 @@ The client runtime loads and upgrades common content components on demand based 
 
 For components outside that list (e.g. `<oas-switch>`), import the subpath from an optional site-level `assets/client.ts`: `import '@oas-ui/ui/basic/switch'`. In all cases **`import '@oas-ui/ui'` (the barrel entry) is forbidden** (rejected by the build guard).
 :::
-
-## Demo blocks `<oaspress-demo>` (built into the framework)
-
-::: info A built-in framework container tag
-`<oaspress-demo>` is registered by the framework's client runtime (source capture happens at build time; the runtime renders the header with a "View source / Hide source" toggle, and source blocks load `oas-code` on demand). Sites built on this framework can use it directly; sites with a fully custom entry that never calls `bootDocsClient()` won't get it.
-:::
-
-The opening and closing tags support three forms — **each on its own line** (the classic block form), **paired on one line**, and **mixed across lines** (either side may follow prose; text before the opening tag and after the closing tag is preserved verbatim). Mentioning the tag in inline code or fenced code blocks is never mistaken for a block:
-
-- Supports `title="..."`; the element adds a header bar and a "View source / Hide source" toggle.
-- The "View source" panel loads lazily: the HTML source is rendered by `oas-code` (with copy support).
-- An **inline `<script>`** inside the block is extracted into a second script source block, while the script stays in the preview and runs normally (runs on initial load and again after SPA navigation back to the page). `lang="ts"` or `type` containing `typescript` labels it `ts`; scripts with `src=` stay inline in the HTML source.
-- When both HTML and script sources exist, the source toolbar provides **HTML / TS(JS) tab switching** (click or Left/Right arrow keys; `Home` / `End` jump to the ends), with full two-way ARIA wiring between tabs and panels. A single source renders directly without tabs.
-- The toolbar also offers a "**Download HTML**" button: one click saves a standalone file containing the preview HTML and the inline script — double-click the saved file to run it offline (a local download instead of an external online sandbox: zero external requests, code never leaves the machine).
-
-<oaspress-demo title="Interactive example: toggle an alert">
-<oas-button id="en-authoring-tip-btn" type="primary">Toggle message</oas-button>
-<oas-alert id="en-authoring-tip-alert" type="success" title="Triggered" hidden>Toggled by a native script inside the demo block.</oas-alert>
-<script>
-  (function () {
-    var btn = document.getElementById('en-authoring-tip-btn')
-    var box = document.getElementById('en-authoring-tip-alert')
-    if (btn && box) {
-      btn.addEventListener('click', function () {
-        box.hidden = !box.hidden
-      })
-    }
-  })()
-</script>
-</oaspress-demo>
-
-<oaspress-demo title="Click counter (inline JS)">
-<p>Count: <strong id="en-authoring-count-value">0</strong></p>
-<oas-button id="en-authoring-count-btn">Add 1</oas-button>
-<script>
-  var count = 0
-  var btn = document.getElementById('en-authoring-count-btn')
-  var out = document.getElementById('en-authoring-count-value')
-  if (btn && out) {
-    btn.addEventListener('click', function () {
-      count += 1
-      out.textContent = String(count)
-    })
-  }
-</script>
-</oaspress-demo>
 
 ## Custom HTML pages and page-level module scripts
 

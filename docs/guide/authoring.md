@@ -1,6 +1,6 @@
 ---
 title: 页面编写
-description: frontmatter、路由内链、内容容器、代码组、脚注、提示块、任务列表、Shiki 代码块语法、组件示例块与自定义 HTML 页面写法
+description: frontmatter、路由内链、内容容器、代码组、脚注、提示块、任务列表、Shiki 代码块语法与自定义 HTML 页面写法
 ---
 
 # 页面编写
@@ -51,7 +51,7 @@ Markdown 由 `markdown-it` 渲染，默认开启 `html: true`（允许正文直�
   （无 JS 直接可见、首帧不空白），客户端按需加载组件后原位替换——组件不进首屏静态
   依赖图，无图页面零额外 JS 下载；
   **包在链接里的图片**（`[![说明](图)](链接)`）保持链接行为不启用预览，
-  **示例块内**的图片也保持示例自身交互不被接管，首页 hero 横幅图同样不接管。
+  首页 hero 横幅图同样不接管。
 
 ## 内容容器
 
@@ -210,6 +210,7 @@ export interface SiteMeta {
   nav?: string[] // [!code highlight]
   author?: string
 }
+const docsExampleUrl = 'https://oaspress.dev/guide/authoring?meta=line-numbers&stickyGutter=true&theme=github-dark&lang=zh-CN&highlight=2&focus=5#horizontal-scroll-check'
 ```
 
 ```diff
@@ -236,54 +237,6 @@ export interface SiteMeta {
 （可选）子路径引入：`import '@oas-ui/ui/basic/switch'`。任何情况下**禁止全量入口
 `import '@oas-ui/ui'`**（构建门禁拒绝）。
 :::
-
-## 示例块 `<oaspress-demo>`（框架内置）
-
-::: info 这是框架内置的示例容器标签
-`<oaspress-demo>` 由框架客户端运行时注册（构建期完成源码捕获，运行期渲染标题栏与
-「查看源码 / 隐藏源码」开关，源码块按需加载 `oas-code` 渲染）。采用本框架的站点
-可直接使用；高级自定义入口站点若不调用 `bootDocsClient()` 则本节不生效。
-:::
-
-开标签与闭标签支持三种形态——**各自独占一行**（经典块级写法）、**同行成对**、**跨行混排**（开或闭任一侧跟随行文，标签前的行文与闭标签后的行文原样保留）；行内代码与代码围栏里提及标签名不会被误认为示例块：
-
-- 支持 `title="示例标题"` 属性；组件会自动在顶部加标题栏与「查看源码 / 隐藏源码」按钮。
-- 「查看源码」懒加载源码面板：HTML 源码由 `oas-code` 渲染（带复制按钮）。
-- 块内的**内联 `<script>`** 会被额外抽取成独立的脚本源码块，同时脚本本身保留在预览区照常执行（初始加载执行，SPA 离开再回来也会重新执行）；`lang="ts"` 或 `type` 含 `typescript` 时脚本标记为 `ts`。带 `src=` 的外链脚本标签保留原样不抽取。
-- 同时含 HTML 与脚本源码时，源码工具条提供 **HTML / TS(JS) 标签切换**（支持点击与左右方向键，`Home` / `End` 跳转首尾），面板与标签完整双向 ARIA 关联；仅有单份源码时直接展示、不渲染标签条。
-- 源码工具条右侧提供「**下载 HTML**」按钮：一键下载含预览 HTML 与内联脚本的独立单文件，保存后双击即可离线运行（采用本地下载而非外部在线沙箱：零外网依赖、代码不外发）。
-
-<oaspress-demo title="可交互示例：点击按钮切换提示">
-<oas-button id="authoring-tip-btn" type="primary">显示一条提示</oas-button>
-<oas-alert id="authoring-tip-alert" type="success" title="已触发" hidden>由示例块内的原生脚本切换显示状态。</oas-alert>
-<script>
-  (function () {
-    var btn = document.getElementById('authoring-tip-btn')
-    var box = document.getElementById('authoring-tip-alert')
-    if (btn && box) {
-      btn.addEventListener('click', function () {
-        box.hidden = !box.hidden
-      })
-    }
-  })()
-</script>
-</oaspress-demo>
-
-<oaspress-demo title="点击计数（纯 JS 内联脚本）">
-<p>当前计数：<strong id="authoring-count-value">0</strong></p>
-<oas-button id="authoring-count-btn">加 1</oas-button>
-<script>
-  var count = 0
-  var btn = document.getElementById('authoring-count-btn')
-  var out = document.getElementById('authoring-count-value')
-  if (btn && out) {
-    btn.addEventListener('click', function () {
-      count += 1
-      out.textContent = String(count)
-    })
-  }
-</script>
-</oaspress-demo>
 
 ## 自定义 HTML 页面与页面级模块脚本
 
