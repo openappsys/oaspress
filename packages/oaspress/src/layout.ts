@@ -1127,8 +1127,12 @@ export function renderLayout(input: LayoutInput): string {
     if (!item) return '<span class="docs-pager-spacer"></span>'
     const label = direction === 'prev' ? t.pagerPrev : t.pagerNext
     // 站内路由段百分号编码（Unicode / 空格 slug 合规，与绝对 URL 出口同口径）；
-    // 外链（http/mailto/tel/# 等）原样
-    const href = /^([a-z][a-z0-9+.-]*:|#)/i.test(item.link) ? item.link : encodeRoutePath(u(item.link))
+    // 外链（http/mailto/tel/# 锚点）原样；带 ?query / #hash 尾部的站内链接拆出
+    // 尾部只编码路径段（锚点不被编码成 %23）
+    const tailMatch = /([?#][\s\S]*)$/.exec(item.link)
+    const pathPart = tailMatch === null ? item.link : item.link.slice(0, item.link.length - tailMatch[0]!.length)
+    const tail = tailMatch?.[0] ?? ''
+    const href = /^([a-z][a-z0-9+.-]*:|#)/i.test(item.link) ? item.link : encodeRoutePath(u(pathPart)) + tail
     return `<a class="docs-pager-item docs-pager-${direction}" href="${escapeHtml(href)}"><span class="docs-pager-label">${label}</span><strong>${escapeHtml(item.text)}</strong></a>`
   }
 

@@ -1448,6 +1448,9 @@ async function createSiteViteServer(
   return createServer({
     root: contentDir,
     appType: 'custom',
+    // oaspress 自管配置：不加载内容根下的 vite.config（与 ssg build / serve 同口径，
+    // 三态一致——dev 曾会隐式加载，行为不对称）
+    configFile: false,
     // host 经 normalizeLoopbackBind 归一后恒为非空字面量（缺省 / '' / 'localhost'
     // → '127.0.0.1'）：显式写 server.host，监听地址确定为 IPv4 回环，不再依赖 Vite
     // 缺省 'localhost' 的双栈解析（Linux 容器里 127.0.0.1 / ::1 不确定，与探测跨

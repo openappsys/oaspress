@@ -347,8 +347,25 @@ describe('I6 500.md 同口径过脚本管线', () => {
     rmSync(src, { recursive: true, force: true })
   }, 60_000)
 
-  it('500.md 带 src 的页面脚本同口径改写打包', async () => {
-    const src = scaffold('oas-i6s-', {
+  it('frontmatter prev/next 覆写链接带 #锚点：路径段编码、锚点原样', async () => {
+    const src = scaffold('oas-i3p-', {
+      'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
+      'with space.md': '---\ntitle: 空格页\nnext: /with space#sec-1\n---\n\n空格页。\n\n<span id="sec-1">锚</span>\n',
+    })
+    const config = normalizeUserConfig({
+      title: 'I3P 站',
+      contentDir: src,
+      outDir: path.join(src, 'dist'),
+      sidebar: SIDEBAR,
+      search: false,
+    })
+    const { outDir } = await buildSite({ config, configDir: src })
+    const html = readFileSync(path.join(outDir, 'with space/index.html'), 'utf8')
+    expect(html).toContain('href="/with%20space#sec-1"')
+    rmSync(src, { recursive: true, force: true })
+  }, 60_000)
+
+  it('500.md 带 src 的页面脚本同口径改写打包', async () => {    const src = scaffold('oas-i6s-', {
       'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
       'assets/err-page.ts': "export const e = 'E'\n",
       '500.md': ['---', 'title: 出错了', '---', '', '<script type="module" src="/assets/err-page.ts"></script>'].join('\n'),
