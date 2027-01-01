@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { loadConfigFromFile } from 'vite'
-import type { DocsConfig, DocsSpacing, EditLinkConfig, SocialLink } from './types.js'
+import type { BlogConfig, DocsConfig, DocsSpacing, EditLinkConfig, SocialLink } from './types.js'
 import { normalizeBase } from './base.js'
 import { normalizeHeadTags } from './page-meta.js'
 import { normalizeVersions } from './versions.js'
@@ -300,6 +300,53 @@ function enumField<K extends string>(
 }
 
 /**
+ * blog 配置归一（缺省 undefined = 功能关闭）：白名单字段 + 类型校验，
+ * 报错口径与 validateFieldTypes 一致（字段路径 + 期望 / 收到类型），
+ * 未提供字段补默认值（dir='posts' / postsPerPage=10 / rss=true / rssLimit=20）。
+ */
+function normalizeBlog(raw: unknown): BlogConfig | undefined {
+  if (raw === undefined || raw === null) return undefined
+  const received = (value: unknown): string =>
+    value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`配置字段类型错误：字段 blog 期望对象（object），收到 ${received(raw)}`)
+  }
+  const blog = raw as Record<string, unknown>
+  const problems: string[] = []
+  const dir = blog.dir === undefined || blog.dir === null ? 'posts' : blog.dir
+  if (typeof dir !== 'string' || dir.trim() === '') {
+    problems.push(`字段 blog.dir 期望非空字符串（string），收到 ${received(dir)}`)
+  }
+  const positiveInt = (field: 'postsPerPage' | 'rssLimit', fallback: number): number => {
+    const value = blog[field]
+    if (value === undefined || value === null) return fallback
+    if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+      problems.push(
+        `字段 blog.${field} 期望正整数（positive integer），收到 ${received(value)}（值：${String(value).slice(0, 40)}）`,
+      )
+      return fallback
+    }
+    return value
+  }
+  const rss = blog.rss === undefined || blog.rss === null ? true : blog.rss
+  if (typeof rss !== 'boolean') {
+    problems.push(`字段 blog.rss 期望布尔值（boolean），收到 ${received(rss)}`)
+  }
+  // 须在抛出检查之前求值（违规收集进 problems），不得延迟到 return 语句里
+  const postsPerPage = positiveInt('postsPerPage', 10)
+  const rssLimit = positiveInt('rssLimit', 20)
+  if (problems.length > 0) {
+    throw new Error(`配置字段类型错误：${problems.join('；')}`)
+  }
+  return {
+    dir: (dir as string).trim(),
+    postsPerPage,
+    rss: rss as boolean,
+    rssLimit,
+  }
+}
+
+/**
  * 顶层字段轻量类型校验（不做全 schema）：仅覆盖「原始值未经归一直接透传、写错
  * 类型会在下游零上下文崩溃或静默反向生效」的最常见字段——字符串（title 等）、
  * 布尔（search）、数组（nav）、字符串或对象（footer）、布尔或对象（llms）。
@@ -388,6 +435,7 @@ export function normalizeUserConfig(raw: unknown): DocsConfig & { title: string 
     llms: user.llms,
     author: user.author,
     search: user.search,
+    blog: normalizeBlog(user.blog),
     // 扁平 HTML 产物开关：布尔透传（缺省 undefined = 关闭；非布尔已在
     // validateFieldTypes 前置抛错；null 视为未配置），关闭时产物布局与
     // 历史版本一字不变

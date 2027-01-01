@@ -282,6 +282,14 @@ export interface Frontmatter {
   title?: string
   /** 页面描述（meta description / og:description；缺省回退站点描述）。 */
   description?: string
+  /** 发布日期（blog 文章必填；ISO 日期字符串或 YAML date，构建期校验）。 */
+  date?: string | Date
+  /** 草稿：build / serve 排除（页面 / 列表 / feed / sitemap / llms）；dev 照常渲染 + 徽标 + noindex。 */
+  draft?: boolean
+  /** 标签（blog 文章；构建期去重保序）。 */
+  tags?: string[]
+  /** 路由 slug 覆写（blog 文章；缺省取文件名去扩展名）。 */
+  slug?: string
   /**
    * 标题模板：`false` 或 `''` = 只显示页面标题；含 `%s` 的字符串 = `%s` 替换为
    * 页面标题；不含 `%s` 的非空字符串 = 完整自定义标题；缺省 = 页面级 > 配置级 >
@@ -508,6 +516,21 @@ export interface OaspressPlugin {
 /** 兼容别名：`plugins` 数组项统一为 `OaspressPlugin` 后保留的旧类型名（纯类型，结构完全一致，0.1.0 生命周期插件对象天然兼容）。 */
 
 /** oaspress.config.ts 的 default 导出类型。 */
+/**
+ * 博客配置（归一后形态：全部字段有缺省值）。`blog` 未配置 = 功能关闭——
+ * 此时 `posts/` 一类目录按普通页面路由，行为与历史版本一致。
+ */
+export interface BlogConfig {
+  /** posts 目录名（相对 contentDir；多语言站点每 locale 独立 `<locale>/<dir>/`）。缺省 'posts'。 */
+  dir: string
+  /** 列表页每页文章数。缺省 10（正整数）。 */
+  postsPerPage: number
+  /** 是否产出 RSS 2.0 feed。缺省 true；`siteUrl` 缺省时自动跳过并告警（与 sitemap 同口径）。 */
+  rss: boolean
+  /** feed 收录最新 N 篇。缺省 20（正整数）。 */
+  rssLimit: number
+}
+
 export interface DocsConfig {
   /**
    * 站点标题（顶栏与页面 title 后缀）。配置缺省时由 `normalizeUserConfig`
@@ -632,6 +655,13 @@ export interface DocsConfig {
    * 后防抖重建）；`false` 跳过索引并隐藏顶栏搜索入口。
    */
   search?: boolean
+  /**
+   * 博客体系（v0.1.3）：posts 目录约定的文章 / 列表分页 / 标签归档 / RSS 2.0。
+   * 未配置 = 关闭（`{dir}/` 目录按普通页面路由）；配置对象即开启，字段全可选
+   * （归一后补默认值，见 `BlogConfig`）。draft 文章在 build / serve 全链排除、
+   * dev 渲染加徽标。三态（build / serve / dev）经单渲染核一致可用。
+   */
+  blog?: BlogConfig
   /**
    * 扁平 HTML 产物开关（站点级，默认 `false` 关闭）：开启后 `build` 写页时为
    * 每个路由在目录式 `index.html` 之外**额外**写一份扁平文件（`/guide/a` →

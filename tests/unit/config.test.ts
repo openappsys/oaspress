@@ -257,3 +257,64 @@ describe('spacing 与 CSS 长度校验', () => {
     }
   })
 })
+
+describe('blog 配置归一', () => {
+  it('blog 缺省为 undefined（功能关闭，posts/ 目录按普通页面路由）', () => {
+    expect(normalizeUserConfig(baseConfig()).blog).toBeUndefined()
+  })
+
+  it('blog: {} 补全默认值（dir=posts / postsPerPage=10 / rss=true / rssLimit=20）', () => {
+    expect(normalizeUserConfig(baseConfig({ blog: {} })).blog).toEqual({
+      dir: 'posts',
+      postsPerPage: 10,
+      rss: true,
+      rssLimit: 20,
+    })
+  })
+
+  it('blog 显式配置逐项收下（含 rss:false 关 feed）', () => {
+    const config = normalizeUserConfig(
+      baseConfig({ blog: { dir: 'notes', postsPerPage: 5, rss: false, rssLimit: 50 } }),
+    )
+    expect(config.blog).toEqual({ dir: 'notes', postsPerPage: 5, rss: false, rssLimit: 50 })
+  })
+
+  it('部分字段提供时未提供字段补默认值', () => {
+    expect(normalizeUserConfig(baseConfig({ blog: { postsPerPage: 3 } })).blog).toEqual({
+      dir: 'posts',
+      postsPerPage: 3,
+      rss: true,
+      rssLimit: 20,
+    })
+  })
+
+  it('blog 非对象抛错（报错含字段路径 blog）', () => {
+    expect(() => normalizeUserConfig(baseConfig({ blog: 'yes' }))).toThrow(/blog/)
+  })
+
+  it('dir 非字符串 / 空白串抛错（四要素含字段路径 blog.dir）', () => {
+    expect(() => normalizeUserConfig(baseConfig({ blog: { dir: 123 } }))).toThrow(/blog\.dir/)
+    expect(() => normalizeUserConfig(baseConfig({ blog: { dir: '   ' } }))).toThrow(/blog\.dir/)
+  })
+
+  it('dir 前后空白归一去除', () => {
+    expect(normalizeUserConfig(baseConfig({ blog: { dir: '  notes  ' } })).blog?.dir).toBe('notes')
+  })
+
+  it.each([
+    ['字符串', 'x'],
+    ['0', 0],
+    ['负数', -1],
+    ['小数', 2.5],
+    ['NaN', NaN],
+  ])('postsPerPage 收到 %s 抛错（四要素含字段路径）', (_label, bad) => {
+    expect(() => normalizeUserConfig(baseConfig({ blog: { postsPerPage: bad } }))).toThrow(
+      /blog\.postsPerPage/,
+    )
+    expect(() => normalizeUserConfig(baseConfig({ blog: { rssLimit: bad } }))).toThrow(/blog\.rssLimit/)
+  })
+
+  it('rss 非布尔抛错', () => {
+    expect(() => normalizeUserConfig(baseConfig({ blog: { rss: 'yes' } }))).toThrow(/blog\.rss/)
+  })
+})
