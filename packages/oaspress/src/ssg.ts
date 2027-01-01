@@ -51,7 +51,7 @@ import {
   normalizeSiteUrl,
   type LlmsLocaleSection,
 } from './seo.js'
-import type { DocsConfig, RenderedPage } from './types.js'
+import type { DocsConfig, HeadTag, RenderedPage } from './types.js'
 
 export interface SitePaths {
   contentDir: string
@@ -537,6 +537,23 @@ export async function createSiteRenderer(options: {
   /** route → 文章 meta（含 dev 草稿；文章页 meta 块 / 日期序上下页用）。 */
   const blogPostByRoute = new Map(blogPosts.map((post) => [post.route, post]))
 
+  // feed autodiscovery（blog + rss + siteUrl 齐备时）：有 posts 的 locale →
+  // 该 locale 全部页面 head 注入 <link rel="alternate" type="application/rss+xml">
+  const feedHrefByLocale = new Map<string, string>()
+  if (blogIndex !== undefined && config.blog?.rss === true && typeof config.siteUrl === 'string') {
+    const origin = normalizeSiteUrl(config.siteUrl) + (config.base ?? '')
+    for (const listPage of blogIndex.listPages.values()) {
+      if (!feedHrefByLocale.has(listPage.locale)) {
+        feedHrefByLocale.set(listPage.locale, `${origin}${localePrefix(listPage.locale)}/rss.xml`)
+      }
+    }
+  }
+  const feedLinkHead = (route: string): HeadTag[] => {
+    const href = feedHrefByLocale.get(localeForRoute(locales, route).key)
+    if (href === undefined) return []
+    return [['link', { rel: 'alternate', type: 'application/rss+xml', title: config.title, href }]]
+  }
+
   // 页面级模块脚本：所有页面渲染完成后收集（内容根绝对路径 src 且文件存在），
   // 与客户端入口同样过全量导入门禁，再作为并列入口参与打包
   const pageScripts = await collectPageScripts(pages, contentDir)
@@ -762,7 +779,7 @@ export async function createSiteRenderer(options: {
         // 插件 head：全站（构建期算一次）+ 按需（该页 env 置标收集）
         pluginHead,
         pluginPageHead: collectPluginPageHead(config.plugins, page.env),
-        extraHead,
+        extraHead: [...feedLinkHead(page.route), ...extraHead],
         homeHrefOverride,
         versionDropdown: versionDropdownFor(page.route),
       }),
@@ -870,7 +887,7 @@ export async function createSiteRenderer(options: {
         versionDropdown: versionDropdownFor(route),
         pluginHead,
         pluginPageHead: collectPluginPageHead(config.plugins, {}),
-        extraHead,
+        extraHead: [...feedLinkHead(route), ...extraHead],
       }),
       config.plugins,
       pluginCtx,

@@ -98,6 +98,13 @@ describe('blog 渲染核集成（buildSite 全管线）', () => {
 
     // llms：文章收录
     expect(read(src, outDir, 'llms.txt')).toContain('文章甲')
+
+    // feed autodiscovery：全部页面 head 注入 rss alternate（绝对 URL）
+    for (const rel of ['index.html', 'posts/index.html', 'posts/a/index.html']) {
+      const html = read(src, outDir, rel)
+      expect(html).toContain('<link rel="alternate" type="application/rss+xml"')
+      expect(html).toContain('https://blog.example.com/rss.xml')
+    }
   }, 60_000)
 
   it('未配置 blog：posts/ 目录按普通页面路由，无列表页 / 无 rss / 无 date 校验', async () => {
