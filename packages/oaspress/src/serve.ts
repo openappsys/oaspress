@@ -41,7 +41,7 @@ import { baseNoSlash, stripBase, withBase } from './base.js'
 import { buildSearchIndex } from './search-index.js'
 import { resolveLocalVersions } from './versions.js'
 import { MIME, friendlyListenError, isPageRequest, normalizeLoopbackBind } from './preview.js'
-import { createSiteRenderer, resolvePaths, type SiteRenderer } from './ssg.js'
+import { createSiteRenderer, resolvePaths, type SiteRenderer, INTERNAL_ERROR_HTML } from './ssg.js'
 
 /** 动态 Brotli 压缩质量：5 是「压缩率 / 单核耗时」的通行平衡点（11 只用于构建期预压缩）。 */
 const BROTLI_DYNAMIC_QUALITY = 5
@@ -172,50 +172,6 @@ function pickEncoding(header: string | undefined): 'br' | 'gzip' | null {
   return null
 }
 
-/**
- * 500 兜底页：零外部依赖的自包含 HTML（渲染管线故障时资产与布局不可信，
- * 页面必须不依赖任何 /assets/* 产物即可呈现），跟随系统明暗偏好。
- */
-const INTERNAL_ERROR_HTML = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>500 · 服务暂时不可用</title>
-<style>
-:root { color-scheme: light dark }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif; background: #fff; color: #1a1a1a }
-main { text-align: center; padding: 2rem }
-.code { margin: 0; font-size: clamp(4rem, 16vw, 7rem); font-weight: 700; letter-spacing: .08em; color: #9ca3af }
-h1 { margin: .5rem 0 1rem; font-size: 1.25rem }
-p { margin: 0; color: #6b7280 }
-@media (prefers-color-scheme: dark) { body { background: #111318; color: #e5e7eb } }
-</style>
-</head>
-<body>
-<main>
-<p class="code">500</p>
-<h1>服务暂时不可用</h1>
-<p>服务器遇到内部错误，请稍后重试。</p>
-</main>
-</body>
-</html>
-`
-
-/** 统一 500 兜底响应（页面渲染失败 / 未预期异常共用；HEAD 请求由 Node 抑制响应体）。 */
-function sendInternalError(res: ServerResponse): void {
-  if (res.headersSent) {
-    if (!res.writableEnded) res.end()
-    return
-  }
-  res.statusCode = 500
-  res.setHeader('Content-Type', 'text/html; charset=utf-8')
-  res.setHeader('Cache-Control', 'no-store')
-  res.setHeader('Content-Length', String(Buffer.byteLength(INTERNAL_ERROR_HTML)))
-  res.end(INTERNAL_ERROR_HTML)
-}
-
 /** 本机非回环 IPv4 地址列表（通配监听时的局域网地址提示）。 */
 function lanIpv4Addresses(): string[] {
   const addresses: string[] = []
@@ -337,6 +293,34 @@ export async function startServeServer(options: {
     return current
   }
 
+  // ── 500 兜底链：正文取渲染核 500 页（站点 500.md 或内置自包含页），每代 boot 后
+  //    异步预热进 fallback500Html——同步异常路径（外层 catch）不能 await，用内存快照；
+  //    预热失败保留内置页（500.md 自身写坏等），兜底链绝不递归失败 ──
+  let fallback500Html: string = INTERNAL_ERROR_HTML
+  const warm500Fallback = (renderer: SiteRenderer): void => {
+    void renderer.render500().then(
+      (html) => {
+        fallback500Html = html
+      },
+      () => {
+        /* 保留内置页 */
+      },
+    )
+  }
+  /** 统一 500 兜底响应（页面渲染失败 / 未预期异常共用；HEAD 由 Node 抑制响应体）。 */
+  const sendInternalError = (res: ServerResponse): void => {
+    if (res.headersSent) {
+      if (!res.writableEnded) res.end()
+      return
+    }
+    const html = fallback500Html
+    res.statusCode = 500
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Content-Length', String(Buffer.byteLength(html)))
+    res.end(html)
+  }
+
   /** 下一个 staging 目录：单调递增代际（永不复用，杜绝轮换撞名误删）。 */
   const nextStagingDir = (): string => {
     stageSeq += 1
@@ -454,6 +438,7 @@ export async function startServeServer(options: {
       cache.clear()
       lastRefresh = { ok: true, at: new Date().toISOString(), durationMs: Date.now() - started }
       logger.info('内容变更已上线（staging 原子切换）', { durationMs: Date.now() - started })
+      warm500Fallback(next)
       // 多代保留：保留最近 2 代（当前 + 上一代），更旧的延迟删除
       pruneStaging()
       later(() => removeDir(prevDir), 2500)
@@ -531,6 +516,7 @@ export async function startServeServer(options: {
     activeDir = dir
     current = renderer
     root = dir
+    warm500Fallback(renderer)
   } catch (error) {
     removeDir(stageParent)
     throw error

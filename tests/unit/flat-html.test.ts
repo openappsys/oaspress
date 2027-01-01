@@ -122,6 +122,7 @@ describe.skipIf(!distReady)('buildSite 集成：双写与布局不变', () => {
       try {
         expect(listHtmlFiles(outDir)).toEqual([
           '404.html',
+          '500.html',
           'guide/a/index.html',
           'guide/b/index.html',
           'index.html',
@@ -140,6 +141,7 @@ describe.skipIf(!distReady)('buildSite 集成：双写与布局不变', () => {
       try {
         expect(listHtmlFiles(outDir)).toEqual([
           '404.html',
+          '500.html',
           'guide/a.html',
           'guide/a/index.html',
           'guide/b.html',

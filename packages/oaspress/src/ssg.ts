@@ -197,6 +197,38 @@ interface ManifestEntry {
   dynamicImports?: string[]
 }
 
+/**
+ * 内置 500 兜底页：零外部依赖的自包含 HTML（渲染管线故障时资产与布局不可信，
+ * 页面必须不依赖任何 /assets/* 产物即可呈现），跟随系统明暗偏好。
+ * 站点可在 contentDir 根提供 `500.md` 覆写（渲染核预渲染，本页为缺省回退）。
+ */
+export const INTERNAL_ERROR_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>500 · 服务暂时不可用</title>
+<style>
+:root { color-scheme: light dark }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif; background: #fff; color: #1a1a1a }
+main { text-align: center; padding: 2rem }
+.code { margin: 0; font-size: clamp(4rem, 16vw, 7rem); font-weight: 700; letter-spacing: .08em; color: #9ca3af }
+h1 { margin: .5rem 0 1rem; font-size: 1.25rem }
+p { margin: 0; color: #6b7280 }
+@media (prefers-color-scheme: dark) { body { background: #111318; color: #e5e7eb } }
+</style>
+</head>
+<body>
+<main>
+<p class="code">500</p>
+<h1>服务暂时不可用</h1>
+<p>服务器遇到内部错误，请稍后重试。</p>
+</main>
+</body>
+</html>
+`
+
 /** 读取 Vite manifest 并移除内部目录。 */
 async function consumeManifest(outDir: string): Promise<Record<string, ManifestEntry>> {
   const manifestPath = path.join(outDir, '.vite', 'manifest.json')
@@ -394,6 +426,8 @@ export interface SiteRenderer {
   renderRoute(pathname: string): Promise<{ status: number; html: string }>
   /** 404 页完整 HTML。 */
   render404(): Promise<string>
+  /** 500 页完整 HTML：站点 contentDir 根 `500.md` 存在则管线预渲染，缺省内置自包含页。 */
+  render500(): Promise<string>
   /** 一次 Vite 资产构建 + manifest 映射 + 按页脚本 src 改写 + 插件资产拷贝。
    *  渲染核为 one-shot：重复 / 并发调用直接抛错（重刷新请新建渲染器实例）。 */
   buildAssets(): Promise<void>
@@ -864,6 +898,54 @@ export async function createSiteRenderer(options: {
     return html404
   }
 
+  // 500 页：站点 contentDir 根 `500.md` 存在则走管线预渲染（per staging 代际缓存），
+  // 缺省内置自包含页；渲染本身失败（500.md 写坏等）回内置页——兜底链绝不递归失败
+  let html500Cache: string | null = null
+  const render500Html = async (): Promise<string> => {
+    if (html500Cache !== null) return html500Cache
+    const file500 = path.join(contentDir, '500.md')
+    if (!existsSync(file500)) {
+      html500Cache = INTERNAL_ERROR_HTML
+      return html500Cache
+    }
+    try {
+      const clientEntry = clientEntryOf()
+      const rootLocale = locales[0]!
+      const env500: Record<string, unknown> = {}
+      const page500 = pipeline.render(await readFile(file500, 'utf8'), '/500', rootLocale, env500)
+      const rel = relPrefix('/')
+      const assetUrl500 = (file: string): string =>
+        config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
+      const pluginCtx500 = { config, configDir, route: '/500' }
+      const extraHead500 = await runTransformHeadHooks(config.plugins, pluginCtx500)
+      html500Cache = await runTransformHtmlHooks(
+        renderLayout({
+          ...page500,
+          config,
+          assets: {
+            scripts: [assetUrl500(clientEntry.file)],
+            styles: (clientEntry.css ?? []).map((css) => assetUrl500(css)),
+          },
+          pager: { prev: null, next: null },
+          localeRoutes,
+          sidebarActive: '',
+          noindex: true,
+          searchIgnore: true,
+          searchReady: config.search !== false,
+          versionDropdown: versionDropdownFor('/500'),
+          pluginHead,
+          pluginPageHead: collectPluginPageHead(config.plugins, env500),
+          extraHead: extraHead500,
+        }),
+        config.plugins,
+        pluginCtx500,
+      )
+    } catch {
+      html500Cache = INTERNAL_ERROR_HTML
+    }
+    return html500Cache
+  }
+
   // blog 合成页渲染（列表 / 标签）：404 同款生成页模式（bodyOverride），按 route 缓存。
   // 资产路径与常规页同口径（页面深度相对 / base 根绝对），可索引（不进 searchIgnore）。
   const blogPageCache = new Map<string, string>()
@@ -950,6 +1032,8 @@ export async function createSiteRenderer(options: {
 
   // 404 页同样过插件钩子（ctx.route 固定 '/404'，与正常页区分）
   await writeFile(path.join(outDir, '404.html'), await render404Html(), 'utf8')
+  // 500 页（站点 500.md 或内置兜底）：静态托管的 500 形态
+  await writeFile(path.join(outDir, '500.html'), await render500Html(), 'utf8')
 
   // ── SEO / 发现性产出（404 不进 sitemap；siteUrl 缺省时跳过依赖绝对 URL 的输出）──
   const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
@@ -1099,6 +1183,7 @@ export async function createSiteRenderer(options: {
       return { status: 404, html: await render404Html() }
     },
     render404: async (): Promise<string> => render404Html(),
+    render500: async (): Promise<string> => render500Html(),
     buildAssets: async (): Promise<void> => buildAssets(),
     writeStaticArtifacts: async (): Promise<void> => writeStaticArtifacts(),
     normalizeRoute: (pathname: string): string => normalizeRoutePath(pathname),

@@ -9,13 +9,14 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createServer, get as httpGet, type IncomingHttpHeaders } from 'node:http'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import type { AddressInfo, Server } from 'node:net'
 import { startServeServer, type ServeServerHandle } from '../../packages/oaspress/src/serve.js'
+import { buildSite } from '../../packages/oaspress/src/ssg.js'
 
 const ROOT = mkdtempSync(path.join(tmpdir(), 'oaspress-serve-unit-'))
 const SRC = path.join(ROOT, 'src')
@@ -340,4 +341,96 @@ describe('oaspress serve 结构化日志（--log-format / OASPRESS_LOG_FORMAT）
       restore()
     }
   })
+})
+describe('oaspress serve 自定义 500 页（contentDir 根 500.md 约定）', () => {
+  const scaffold500 = (name: string, with500: boolean): string => {
+    const dir = path.join(ROOT, name)
+    mkdirSync(path.join(dir, 'src'), { recursive: true })
+    writeFileSync(
+      path.join(dir, 'src', 'index.md'),
+      '---\ntitle: 首页\n---\n\nCUSTOM500_INDEX_MARKER\n',
+      'utf8',
+    )
+    if (with500) {
+      writeFileSync(
+        path.join(dir, 'src', '500.md'),
+        '---\ntitle: 自定义服务错误页\n---\n\nCUSTOM500_BODY_MARKER\n',
+        'utf8',
+      )
+    }
+    return dir
+  }
+
+  it('build 产物含 500.html（站点 500.md 渲染结果）', async () => {
+    const dir = scaffold500('custom500-build', true)
+    const src = path.join(dir, 'src')
+    const siteConfig = normalizeUserConfig({
+      title: 'custom500',
+      lang: 'zh-CN',
+      contentDir: src,
+      outDir: path.join(dir, 'dist'),
+      search: false,
+      sidebar: [{ text: 'Guide', items: [{ text: '首页', link: '/' }] }],
+    })
+    const { outDir } = await buildSite({ config: siteConfig, configDir: src })
+    const html500 = readFileSync(path.join(outDir, '500.html'), 'utf8')
+    expect(html500).toContain('CUSTOM500_BODY_MARKER')
+    expect(html500).toContain('noindex')
+  }, 60_000)
+
+  it('serve 渲染失败 → 站点 500 页；无 500.md → 内置自包含页', async () => {
+    const dir = scaffold500('custom500-serve', true)
+    const src = path.join(dir, 'src')
+    let failRender = false
+    const siteConfig = normalizeUserConfig({
+      title: 'custom500-serve',
+      lang: 'zh-CN',
+      contentDir: src,
+      outDir: path.join(dir, 'out'),
+      search: false,
+      sidebar: [{ text: 'Guide', items: [{ text: '首页', link: '/' }] }],
+      plugins: [
+        {
+          name: 'fault-injection-500',
+          transformHtml: (): void => {
+            if (failRender) throw new Error('injected')
+          },
+        },
+      ],
+    })
+    const port = await freePort()
+    const handle = await startServeServer({ config: siteConfig, configDir: src, port })
+    handles.push(handle)
+    failRender = true
+    const res = await fetch(`http://127.0.0.1:${port}/`)
+    expect(res.status).toBe(500)
+    expect(res.headers.get('content-type')).toContain('text/html')
+    const text = await res.text()
+    expect(text).toContain('CUSTOM500_BODY_MARKER')
+    expect(text).not.toContain('Internal Server Error')
+
+    // 无 500.md 站点回内置页
+    const dir2 = scaffold500('builtin500-serve', false)
+    const src2 = path.join(dir2, 'src')
+    const config2 = normalizeUserConfig({
+      title: 'builtin500',
+      lang: 'zh-CN',
+      contentDir: src2,
+      outDir: path.join(dir2, 'out'),
+      search: false,
+      sidebar: [{ text: 'Guide', items: [{ text: '首页', link: '/' }] }],
+      plugins: (siteConfig.plugins ?? []).slice(),
+    })
+    let fail2 = false
+    ;(config2.plugins![0] as { transformHtml: () => void }).transformHtml = (): void => {
+      if (fail2) throw new Error('injected')
+    }
+    const port2 = await freePort()
+    const handle2 = await startServeServer({ config: config2, configDir: src2, port: port2 })
+    handles.push(handle2)
+    fail2 = true
+    const res2 = await fetch(`http://127.0.0.1:${port2}/`)
+    expect(res2.status).toBe(500)
+    expect(await res2.text()).toContain('服务暂时不可用')
+  }, 60_000)
 })
