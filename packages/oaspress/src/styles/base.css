@@ -1122,7 +1122,7 @@ html.dark .docs-code-plain {
 /* ── blog（v0.1.3）：列表 / 标签 / 分页 / 文章 meta ──────────
    全部消费 oas-ui 主题 token，亮暗跟随站点主题切换零成本 */
 
-.blog-list {
+.docs-content .blog-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -1130,7 +1130,7 @@ html.dark .docs-code-plain {
   gap: 16px;
 }
 
-.blog-card {
+.docs-content .blog-card {
   border: 1px solid var(--oas-color-border);
   border-radius: 12px;
   padding: 16px 20px;
@@ -1138,33 +1138,33 @@ html.dark .docs-code-plain {
   transition: border-color 0.15s, background-color 0.15s;
 }
 
-.blog-card:hover {
+.docs-content .blog-card:hover {
   border-color: var(--oas-color-primary);
   background: var(--oas-color-bg-hover);
 }
 
-.blog-card-title {
+.docs-content .blog-card-title {
   margin: 0 0 6px;
   font-size: 18px;
   font-weight: 600;
 }
 
-.blog-card-title a {
+.docs-content .blog-card-title a {
   color: var(--oas-color-text-primary);
   text-decoration: none;
 }
 
-.blog-card-title a:hover {
+.docs-content .blog-card-title a:hover {
   color: var(--oas-color-primary);
 }
 
-.blog-meta {
+.docs-content .blog-meta {
   margin: 0 0 8px;
   font-size: 13px;
   color: var(--oas-color-text-secondary);
 }
 
-.blog-tag {
+.docs-content .blog-tag {
   display: inline-block;
   margin-inline-start: 6px;
   padding: 1px 8px;
@@ -1175,23 +1175,23 @@ html.dark .docs-code-plain {
   text-decoration: none;
 }
 
-.blog-tag:hover {
+.docs-content .blog-tag:hover {
   color: var(--oas-color-primary);
   border-color: var(--oas-color-primary);
 }
 
-.blog-excerpt {
+.docs-content .blog-excerpt {
   margin: 0;
   color: var(--oas-color-text-secondary);
 }
 
-.blog-tag-title {
+.docs-content .blog-tag-title {
   margin: 0 0 16px;
   font-size: 22px;
   font-weight: 600;
 }
 
-.blog-pagination {
+.docs-content .blog-pagination {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -1200,7 +1200,7 @@ html.dark .docs-code-plain {
   font-size: 14px;
 }
 
-.blog-pagination a {
+.docs-content .blog-pagination a {
   padding: 4px 10px;
   border: 1px solid var(--oas-color-border);
   border-radius: 8px;
@@ -1208,12 +1208,12 @@ html.dark .docs-code-plain {
   text-decoration: none;
 }
 
-.blog-pagination a:hover {
+.docs-content .blog-pagination a:hover {
   border-color: var(--oas-color-primary);
   color: var(--oas-color-primary);
 }
 
-.blog-page-current {
+.docs-content .blog-page-current {
   padding: 4px 10px;
   border: 1px solid var(--oas-color-primary);
   border-radius: 8px;
@@ -1223,11 +1223,11 @@ html.dark .docs-code-plain {
 
 /* 文章页 meta 块（标题 h1 下）与草稿徽标（文案按 html lang 选择器本地化，
    覆盖 zh / en / ar 三大文档语言，其余语言回落英文） */
-.blog-post-meta {
+.docs-content .blog-post-meta {
   margin: -8px 0 16px;
 }
 
-.blog-draft-badge {
+.docs-content .blog-draft-badge {
   display: inline-block;
   margin-inline-start: 8px;
   padding: 1px 8px;
