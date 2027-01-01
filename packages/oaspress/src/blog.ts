@@ -79,8 +79,9 @@ export interface BlogSyntheticRoutes {
 }
 
 /**
- * 由已排序（date 倒序）的 post 列表推导合成路由。未配置 blog → 空清单；
- * 无 posts 的 locale 不产路由（无空壳）。
+ * 由已排序（date 倒序）的 post 列表推导合成路由（框架路由约定：无尾斜杠，
+ * 与 routeFromPath / normalizeRoutePath 同源——`/posts`、`/posts/page/2`、
+ * `/posts/tags/<tag>`）。未配置 blog → 空清单；无 posts 的 locale 不产路由（无空壳）。
  */
 export function blogRoutesFor(
   config: { blog?: BlogConfig },
@@ -100,9 +101,9 @@ export function blogRoutesFor(
   for (const [locale, localePosts] of byLocale) {
     const base = `${localePrefix(locale)}/${blog.dir}`
     const pages = paginate(localePosts, blog.postsPerPage)
-    listRoutes.push(`${base}/`)
+    listRoutes.push(base)
     for (let n = 2; n <= pages.length; n += 1) {
-      listRoutes.push(`${base}/page/${n}/`)
+      listRoutes.push(`${base}/page/${n}`)
     }
     const tags: string[] = []
     for (const post of localePosts) {
@@ -111,7 +112,7 @@ export function blogRoutesFor(
       }
     }
     for (const tag of tags) {
-      tagRoutes.set(`${base}/tags/${encodeURIComponent(tag)}/`, tag)
+      tagRoutes.set(`${base}/tags/${encodeURIComponent(tag)}`, tag)
     }
   }
   return { listRoutes, tagRoutes }
@@ -208,4 +209,166 @@ export function buildRssFeed(opts: RssFeedOptions): string {
     .filter((line) => line !== '')
     .join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0">\n${channel}\n</rss>\n`
+}
+
+/** 列表页视图数据（blogRoutesFor 同源路由约定：无尾斜杠）。 */
+export interface BlogListPage {
+  /** 本页文章（date 倒序切片）。 */
+  posts: BlogPostMeta[]
+  /** 当前页码（1 起）。 */
+  current: number
+  /** 总页数。 */
+  total: number
+  /** 列表基路由（如 /posts、/en/posts）。 */
+  base: string
+  locale: string
+}
+
+/** 标签页视图数据。 */
+export interface BlogTagPage {
+  /** 标签原文（展示用；路由段为其 encodeURIComponent 形态）。 */
+  tag: string
+  posts: BlogPostMeta[]
+  base: string
+  locale: string
+}
+
+/** blog 合成页索引：route → 列表页 / 标签页视图数据（渲染层据此产 HTML）。 */
+export interface BlogIndex {
+  listPages: Map<string, BlogListPage>
+  tagPages: Map<string, BlogTagPage>
+}
+
+/** 由已按 date 倒序的 post 列表构建合成页索引（纯函数）。 */
+export function buildBlogIndex(
+  config: { blog?: BlogConfig },
+  posts: readonly BlogPostMeta[],
+): BlogIndex {
+  const listPages = new Map<string, BlogListPage>()
+  const tagPages = new Map<string, BlogTagPage>()
+  const blog = config.blog
+  if (blog === undefined) return { listPages, tagPages }
+
+  const byLocale = new Map<string, BlogPostMeta[]>()
+  for (const post of posts) {
+    const list = byLocale.get(post.locale) ?? []
+    list.push(post)
+    byLocale.set(post.locale, list)
+  }
+  for (const [locale, localePosts] of byLocale) {
+    const base = `${localePrefix(locale)}/${blog.dir}`
+    const pages = paginate(localePosts, blog.postsPerPage)
+    pages.forEach((pagePosts, i) => {
+      listPages.set(i === 0 ? base : `${base}/page/${i + 1}`, {
+        posts: pagePosts,
+        current: i + 1,
+        total: pages.length,
+        base,
+        locale,
+      })
+    })
+    const tags: string[] = []
+    for (const post of localePosts) {
+      for (const tag of post.tags) {
+        if (!tags.includes(tag)) tags.push(tag)
+      }
+    }
+    for (const tag of tags) {
+      tagPages.set(`${base}/tags/${encodeURIComponent(tag)}`, {
+        tag,
+        posts: localePosts.filter((post) => post.tags.includes(tag)),
+        base,
+        locale,
+      })
+    }
+  }
+  return { listPages, tagPages }
+}
+
+/** 日期呈现：UTC 的 YYYY-MM-DD（date-only 输入串原样等价；datetime 输入按 UTC 日历日）。 */
+export function formatPostDate(date: Date): string {
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`
+}
+
+/** 正文首段纯文本摘要（摘 markdown 记号，截断 maxLength 字符，多字节安全）。 */
+export function plainExcerpt(source: string, maxLength = 300): string {
+  const body = source.replace(/^---[\s\S]*?---\s*/, '') // 去 frontmatter
+  const lines = body.split('\n')
+  let text = ''
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (trimmed === '') continue
+    if (/^(#{1,6}\s|```|~~~|:::\s|>|[-*+]\s|\d+\.\s|\|)/.test(trimmed)) continue
+    text = trimmed
+    break
+  }
+  const plain = text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\[[^\]]*\]/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/(\*|_)(.*?)\1/g, '$2')
+    .replace(/~~(.*?)~~/g, '$1')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (plain === '') return ''
+  const chars = Array.from(plain)
+  return chars.length > maxLength ? chars.slice(0, maxLength).join('') + '…' : plain
+}
+
+/** 文章卡片列表（列表页 / 标签页共用）：语义化 + 样式钩子类名（base.css 消费）。 */
+function blogCardList(posts: readonly BlogPostMeta[], base: string): string {
+  const items = posts
+    .map((post) => {
+      const tags = post.tags
+        .map(
+          (tag) =>
+            `<a class="blog-tag" href="${esc(`${base}/tags/${encodeURIComponent(tag)}`)}">${esc(tag)}</a>`,
+        )
+        .join('')
+      return [
+        '<li>',
+        '<article class="blog-card">',
+        `<h2 class="blog-card-title"><a href="${esc(post.route)}">${esc(post.title)}</a></h2>`,
+        `<p class="blog-meta"><time datetime="${esc(formatPostDate(post.date))}">${esc(formatPostDate(post.date))}</time>${tags === '' ? '' : ` · ${tags}`}</p>`,
+        post.description === '' ? '' : `<p class="blog-excerpt">${esc(post.description)}</p>`,
+        '</article>',
+        '</li>',
+      ]
+        .filter((line) => line !== '')
+        .join('')
+    })
+    .join('\n')
+  return `<ol class="blog-list">\n${items}\n</ol>`
+}
+
+/** 分页导航：上一页 / 页码 / 下一页（第 1 页无前链、末页无后链）。 */
+function blogPagination(base: string, current: number, total: number): string {
+  if (total <= 1) return ''
+  const link = (n: number): string => (n === 1 ? base : `${base}/page/${n}`)
+  const pageLink = (n: number): string =>
+    n === current
+      ? `<span class="blog-page-current" aria-current="page">${n}</span>`
+      : `<a href="${esc(link(n))}">${n}</a>`
+  const parts: string[] = []
+  if (current > 1) parts.push(`<a rel="prev" href="${esc(link(current - 1))}">‹ 上一页</a>`)
+  for (let n = 1; n <= total; n += 1) parts.push(pageLink(n))
+  if (current < total) parts.push(`<a rel="next" href="${esc(link(current + 1))}">下一页 ›</a>`)
+  return `<nav class="blog-pagination" aria-label="分页">${parts.join('\n')}</nav>`
+}
+
+/** 列表页 body（生成页模式；标题 / 摘要 / 标签 / 分页导航全转义）。 */
+export function buildBlogListBody(page: BlogListPage): string {
+  return [blogCardList(page.posts, page.base), blogPagination(page.base, page.current, page.total)]
+    .filter((block) => block !== '')
+    .join('\n')
+}
+
+/** 标签页 body（h1 为 tag 原文 + 该标签文章卡片列表）。 */
+export function buildBlogTagBody(posts: readonly BlogPostMeta[], tag: string, base: string): string {
+  return [`<h1 class="blog-tag-title">${esc(tag)}</h1>`, blogCardList(posts, base)]
+    .filter((block) => block !== '')
+    .join('\n')
 }

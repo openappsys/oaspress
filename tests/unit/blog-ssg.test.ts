@@ -1,0 +1,112 @@
+/**
+ * blog 渲染核集成单测（真实临时站点走 buildSite 全管线）：
+ * posts 收集 / draft 门控 / 列表页 + 分页 / 标签页 / rss.xml / sitemap / llms 联动 /
+ * 未配置 blog 时 posts/ 目录行为与历史版本一致（普通页面，零校验零产物）。
+ */
+
+import { afterAll, describe, expect, it } from 'vitest'
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { buildSite } from '../../packages/oaspress/src/ssg.js'
+import { normalizeUserConfig } from '../../packages/oaspress/src/config.js'
+
+const ROOT = mkdtempSync(path.join(tmpdir(), 'oaspress-blog-ssg-'))
+afterAll(() => rmSync(ROOT, { recursive: true, force: true }))
+
+/** 文章 frontmatter 模板（title / date / tags / draft 可控）。 */
+function postMd(title: string, date: string, extra = ''): string {
+  return `---\ntitle: ${title}\ndate: ${date}\n${extra}---\n\n${title} 正文。\n`
+}
+
+function scaffoldSite(name: string, files: Record<string, string>): string {
+  const dir = path.join(ROOT, name)
+  for (const [rel, content] of Object.entries(files)) {
+    const full = path.join(dir, rel)
+    mkdirSync(path.dirname(full), { recursive: true })
+    writeFileSync(full, content, 'utf8')
+  }
+  return dir
+}
+
+const read = (siteDir: string, outDir: string, rel: string): string =>
+  readFileSync(path.join(outDir, rel), 'utf8')
+
+describe('blog 渲染核集成（buildSite 全管线）', () => {
+  it('blog 站点：文章 / 列表 / 分页 / 标签 / rss / sitemap / llms 全联动，draft 全链排除', async () => {
+    // 11 篇已发布（验证默认每页 10 篇 → page/2）+ 1 篇 draft
+    const files: Record<string, string> = {
+      'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
+      'posts/a.md': postMd('文章甲', '2026-03-05', 'tags: [发布, note]\n'),
+      'posts/b.md': postMd('文章乙', '2026-02-01', 'tags: [发布]\n'),
+      'posts/c.md': postMd('草稿篇', '2026-03-01', 'draft: true\n'),
+    }
+    for (let i = 1; i <= 9; i += 1) {
+      files[`posts/p${i}.md`] = postMd(`第${i}篇`, `2026-01-1${(i % 9) + 1}`)
+    }
+    const src = scaffoldSite('blog-site', files)
+    const config = normalizeUserConfig({
+      title: '博客站',
+      contentDir: src,
+      outDir: path.join(src, 'dist'),
+      sidebar: [{ text: '指南', items: [{ text: '首页', link: '/' }] }],
+      blog: {},
+      siteUrl: 'https://blog.example.com',
+      search: false,
+    })
+    const { outDir } = await buildSite({ config, configDir: src })
+
+    // 文章页：已发布存在，draft 不存在
+    expect(existsSync(path.join(outDir, 'posts/a/index.html'))).toBe(true)
+    expect(existsSync(path.join(outDir, 'posts/c/index.html'))).toBe(false)
+
+    // 列表第 1 页 + 分页第 2 页（11 篇 / 默认每页 10）
+    const listHtml = read(src, outDir, 'posts/index.html')
+    expect(listHtml).toContain('文章甲')
+    expect(listHtml).not.toContain('草稿篇')
+    expect(existsSync(path.join(outDir, 'posts/page/2/index.html'))).toBe(true)
+
+    // 标签页（中文 tag 编码目录 + 原文 tag 聚合两篇）
+    const tagRel = `posts/tags/${encodeURIComponent('发布')}/index.html`
+    expect(existsSync(path.join(outDir, tagRel))).toBe(true)
+    const tagHtml = read(src, outDir, tagRel)
+    expect(tagHtml).toContain('文章甲')
+    expect(tagHtml).toContain('文章乙')
+
+    // rss.xml：合法 RSS 2.0、含文章条目、不含 draft
+    const rss = read(src, outDir, 'rss.xml')
+    expect(rss).toContain('<rss version="2.0">')
+    expect(rss).toContain('https://blog.example.com/posts/a')
+    expect(rss).toContain('文章甲')
+    expect(rss).not.toContain('草稿篇')
+
+    // sitemap：含文章 / 列表 / 标签页；不含 draft 与 /page/2
+    const sitemap = read(src, outDir, 'sitemap.xml')
+    expect(sitemap).toContain('https://blog.example.com/posts/a</loc>')
+    expect(sitemap).toContain('https://blog.example.com/posts</loc>')
+    expect(sitemap).toContain(`https://blog.example.com/posts/tags/${encodeURIComponent('发布')}</loc>`)
+    expect(sitemap).not.toContain('/posts/c</loc>')
+    expect(sitemap).not.toContain('/posts/page/2')
+
+    // llms：文章收录
+    expect(read(src, outDir, 'llms.txt')).toContain('文章甲')
+  }, 60_000)
+
+  it('未配置 blog：posts/ 目录按普通页面路由，无列表页 / 无 rss / 无 date 校验', async () => {
+    const src = scaffoldSite('plain-site', {
+      'index.md': '---\ntitle: 首页\n---\n\n首页。\n',
+      'posts/x.md': '---\ntitle: 普通页\n---\n\n无 date 的普通页面。\n',
+    })
+    const config = normalizeUserConfig({
+      title: '普通站',
+      contentDir: src,
+      outDir: path.join(src, 'dist'),
+      sidebar: [{ text: '指南', items: [{ text: '首页', link: '/' }] }],
+      search: false,
+    })
+    const { outDir } = await buildSite({ config, configDir: src })
+    expect(existsSync(path.join(outDir, 'posts/x/index.html'))).toBe(true)
+    expect(existsSync(path.join(outDir, 'posts/index.html'))).toBe(false)
+    expect(existsSync(path.join(outDir, 'rss.xml'))).toBe(false)
+  }, 60_000)
+})

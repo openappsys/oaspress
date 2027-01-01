@@ -12,7 +12,20 @@ import path from 'node:path'
 import { build } from 'vite'
 import { collectLanguages, createHighlighterFor, MarkdownPipeline, parseFrontmatter, renderCustomHtmlPage } from './markdown.js'
 import { buildPager, relPrefix, renderLayout, type LayoutInput, type PageAssets } from './layout.js'
-import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar, effectiveUiStrings } from './i18n.js'
+import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar, effectiveUiStrings, type ResolvedLocale } from './i18n.js'
+import {
+  assertUniqueSlugs,
+  buildBlogIndex,
+  buildBlogListBody,
+  buildBlogTagBody,
+  buildRssFeed,
+  localePrefix,
+  normalizeTags,
+  parsePostDate,
+  plainExcerpt,
+  type BlogIndex,
+  type BlogPostMeta,
+} from './blog.js'
 import { withBase } from './base.js'
 import { buildSearchIndex } from './search-index.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, userClientEntryPath } from './client-plugin.js'
@@ -355,8 +368,11 @@ export async function createSiteRenderer(options: {
   /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
   config: DocsConfig & { title: string }
   configDir: string
+  /** dev 形态为 true：draft 文章照常渲染（+ 徽标 + noindex）；build / serve 生产语义排除。 */
+  includeDrafts?: boolean
 }): Promise<SiteRenderer> {
   const { config, configDir } = options
+  const includeDrafts = options.includeDrafts === true
   const { contentDir, outDir } = resolvePaths(config, configDir)
   const { locales, localeDirKeys } = resolveLocales(config)
 
@@ -405,6 +421,45 @@ export async function createSiteRenderer(options: {
   const sourceFileByRoute = new Map<string, string>()
   // 插件全站 head：构建期算一次，每页复用（plugins[].head，见 collectPluginHead）
   const pluginHead = collectPluginHead(config.plugins)
+  // blog（v0.1.3）posts 收集：blog 配置开启时，contentDir 下 <dir>/ 与 <locale>/<dir>/
+  // 内的 .md 视为文章（date 必填校验、draft 门控、tags 归一、slug 推导）；
+  // 未配置 blog → 返回 undefined，该目录按普通页面处理（行为与历史版本一致）。
+  const blogPosts: BlogPostMeta[] = []
+  const collectBlogPostMeta = (
+    file: string,
+    route: string,
+    locale: ResolvedLocale,
+    source: string,
+  ): BlogPostMeta | undefined => {
+    const blog = config.blog
+    if (blog === undefined) return undefined
+    const rel = path.relative(contentDir, file).replace(/\\/g, '/')
+    const segs = rel.split('/')
+    const inBlogDir =
+      segs[0] === blog.dir ||
+      (segs.length >= 2 && segs[0] !== undefined && localeDirKeys.includes(segs[0]) && segs[1] === blog.dir)
+    if (!inBlogDir) return undefined
+    const { data, body } = parseFrontmatter(source)
+    const slug =
+      typeof data.slug === 'string' && data.slug.trim() !== '' ? data.slug.trim() : path.basename(file, '.md')
+    const title =
+      typeof data.title === 'string' && data.title.trim() !== ''
+        ? data.title
+        : (body.match(/^#\s+(.+)$/m)?.[1] ?? slug)
+    return {
+      route,
+      locale: locale.key,
+      slug,
+      title,
+      date: parsePostDate(data.date, rel),
+      tags: data.tags === undefined ? [] : normalizeTags(data.tags, rel),
+      description:
+        typeof data.description === 'string' && data.description.trim() !== ''
+          ? data.description.trim()
+          : plainExcerpt(body),
+      draft: data.draft === true,
+    }
+  }
   for (const file of files) {
     const route = routeFromPath(contentDir, file, localeDirKeys)
     const locale = localeForRoute(locales, route)
@@ -419,6 +474,11 @@ export async function createSiteRenderer(options: {
       })
     } else {
       const source = mdSources.get(file) ?? ''
+      // blog 文章：draft 在非 dev 形态（build / serve 生产语义）整条排除——
+      // 页面 / 列表 / feed / sitemap / llms / .md 镜像均不产出
+      const blogMeta = collectBlogPostMeta(file, route, locale, source)
+      if (blogMeta !== undefined && blogMeta.draft && !includeDrafts) continue
+      if (blogMeta !== undefined) blogPosts.push(blogMeta)
       mdSourceByRoute.set(route, { source, file })
       // per-page env：贯穿本次渲染（插件 markdownIt 可置标），渲染后
       // 持有给 plugins[].pageHead 按页收集 head
@@ -454,6 +514,25 @@ export async function createSiteRenderer(options: {
     localeDirKeys,
   )
   const pagesByRoute = new Map(pages.map((page) => [page.route, page]))
+
+  // ── blog 合成页索引（列表 / 分页 / 标签）：slug 冲突检测 + 与既有页面路由冲突检测 ──
+  // 列表与标签页是没有源文件的生成路由（404 同款模式），draft 永不进索引。
+  const publishedBlogPosts = includeDrafts ? blogPosts.filter((post) => !post.draft) : blogPosts
+  let blogIndex: BlogIndex | undefined
+  if (config.blog !== undefined) {
+    const sorted = [...publishedBlogPosts].sort((a, b) => b.date.getTime() - a.date.getTime())
+    assertUniqueSlugs(sorted)
+    const index = buildBlogIndex(config, sorted)
+    const collisions = [...index.listPages.keys(), ...index.tagPages.keys()].filter((route) =>
+      pagesByRoute.has(route),
+    )
+    if (collisions.length > 0) {
+      throw new Error(
+        `blog 合成路由与既有页面路由冲突：${collisions.join('、')}（请移除 ${config.blog.dir}/ 目录下的同名页面，或调整 blog.dir / postsPerPage 配置）`,
+      )
+    }
+    blogIndex = index
+  }
 
   // 页面级模块脚本：所有页面渲染完成后收集（内容根绝对路径 src 且文件存在），
   // 与客户端入口同样过全量导入门禁，再作为并列入口参与打包
@@ -718,6 +797,60 @@ export async function createSiteRenderer(options: {
     return html404
   }
 
+  // blog 合成页渲染（列表 / 标签）：404 同款生成页模式（bodyOverride），按 route 缓存。
+  // 资产路径与常规页同口径（页面深度相对 / base 根绝对），可索引（不进 searchIgnore）。
+  const blogPageCache = new Map<string, string>()
+  const renderBlogPageHtml = async (route: string): Promise<string> => {
+    const cached = blogPageCache.get(route)
+    if (cached !== undefined) return cached
+    const clientEntry = clientEntryOf()
+    if (blogIndex === undefined) throw new Error(`blog 未启用（route=${route}）`)
+    const listPage = blogIndex.listPages.get(route)
+    const tagPage = blogIndex.tagPages.get(route)
+    if (listPage === undefined && tagPage === undefined) {
+      throw new Error(`未知 blog 合成路由：${route}`)
+    }
+    const locale = localeForRoute(locales, route)
+    const siteTitle = locale.title ?? config.title
+    const bodyHtml =
+      listPage !== undefined ? buildBlogListBody(listPage) : buildBlogTagBody(tagPage!.posts, tagPage!.tag, tagPage!.base)
+    const rel = relPrefix(route)
+    const assetUrl = (file: string): string =>
+      config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
+    const pluginCtx = { config, configDir, route }
+    const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
+    const html = await runTransformHtmlHooks(
+      renderLayout({
+        route,
+        // 列表页标题 = 站点标题（titleTemplate false 防「标题 · 标题」双写）；
+        // 标签页标题 = tag（走默认模板得「tag · 站点标题」）
+        title: listPage !== undefined ? siteTitle : tagPage!.tag,
+        titleTemplate: listPage !== undefined ? false : undefined,
+        description: listPage !== undefined ? (locale.description ?? config.description ?? '') : tagPage!.tag,
+        headings: [],
+        bodyHtml: '',
+        bodyOverride: bodyHtml,
+        config,
+        assets: {
+          scripts: [assetUrl(clientEntry.file)],
+          styles: (clientEntry.css ?? []).map((css) => assetUrl(css)),
+        },
+        pager: { prev: null, next: null },
+        localeRoutes,
+        sidebarActive: '',
+        searchReady: config.search !== false,
+        versionDropdown: versionDropdownFor(route),
+        pluginHead,
+        pluginPageHead: collectPluginPageHead(config.plugins, {}),
+        extraHead,
+      }),
+      config.plugins,
+      pluginCtx,
+    )
+    blogPageCache.set(route, html)
+    return html
+  }
+
   // ── 静态产物落盘：逐页 HTML（含 flatHtml 双写）+ 404 页 + SEO 产物
   //    （sitemap / robots / llms / 每页 .md 镜像）——build 驱动落盘；
   //    serve 驱动在内容变更后调用本方法刷新磁盘快照（pagefind 与静态兜底）──
@@ -738,16 +871,34 @@ export async function createSiteRenderer(options: {
       }
     }
 
+    // blog 合成页（列表 / 分页 / 标签）：目录式产物，路由深度相对资产同样成立
+    if (blogIndex !== undefined) {
+      for (const route of [...blogIndex.listPages.keys(), ...blogIndex.tagPages.keys()]) {
+        const html = await renderBlogPageHtml(route)
+        const outFile = path.join(outDir, route, 'index.html')
+        await mkdir(path.dirname(outFile), { recursive: true })
+        await writeFile(outFile, html, 'utf8')
+      }
+    }
+
   // 404 页同样过插件钩子（ctx.route 固定 '/404'，与正常页区分）
   await writeFile(path.join(outDir, '404.html'), await render404Html(), 'utf8')
 
   // ── SEO / 发现性产出（404 不进 sitemap；siteUrl 缺省时跳过依赖绝对 URL 的输出）──
   const siteUrl = config.siteUrl ? normalizeSiteUrl(config.siteUrl) : undefined
   if (siteUrl) {
+    // blog 合成路由进 sitemap：列表第 1 页与标签页收录，分页页（/page/n/）不收
+    // （canonical 语义集中第 1 页）；draft 文章本就不在 pages 内
+    const blogSitemapRoutes =
+      blogIndex === undefined
+        ? []
+        : [...blogIndex.listPages.keys(), ...blogIndex.tagPages.keys()].filter(
+            (route) => !/\/page\/\d+$/.test(route),
+          )
     await writeFile(
       path.join(outDir, 'sitemap.xml'),
       buildSitemapXml(
-        pages.map((page) => page.route),
+        [...pages.map((page) => page.route), ...blogSitemapRoutes],
         siteUrl,
         config.base,
       ),
@@ -755,6 +906,38 @@ export async function createSiteRenderer(options: {
     )
   }
   await writeFile(path.join(outDir, 'robots.txt'), buildRobotsTxt(siteUrl, config.base), 'utf8')
+
+  // ── blog RSS 2.0 feed：按 locale 产出（root → /rss.xml，其余 /<locale>/rss.xml）；
+  //    siteUrl 缺省时跳过并告警（item 绝对链接依赖 siteUrl，与 sitemap 同口径）──
+  if (blogIndex !== undefined && config.blog?.rss === true) {
+    if (siteUrl === undefined) {
+      console.warn('oaspress blog：siteUrl 未配置，跳过 RSS feed 产出（配置 siteUrl 后可用）')
+    } else {
+      // 每 locale 全部已发布文章（listPages 是 sorted posts 的分区，flatMap 即全量）
+      const postsByLocale = new Map<string, BlogPostMeta[]>()
+      for (const listPage of blogIndex.listPages.values()) {
+        const list = postsByLocale.get(listPage.locale) ?? []
+        list.push(...listPage.posts)
+        postsByLocale.set(listPage.locale, list)
+      }
+      for (const [localeKey, posts] of postsByLocale) {
+        const locale = locales.find((l) => l.key === localeKey)
+        const feed = buildRssFeed({
+          siteTitle: locale?.title ?? config.title,
+          siteDescription: locale?.description ?? config.description,
+          siteUrl,
+          base: config.base,
+          language: locale?.lang ?? config.lang ?? 'zh-CN',
+          posts,
+          limit: config.blog.rssLimit,
+        })
+        const prefix = localePrefix(localeKey)
+        const outFile = prefix === '' ? path.join(outDir, 'rss.xml') : path.join(outDir, prefix.slice(1), 'rss.xml')
+        await mkdir(path.dirname(outFile), { recursive: true })
+        await writeFile(outFile, feed, 'utf8')
+      }
+    }
+  }
 
   if (config.llms !== false) {
     // llms 分组：多语言按 locale 分节（root 在前），单语言保持原状；
@@ -818,13 +1001,34 @@ export async function createSiteRenderer(options: {
 
   // ── 渲染核出口：build 驱动与 serve 按需驱动共用（单管线、永不漂移）──
   return {
-    routes: () => pages.map((page) => page.route),
+    routes: () => [
+      ...pages.map((page) => page.route),
+      ...(blogIndex === undefined
+        ? []
+        : [...blogIndex.listPages.keys(), ...blogIndex.tagPages.keys()]),
+    ],
     renderRoute: async (pathname: string): Promise<{ status: number; html: string }> => {
       // 先精确匹配（覆盖 `foo.html` 这类真实路由），再归一匹配
       const exact = pagesByRoute.get(pathname)
       if (exact !== undefined) return { status: 200, html: await renderPageHtml(exact) }
-      const page = pagesByRoute.get(normalizeRoutePath(pathname))
+      const normalized = normalizeRoutePath(pathname)
+      const page = pagesByRoute.get(normalized)
       if (page !== undefined) return { status: 200, html: await renderPageHtml(page) }
+      // blog 合成页（列表 / 标签）：精确与归一各查一次（容忍尾斜杠 / index.html 形态）
+      if (blogIndex !== undefined) {
+        const blogRoute = blogIndex.listPages.has(pathname)
+          ? pathname
+          : blogIndex.tagPages.has(pathname)
+            ? pathname
+            : blogIndex.listPages.has(normalized)
+              ? normalized
+              : blogIndex.tagPages.has(normalized)
+                ? normalized
+                : undefined
+        if (blogRoute !== undefined) {
+          return { status: 200, html: await renderBlogPageHtml(blogRoute) }
+        }
+      }
       return { status: 404, html: await render404Html() }
     },
     render404: async (): Promise<string> => render404Html(),

@@ -190,6 +190,15 @@ function normalizeFrontmatterData(raw: Record<string, unknown>): Frontmatter {
   if (hero !== undefined) data.hero = hero
   const features = normalizeFeatures(raw.features)
   if (features !== undefined) data.features = features
+  // blog 字段（v0.1.3）：类型不符按白名单惯例忽略（date 必填性由 blog 收集层硬校验，
+  // draft 仅 true 显式生效，tags 仅纯字符串数组收下，slug 非空字符串收下）
+  if (typeof raw.date === 'string' || raw.date instanceof Date) data.date = raw.date
+  if (raw.draft === true) data.draft = true
+  if (Array.isArray(raw.tags) && raw.tags.every((tag) => typeof tag === 'string')) {
+    data.tags = raw.tags
+  }
+  const blogSlug = nonEmptyString(raw.slug)
+  if (blogSlug !== undefined) data.slug = blogSlug
   return data
 }
 

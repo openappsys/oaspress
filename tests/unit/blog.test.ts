@@ -105,7 +105,7 @@ describe('blogRoutesFor', () => {
 
   it('单页列表只产第 1 页路由（无空 page/1）', () => {
     const routes = blogRoutesFor({ blog }, [post(), post({ route: '/posts/b/', slug: 'b' })])
-    expect(routes.listRoutes).toEqual(['/posts/'])
+    expect(routes.listRoutes).toEqual(['/posts'])
   })
 
   it('25 篇 → /posts/ + /posts/page/2/ + /posts/page/3/', () => {
@@ -113,9 +113,9 @@ describe('blogRoutesFor', () => {
       post({ route: `/posts/p${i}/`, slug: `p${i}` }),
     )
     expect(blogRoutesFor({ blog }, posts).listRoutes).toEqual([
-      '/posts/',
-      '/posts/page/2/',
-      '/posts/page/3/',
+      '/posts',
+      '/posts/page/2',
+      '/posts/page/3',
     ])
   })
 
@@ -126,10 +126,10 @@ describe('blogRoutesFor', () => {
     ])
     // 排序后比对（'%' < 'n'，编码后的中文 tag 排前）
     expect([...routes.tagRoutes.keys()].sort()).toEqual([
-      `/posts/tags/${encodeURIComponent('发布')}/`,
-      '/posts/tags/note/',
+      `/posts/tags/${encodeURIComponent('发布')}`,
+      '/posts/tags/note',
     ])
-    expect(routes.tagRoutes.get(`/posts/tags/${encodeURIComponent('发布')}/`)).toBe('发布')
+    expect(routes.tagRoutes.get(`/posts/tags/${encodeURIComponent('发布')}`)).toBe('发布')
   })
 
   it('多 locale：root 无前缀、en 带前缀；无 posts 的 locale 不产路由', () => {
@@ -139,10 +139,10 @@ describe('blogRoutesFor', () => {
       post({ route: '/en/posts/b/', locale: 'en', slug: 'b', tags: ['x'] }),
     ]
     const routes = blogRoutesFor({ blog }, posts)
-    expect(routes.listRoutes).toContain('/posts/')
-    expect(routes.listRoutes).toContain('/en/posts/')
-    expect(routes.tagRoutes.has(`/en/posts/tags/x/`)).toBe(true)
-    expect(routes.tagRoutes.has(`/posts/tags/x/`)).toBe(false)
+    expect(routes.listRoutes).toContain('/posts')
+    expect(routes.listRoutes).toContain('/en/posts')
+    expect(routes.tagRoutes.has(`/en/posts/tags/x`)).toBe(true)
+    expect(routes.tagRoutes.has(`/posts/tags/x`)).toBe(false)
   })
 
   it('自定义 dir 与 postsPerPage 生效', () => {
@@ -150,7 +150,7 @@ describe('blogRoutesFor', () => {
       { blog: { ...blog, dir: 'notes', postsPerPage: 1 } },
       [post({ route: '/notes/a/', slug: 'a' }), post({ route: '/notes/b/', slug: 'b' })],
     )
-    expect(routes.listRoutes).toEqual(['/notes/', '/notes/page/2/'])
+    expect(routes.listRoutes).toEqual(['/notes', '/notes/page/2'])
   })
 })
 
