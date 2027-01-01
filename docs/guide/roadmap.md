@@ -44,7 +44,7 @@ description: 当前里程碑的明确不做项、已知限制全清单与后续�
 - 托管 SaaS / 评论 / 协作编辑：非目标（商业路线不做）；
 - **图表与数学**（Mermaid 流程图、KaTeX 公式）：已提供官方插件包（`oaspress-plugin-mermaid` / `oaspress-plugin-katex` / `oaspress-plugin-d2`），装包加一行 `plugins` 即得——Mermaid 客户端按需渲染不破坏零运行时；KaTeX 与 D2 构建期 SSR 零客户端 JS（D2 为文本制图，含图页零 JS 增量）；指南见 /guide/diagrams-math；
 - 数据图表官方插件 `oaspress-plugin-chart`——已提供（0.1.2）：```chart 围栏直出 `<oas-chart>` 元素（oas-ui 自研 SVG 组件、11 图型、token 主题亮暗热跟随），插件纯语法适配层、零客户端代码；
-- blog 体系（posts 目录 / RSS / 标签归档）——0.1.3 立项；
+- blog 体系（posts 目录 / RSS / 标签归档）——已提供（0.1.3）：`blog: {}` 即开启，文章 / 列表分页 / 标签归档 / RSS 2.0 三态一致，指南见 /guide/blog；
 - OpenAPI 接口文档生成插件——0.1.4 立项；
 - 插件版本化基础设施（manifest 兼容声明 + CLI 安装校验）——0.1.4 立项；
 - **换肤体验**：oas-ui Design Token（CSS 变量）透明化 + 「5 分钟换肤」快速指南（当前已支持 token 覆写与站点样式注入，缺的是上手路径）。

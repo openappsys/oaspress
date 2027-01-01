@@ -2,6 +2,12 @@
 
 本文件记录 `oaspress` 的版本变更，遵循语义化版本。
 
+## [未发布]
+
+### 新增
+
+- **内置博客体系（`blog` 配置，v0.1.3）**：`posts` 目录约定的文章 / 列表分页 / 标签归档 / RSS 2.0——`blog: {}` 即开启（未配置 = 关闭，`posts/` 目录按普通页面路由，行为不变）；frontmatter `date` 必填（缺失构建报错定位文件）、`draft` 在 build / serve 全链排除（dev 渲染 + 徽标 + noindex）、`tags` 去重保序、`slug` 覆写；路由 `/{dir}/{slug}`、`/{dir}/page/{n}`、`/{dir}/tags/{tag}`（Unicode 标签百分号编码）；文章页自动渲染标题 h1 + 日期 / 标签 meta 块 + 日期序上下页；RSS 2.0 按 locale 产出（`/rss.xml`、`/{locale}/rss.xml`，摘要制 item、全转义、默认 20 篇），全站 head 自动注入 feed autodiscovery；多语言正交（每 locale 独立列表 / 标签 / feed，无空壳路由）；列表 / 标签页不进 llms，分页页不进 sitemap；合成路由与既有页面冲突构建期报错；dev / serve / build 三态同一渲染核（collector 单实现共用）。
+
 ## [0.1.2] - 2026-12-31
 
 ### 新增

@@ -35,7 +35,7 @@ Below is the honest list for the current implementation. Each entry includes a w
 The current release (0.1.1) focuses on making the everyday docs-site experience complete. These directions are under evaluation — none are kicked off or scheduled; they are driven by real user feedback:
 
 - Data-chart official plugin `oaspress-plugin-chart` — available since 0.1.2: the ```chart fence emits an `<oas-chart>` element (oas-ui's own SVG chart component, 11 chart types, token theming with instant dark-mode follow); the plugin is a pure syntax adapter with zero client code;
-- A blog system (posts directory / RSS / tags & archive) — slated for 0.1.3;
+- A blog system (posts directory / RSS / tags & archive) — available since 0.1.3: `blog: {}` enables articles, paginated listings, tag archives, and an RSS 2.0 feed with identical behavior in all modes; see /guide/blog;
 - Compiled component-mixed markup syntax (the "HTML + Custom Elements" approach already covers the main scenarios — see the non-goals above);
 - OpenAPI / TSDoc-style API docs generation — OpenAPI plugin slated for 0.1.4;
 - A one-shot conversion CLI migrating from other docs tools (with compatibility shims);
