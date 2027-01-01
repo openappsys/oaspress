@@ -32,6 +32,7 @@ import {
 } from './markdown.js'
 import { buildPager, renderLayout, type LayoutInput, type PageAssets } from './layout.js'
 import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } from './i18n.js'
+import { extractInlineModuleScripts, inlineScriptPlaceholder } from './page-inline-scripts.js'
 import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles, collectBlogPostMeta } from './ssg.js'
 import {
   assertUniqueRoutes,
@@ -581,10 +582,27 @@ async function createSiteViteServer(
         let page: RenderedPage
         // per-page env（与版本页 / build 同口径）
         const pageEnv: Record<string, unknown> = {}
+        // md 内联 module script 抽取（与 build 同口径）：占位过境渲染；渲染后
+        // 回填 node_modules/.oaspress-inline 下真实 .ts 文件的地址——contentDir
+        // 内的真实文件走 Vite 完整管线（TS 变换 / import 分析 / 文件监听热更），
+        // 与 assets/scripts/*-page.ts 的 dev 服务形态同构（目录 gitignore 惯例内）
+        let inlineDevFiles: string[] = []
         if (file.endsWith('.html')) {
           page = renderCustomHtmlPage(await readFile(file, 'utf8'), route, config, locale)
         } else {
-          page = pipeline.render(await readFile(file, 'utf8'), route, locale, pageEnv)
+          const source = await readFile(file, 'utf8')
+          const inlineExtraction = extractInlineModuleScripts(source)
+          for (const script of inlineExtraction.scripts) {
+            const fileName = `${
+              route === '/' ? 'index' : route.replace(/\//g, '_')
+            }-${script.index}.ts`
+            const inlineDir = path.join(contentDir, 'node_modules', '.oaspress-inline')
+            await mkdir(inlineDir, { recursive: true })
+            const inlineFile = path.join(inlineDir, fileName)
+            await writeFile(inlineFile, script.code, 'utf8')
+            inlineDevFiles.push(`/node_modules/.oaspress-inline/${fileName}`)
+          }
+          page = pipeline.render(inlineExtraction.source, route, locale, pageEnv)
         }
         // blog 文章页（dev 含草稿渲染）：meta 块 + 日期序上下页（共享实现）+ 草稿 noindex
         const blogMeta = bs.byRoute.get(route)
@@ -627,7 +645,17 @@ async function createSiteViteServer(
           config.plugins,
           pluginCtx,
         )
-        return { body: html, contentType: 'text/html', notFound: false }
+        // 内联 module script 占位回填：node_modules/.oaspress-inline 真实文件地址
+        // （SPA 重执行由 reviveScripts 承载，与 build 同语义）
+        let bodyHtml = html
+        if (inlineDevFiles.length > 0) {
+          inlineDevFiles.forEach((url, i) => {
+            bodyHtml = bodyHtml
+              .split(inlineScriptPlaceholder(i))
+              .join(`<script type="module" src="${withBase(config.base, url)}"></script>`)
+          })
+        }
+        return { body: bodyHtml, contentType: 'text/html', notFound: false }
       }
 
       // 404 布局（与 build 的 dist/404.html 同构：根路由、默认语言文案、无上下页、无面包屑）
@@ -1382,7 +1410,10 @@ async function createSiteViteServer(
     // 缺省 'localhost' 的双栈解析（Linux 容器里 127.0.0.1 / ::1 不确定，与探测跨
     // 地址不回退会让 CI 连接失败）
     server: { port, strictPort: true, host },
-    plugins: [sitePlugin, createClientPlugin({ contentDir, clientScripts: collectPluginClientScripts(config.plugins) })],
+    plugins: [
+      sitePlugin,
+      createClientPlugin({ contentDir, clientScripts: collectPluginClientScripts(config.plugins) }),
+    ],
   })
 }
 

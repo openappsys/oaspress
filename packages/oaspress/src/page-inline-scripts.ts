@@ -37,6 +37,37 @@ export interface InlineScriptExtraction {
   scripts: ExtractedInlineScript[]
 }
 
+/** 内联 script 的 Vite 虚拟模块 id 前缀（build 输入与 dev /@id/ 服务同此名）。 */
+export const INLINE_VIRTUAL_PREFIX = 'virtual:oaspress-inline/'
+export const inlineVirtualId = (key: string): string => `${INLINE_VIRTUAL_PREFIX}${key}`
+
+/**
+ * 内联 script 虚拟模块插件（dev 与 build 共用工厂）：registry 为
+ * 「虚拟 id → 当前代码」的活注册表——build 一次性填充；dev 每次渲染前
+ * 更新（内容热更后 load 拿到新代码，查询串缓存钉扎见 dev.ts）。
+ * resolveId / load 均剥查询串（dev 的 ?t= 缓存钉扎不影响命中）。
+ */
+export function createInlineScriptsPlugin(registry: ReadonlyMap<string, string>): {
+  name: string
+  resolveId(id: string): string | null
+  load(id: string): string | null
+} {
+  const bareOf = (id: string): string => id.replace(/^\0/, '').split('?')[0]!
+  return {
+    name: 'oaspress:inline-scripts',
+    resolveId(id) {
+      const bare = bareOf(id)
+      if (bare.startsWith(INLINE_VIRTUAL_PREFIX)) return `\0${bare}`
+      return null
+    },
+    load(id) {
+      const bare = bareOf(id)
+      if (!bare.startsWith(INLINE_VIRTUAL_PREFIX)) return null
+      return registry.get(bare) ?? null
+    },
+  }
+}
+
 /** 代码围栏行（与 demo-source 同口径：至多 3 前导空格 + 3+ 反引号/波浪号）。 */
 const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})/
 /** demo 块开/闭（行内出现即认；demo 自身配对逻辑见下方扫描）。 */
