@@ -100,6 +100,12 @@ const DEMO_CLOSE_RE = /<\/oaspress-demo>/g
 /** pre 开/闭（非全局——.test 不受 lastIndex 状态污染）。 */
 const PRE_OPEN_RE = /<pre\b[^>]*>/i
 const PRE_CLOSE_RE = /<\/pre>/i
+/**
+ * CommonMark HTML 块行首（type 1 script/pre/textarea/style + type 6 块级标签 +
+ * 指令 / 声明）——行首出现即打断段落，行内 code span 不可跨越。
+ */
+const HTML_BLOCK_LINE_RE =
+  /^ {0,3}<(?:(?:script|textarea|style|pre|address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|meta|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)\b|\?|!|!\[CDATA\[)/i
 const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g
 const SCRIPT_OPEN_RE = /<script\b/i
 const SCRIPT_CLOSE_RE = /<\/script\s*>/gi
@@ -197,10 +203,12 @@ function mergeRanges(ranges: Array<[number, number]>): Array<[number, number]> {
 }
 
 /**
- * 行内代码 span 遮蔽（CommonMark 口径，防全源配对误 mask 真实 script）：
- * 反引号按「等长跑」配对——可跨行但**不可跨空行**（段落边界）、**不可跨结构
- * 区间**（围栏 / 缩进代码 / frontmatter / pre / demo 等）、转义反引号（奇数个
- * 前导 `\`）不作定界、span 内的其它跑全部作内容消费（不再参与后续配对）。
+ * 行内代码 span 遮蔽（CommonMark 口径，与 markdown-it 渲染语义对齐）：
+ * 反引号按「等长跑」配对——可跨行但**不可跨空行**（段落边界，兼容 CRLF）、
+ * **不可跨结构区间**（围栏 / 缩进代码 / frontmatter / pre / demo 等）、**不可跨
+ * HTML 块起点**（行首块级标签按 CommonMark 打断段落，code span 随之终结——
+ * 这是真实可执行 script 不被误 mask 的关键口径）、开跑转义感知（奇数个前导
+ * `\`，span 内反斜杠不转义故闭跑不做转义检查）、span 内其它跑整体消费。
  * 找不到等长跑 → 开跑按字面量处理，继续从其后的跑扫描。
  */
 function inlineCodeRanges(
@@ -239,14 +247,18 @@ function inlineCodeRanges(
       }
       const ch = source[q]
       if (ch === '\n') {
-        // 行首续扫：空行（段落边界）或结构块起点（围栏 / 缩进代码等）→ 配对失败
-        let r = q + 1
+        // 行首续扫：空行（段落边界，兼容 CRLF）/ 结构块 / HTML 块起点 → 配对失败
+        const lineStart = q + 1
+        let r = lineStart
         while (r < source.length && (source[r] === ' ' || source[r] === '\t')) r += 1
-        if (r >= source.length || source[r] === '\n' || inStruct[r] === 1) break
+        if (r >= source.length) break
+        if (source[r] === '\n' || (source[r] === '\r' && source[r + 1] === '\n')) break
+        if (inStruct[r] === 1 || HTML_BLOCK_LINE_RE.test(source.slice(lineStart, lineStart + 80))) break
         q = r
         continue
       }
-      if (ch === '`' && !escaped(q)) {
+      if (ch === '`') {
+        // 闭跑不查转义：code span 内反斜杠不转义（CommonMark）
         const len = runLenAt(q)
         if (len === openLen) {
           spans.push([pos, q + len])

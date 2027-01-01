@@ -213,11 +213,35 @@ describe('extractInlineModuleScripts 复审加固（H2 残留变体）', () => {
     expect(result.source).toContain('<script type="module">x</script>')
   })
 
-  it('跨行行内代码不抽取（等长反引号跑跨行配对）', () => {
-    const src = '开头 `<code>\n<script type="module">跨行</script>\n</code>` 结尾。\n\n<script type="module">真</script>'
+  it('跨行行内代码不抽取（等长反引号跑跨普通文本行配对）', () => {
+    const src = '开头 `<code>\n普通文本行\n</code>` 结尾。\n\n<script type="module">真</script>'
     const result = extractInlineModuleScripts(src)
     expect(result.scripts).toHaveLength(1)
     expect(result.scripts[0]!.code).toContain('真')
+  })
+
+  it('行首 script 是 HTML 块（打断段落）——反引号不成 span，script 抽取（markdown-it 口径）', () => {
+    const single = '说明 ` 开始\n<script type="module">内文</script>\n另一处 ` 结束'
+    const dbl = '说明 `` 开始\n<script type="module">内文2</script>\n另一处 `` 结束'
+    for (const src of [single, dbl]) {
+      const result = extractInlineModuleScripts(src)
+      expect(result.scripts).toHaveLength(1)
+      expect(result.scripts[0]!.code).toContain('内文')
+    }
+  })
+
+  it('code span 以反斜杠结尾（`C:\\`）正常闭合，不吞后续 script', () => {
+    const src = '路径 `C:\\`\n<script type="module">real</script>\n后文 `x` 说明。'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('real')
+  })
+
+  it('CRLF 空行隔断孤立反引号（跨段落不误配）', () => {
+    const src = '说明 ` 未闭合\r\n\r\n<script type="module">real</script>\r\n\r\n另一处 ` 未闭合'
+    const result = extractInlineModuleScripts(src)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('real')
   })
 
   it('blockquote 内的围栏与缩进代码不抽取', () => {
@@ -287,12 +311,11 @@ describe('extractInlineModuleScripts 行内代码配对边界（High 回归守�
     expect(result.scripts[0]!.code).toContain('between')
   })
 
-  it('同段落内未成对反引号包裹的 script 按 CommonMark 口径视为行内代码（与渲染一致）', () => {
-    // CommonMark：段落内两个等长反引号跑构成 code span（可跨行）——
-    // 渲染器同样不会执行其中 script，mask 与渲染语义一致（文档口径）。
-    const src = '说明 ` 开始\n<script type="module">内文</script>\n另一处 ` 结束'
+  it('行首 HTML 块起点（div/table 等）同样打断行内配对', () => {
+    const src = '说明 ` 开始\n<div class="x">块</div>\n<script type="module">real</script>\n另一处 ` 结束'
     const result = extractInlineModuleScripts(src)
-    expect(result.scripts).toHaveLength(0)
+    expect(result.scripts).toHaveLength(1)
+    expect(result.scripts[0]!.code).toContain('real')
   })
 
   it('嵌套 blockquote 内的围栏不抽取（多层 > 剥除）', () => {
