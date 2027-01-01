@@ -35,9 +35,9 @@ import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } 
 import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles, collectBlogPostMeta } from './ssg.js'
 import {
   assertUniqueRoutes,
+  blogDateOrderedPager,
+  blogSyntheticLayoutFields,
   buildBlogIndex,
-  buildBlogListBody,
-  buildBlogTagBody,
   buildRssFeed,
   localePrefix,
   type BlogIndex,
@@ -459,32 +459,24 @@ async function createSiteViteServer(
           const tagPage = blogIndex.tagPages.get(blogNorm)
           if (listPage !== undefined || tagPage !== undefined) {
             const locale = localeForRoute(locales, blogNorm)
-            const siteTitle = locale.title ?? config.title
-            const bodyOverride =
-              listPage !== undefined
-                ? buildBlogListBody(listPage)
-                : buildBlogTagBody(tagPage!.posts, tagPage!.tag, tagPage!.base)
+            const fields = blogSyntheticLayoutFields(
+              listPage ?? tagPage!,
+              locale.title ?? config.title,
+              locale.description ?? config.description ?? '',
+            )
             const assets: PageAssets = devPageAssets()
             const pluginCtx: OaspressPluginContext = { config, configDir: ctx.configDir, route: blogNorm }
             const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
             const html = await runTransformHtmlHooks(
               renderLayout({
                 route: blogNorm,
-                title: listPage !== undefined ? siteTitle : tagPage!.tag,
-                titleTemplate: listPage !== undefined ? false : undefined,
-                description:
-                  listPage !== undefined ? (locale.description ?? config.description ?? '') : tagPage!.tag,
-                headings: [],
-                bodyHtml: '',
+                ...fields,
                 config,
                 assets,
-                pager: { prev: null, next: null },
                 localeRoutes: await currentLocaleRoutes(),
-                sidebarActive: '',
                 searchReady: config.search !== false,
                 searchDev: config.search !== false,
                 versionDropdown: await versionDropdownFor(blogNorm),
-                bodyOverride,
                 pluginHead,
                 pluginPageHead: collectPluginPageHead(config.plugins, {}),
                 extraHead: [...feedLinkHead(blogNorm), ...extraHead],
@@ -525,28 +517,13 @@ async function createSiteViteServer(
         } else {
           page = pipeline.render(await readFile(file, 'utf8'), route, locale, pageEnv)
         }
-        // blog 文章页（dev 含草稿渲染）：meta 块 + 日期序上下页 + 草稿 noindex
+        // blog 文章页（dev 含草稿渲染）：meta 块 + 日期序上下页（共享实现）+ 草稿 noindex
         const blogMeta = blogPostByRoute.get(route)
         const tagBase = `${locale.prefix === '' ? '' : locale.prefix}/${config.blog?.dir ?? 'posts'}`
-        const blogChain =
-          blogMeta === undefined
-            ? []
-            : sortedBlogPosts.filter((post) => post.locale === blogMeta.locale)
-        const blogChainIndex =
-          blogMeta === undefined ? -1 : blogChain.findIndex((post) => post.route === route)
         const pager =
           blogMeta === undefined
             ? buildPager(effectiveSidebar(locale, config), route)
-            : {
-                prev:
-                  blogChainIndex >= 0 && blogChainIndex < blogChain.length - 1
-                    ? { text: blogChain[blogChainIndex + 1]!.title, link: blogChain[blogChainIndex + 1]!.route }
-                    : null,
-                next:
-                  blogChainIndex > 0
-                    ? { text: blogChain[blogChainIndex - 1]!.title, link: blogChain[blogChainIndex - 1]!.route }
-                    : null,
-              }
+            : blogDateOrderedPager(blogMeta, sortedBlogPosts)
         const assets: PageAssets = devPageAssets()
         // 插件钩子（与 build 全链路一致）：transformHead → renderLayout 注入 head
         // → transformHtml；ctx.configDir 用当代配置目录（热重载后闭包随代更新）

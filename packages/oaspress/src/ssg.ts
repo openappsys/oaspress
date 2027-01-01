@@ -15,6 +15,8 @@ import { buildPager, relPrefix, renderLayout, type LayoutInput, type PageAssets 
 import { localeForRoute, localeLink, resolveLocales, uiStrings, effectiveSidebar, effectiveUiStrings, type ResolvedLocale } from './i18n.js'
 import {
   assertUniqueRoutes,
+  blogDateOrderedPager,
+  blogSyntheticLayoutFields,
   buildBlogIndex,
   buildBlogListBody,
   buildBlogTagBody,
@@ -463,11 +465,8 @@ export async function createSiteRenderer(options: {
   /** 归一化配置（title 必为字符串，见 normalizeUserConfig 兜底）。 */
   config: DocsConfig & { title: string }
   configDir: string
-  /** dev 形态为 true：draft 文章照常渲染（+ 徽标 + noindex）；build / serve 生产语义排除。 */
-  includeDrafts?: boolean
 }): Promise<SiteRenderer> {
   const { config, configDir } = options
-  const includeDrafts = options.includeDrafts === true
   const { contentDir, outDir } = resolvePaths(config, configDir)
   const { locales, localeDirKeys } = resolveLocales(config)
 
@@ -533,8 +532,8 @@ export async function createSiteRenderer(options: {
       })
     } else {
       const source = mdSources.get(file) ?? ''
-      // blog 文章：draft 在非 dev 形态（build / serve 生产语义）整条排除——
-      // 页面 / 列表 / feed / sitemap / llms / .md 镜像均不产出
+      // blog 文章：draft 生产语义（build / serve）整条排除——页面 / 列表 / feed /
+      // sitemap / llms / .md 镜像均不产出（dev 渲染走 dev 自有管线 + 徽标 + noindex）
       const blogMeta = collectBlogPostMeta({
         config,
         contentDir,
@@ -544,7 +543,7 @@ export async function createSiteRenderer(options: {
         localeKey: locale.key,
         source,
       })
-      if (blogMeta !== undefined && blogMeta.draft && !includeDrafts) continue
+      if (blogMeta !== undefined && blogMeta.draft) continue
       if (blogMeta !== undefined) blogPosts.push(blogMeta)
       // slug 覆写：页面路由整段折算（渲染 / 产物 / 路由表同源），文件推导路由弃用
       const finalRoute = blogMeta?.route ?? route
@@ -586,9 +585,9 @@ export async function createSiteRenderer(options: {
   )
   const pagesByRoute = new Map(pages.map((page) => [page.route, page]))
 
-  // ── blog 合成页索引（列表 / 分页 / 标签）：slug 冲突检测 + 与既有页面路由冲突检测 ──
-  // 列表与标签页是没有源文件的生成路由（404 同款模式），draft 永不进索引。
-  const publishedBlogPosts = includeDrafts ? blogPosts.filter((post) => !post.draft) : blogPosts
+  // ── blog 合成页索引（列表 / 分页 / 标签）：路由判重 + 与既有页面路由冲突检测 ──
+  // 列表与标签页是没有源文件的生成路由（404 同款模式），draft 已在收集层排除、永不进索引。
+  const publishedBlogPosts = blogPosts
   let blogIndex: BlogIndex | undefined
   let sortedBlogPosts: BlogPostMeta[] = []
   if (config.blog !== undefined) {
@@ -621,9 +620,10 @@ export async function createSiteRenderer(options: {
     }
   }
   const feedLinkHead = (route: string): HeadTag[] => {
-    const href = feedHrefByLocale.get(localeForRoute(locales, route).key)
+    const locale = localeForRoute(locales, route)
+    const href = feedHrefByLocale.get(locale.key)
     if (href === undefined) return []
-    return [['link', { rel: 'alternate', type: 'application/rss+xml', title: config.title, href }]]
+    return [['link', { rel: 'alternate', type: 'application/rss+xml', title: locale.title ?? config.title, href }]]
   }
 
   // 页面级模块脚本：所有页面渲染完成后收集（内容根绝对路径 src 且文件存在），
@@ -796,26 +796,13 @@ export async function createSiteRenderer(options: {
       styles: pageStyles.map((css) => assetUrl(css)),
     }
     const mdFile = mdSourceByRoute.get(page.route)?.file
-    // blog 文章页：meta 块（标题 h1 / 日期 / 标签 / 草稿徽标）+ 日期序上下页
-    //（上一篇 = 较旧、下一篇 = 较新；草稿不进链）；草稿整页 noindex
+    // blog 文章页：meta 块（标题 h1 / 日期 / 标签 / 草稿徽标）+ 日期序上下页（共享实现）
     const blogMeta = blogPostByRoute.get(page.route)
     const tagBase = `${locale.prefix === '' ? '' : locale.prefix}/${config.blog?.dir ?? 'posts'}`
-    const blogChain =
-      blogMeta === undefined
-        ? []
-        : sortedBlogPosts.filter((post) => post.locale === blogMeta.locale)
-    const blogChainIndex = blogMeta === undefined ? -1 : blogChain.findIndex((post) => post.route === page.route)
     const pager =
       blogMeta === undefined
         ? buildPager(effectiveSidebar(locale, pageConfig), page.route)
-        : {
-            prev: blogChainIndex >= 0 && blogChainIndex < blogChain.length - 1
-              ? { text: blogChain[blogChainIndex + 1]!.title, link: blogChain[blogChainIndex + 1]!.route }
-              : null,
-            next: blogChainIndex > 0
-              ? { text: blogChain[blogChainIndex - 1]!.title, link: blogChain[blogChainIndex - 1]!.route }
-              : null,
-          }
+        : blogDateOrderedPager(blogMeta, sortedBlogPosts)
     // 版本页面包屑 / 品牌链接指向版本首页（该路由真实存在才覆写，防死链）
     let homeHrefOverride: string | undefined
     const hitPrefix = versionPrefixByRoute.get(page.route)
@@ -937,6 +924,8 @@ export async function createSiteRenderer(options: {
       html500Cache = await runTransformHtmlHooks(
         renderLayout({
           ...page500,
+          // route '/'（覆盖管线路由 '/500'）：同 404 口径——面包屑恒空（500 页不在站点层级里）
+          route: '/',
           config,
           assets: {
             scripts: [assetUrl500(clientEntry.file)],
@@ -976,9 +965,11 @@ export async function createSiteRenderer(options: {
       throw new Error(`未知 blog 合成路由：${route}`)
     }
     const locale = localeForRoute(locales, route)
-    const siteTitle = locale.title ?? config.title
-    const bodyHtml =
-      listPage !== undefined ? buildBlogListBody(listPage) : buildBlogTagBody(tagPage!.posts, tagPage!.tag, tagPage!.base)
+    const fields = blogSyntheticLayoutFields(
+      listPage ?? tagPage!,
+      locale.title ?? config.title,
+      locale.description ?? config.description ?? '',
+    )
     const rel = relPrefix(route)
     const assetUrl = (file: string): string =>
       config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
@@ -987,22 +978,13 @@ export async function createSiteRenderer(options: {
     const html = await runTransformHtmlHooks(
       renderLayout({
         route,
-        // 列表页标题 = 站点标题（titleTemplate false 防「标题 · 标题」双写）；
-        // 标签页标题 = tag（走默认模板得「tag · 站点标题」）
-        title: listPage !== undefined ? siteTitle : tagPage!.tag,
-        titleTemplate: listPage !== undefined ? false : undefined,
-        description: listPage !== undefined ? (locale.description ?? config.description ?? '') : tagPage!.tag,
-        headings: [],
-        bodyHtml: '',
-        bodyOverride: bodyHtml,
+        ...fields,
         config,
         assets: {
           scripts: [assetUrl(clientEntry.file)],
           styles: (clientEntry.css ?? []).map((css) => assetUrl(css)),
         },
-        pager: { prev: null, next: null },
         localeRoutes,
-        sidebarActive: '',
         searchReady: config.search !== false,
         versionDropdown: versionDropdownFor(route),
         pluginHead,
@@ -1036,7 +1018,9 @@ export async function createSiteRenderer(options: {
       }
     }
 
-    // blog 合成页（列表 / 分页 / 标签）：目录式产物，路由深度相对资产同样成立
+    // blog 合成页（列表 / 分页 / 标签）：目录式产物，路由深度相对资产同样成立。
+    // flatHtml 不做扁平双写：合成页 canonical 语义集中在目录式路由（分页页本就不进
+    // sitemap），与常规页 flatHtml 用途（外部工具按物理路径取页）无关
     if (blogIndex !== undefined) {
       for (const route of [...blogIndex.listPages.keys(), ...blogIndex.tagPages.keys()]) {
         const html = await renderBlogPageHtml(route)

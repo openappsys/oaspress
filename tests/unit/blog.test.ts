@@ -6,7 +6,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   assertUniqueRoutes,
-  blogRoutesFor,
   buildBlogIndex,
   buildBlogListBody,
   buildBlogTagBody,
@@ -99,25 +98,23 @@ describe('localePrefix', () => {
   })
 })
 
-describe('blogRoutesFor', () => {
+describe('buildBlogIndex 路由清单', () => {
   const blog = { dir: 'posts', postsPerPage: 10, rss: true, rssLimit: 20 }
 
-  it('未配置 blog → 空路由（功能关闭）', () => {
-    const routes = blogRoutesFor({}, [post()])
-    expect(routes.listRoutes).toEqual([])
-    expect(routes.tagRoutes.size).toBe(0)
+  it('未配置 blog → 空索引（功能关闭）', () => {
+    const index = buildBlogIndex({}, [post()])
+    expect([...index.listPages.keys()]).toEqual([])
+    expect(index.tagPages.size).toBe(0)
   })
 
   it('单页列表只产第 1 页路由（无空 page/1）', () => {
-    const routes = blogRoutesFor({ blog }, [post(), post({ route: '/posts/b/', slug: 'b' })])
-    expect(routes.listRoutes).toEqual(['/posts'])
+    const index = buildBlogIndex({ blog }, [post(), post({ route: '/posts/b/', slug: 'b', source: 'posts/b.md' })])
+    expect([...index.listPages.keys()]).toEqual(['/posts'])
   })
 
-  it('25 篇 → /posts/ + /posts/page/2/ + /posts/page/3/', () => {
-    const posts = Array.from({ length: 25 }, (_, i) =>
-      post({ route: `/posts/p${i}/`, slug: `p${i}` }),
-    )
-    expect(blogRoutesFor({ blog }, posts).listRoutes).toEqual([
+  it('25 篇 → /posts + /posts/page/2 + /posts/page/3', () => {
+    const posts = Array.from({ length: 25 }, (_, i) => post({ route: `/posts/p${i}/`, slug: `p${i}` }))
+    expect([...buildBlogIndex({ blog }, posts).listPages.keys()]).toEqual([
       '/posts',
       '/posts/page/2',
       '/posts/page/3',
@@ -125,13 +122,12 @@ describe('blogRoutesFor', () => {
   })
 
   it('标签路由键为原文形态（请求侧统一 decode 后匹配；编码仅在输出 href）', () => {
-    const routes = blogRoutesFor({ blog }, [
+    const index = buildBlogIndex({ blog }, [
       post({ tags: ['发布', 'note'] }),
       post({ route: '/posts/b/', slug: 'b', source: 'posts/b.md', tags: ['发布'] }),
     ])
-    // 'n' < '发'（码位），note 排前
-    expect([...routes.tagRoutes.keys()].sort()).toEqual(['/posts/tags/note', '/posts/tags/发布'])
-    expect(routes.tagRoutes.get('/posts/tags/发布')).toBe('发布')
+    expect([...index.tagPages.keys()].sort()).toEqual(['/posts/tags/note', '/posts/tags/发布'])
+    expect(index.tagPages.get('/posts/tags/发布')?.tag).toBe('发布')
   })
 
   it('多 locale：root 无前缀、en 带前缀；无 posts 的 locale 不产路由', () => {
@@ -140,19 +136,19 @@ describe('blogRoutesFor', () => {
       post({ route: '/en/posts/a/', locale: 'en', slug: 'a' }),
       post({ route: '/en/posts/b/', locale: 'en', slug: 'b', tags: ['x'] }),
     ]
-    const routes = blogRoutesFor({ blog }, posts)
-    expect(routes.listRoutes).toContain('/posts')
-    expect(routes.listRoutes).toContain('/en/posts')
-    expect(routes.tagRoutes.has(`/en/posts/tags/x`)).toBe(true)
-    expect(routes.tagRoutes.has(`/posts/tags/x`)).toBe(false)
+    const index = buildBlogIndex({ blog }, posts)
+    expect([...index.listPages.keys()]).toContain('/posts')
+    expect([...index.listPages.keys()]).toContain('/en/posts')
+    expect(index.tagPages.has('/en/posts/tags/x')).toBe(true)
+    expect(index.tagPages.has('/posts/tags/x')).toBe(false)
   })
 
   it('自定义 dir 与 postsPerPage 生效', () => {
-    const routes = blogRoutesFor(
+    const index = buildBlogIndex(
       { blog: { ...blog, dir: 'notes', postsPerPage: 1 } },
       [post({ route: '/notes/a/', slug: 'a' }), post({ route: '/notes/b/', slug: 'b' })],
     )
-    expect(routes.listRoutes).toEqual(['/notes', '/notes/page/2'])
+    expect([...index.listPages.keys()]).toEqual(['/notes', '/notes/page/2'])
   })
 })
 

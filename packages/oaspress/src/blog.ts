@@ -8,7 +8,7 @@
  * 本模块只消费「已决定是否收录」的 post 列表。
  */
 
-import type { BlogConfig } from './types.js'
+import type { BlogConfig, PagerLink } from './types.js'
 
 /** blog 文章元数据（收集层产出，归一校验后进入本模块）。 */
 export interface BlogPostMeta {
@@ -74,52 +74,65 @@ export function localePrefix(locale: string): string {
   return locale === 'root' ? '' : `/${locale}`
 }
 
-/** blog 合成路由清单：列表页（含分页）+ 标签页（route → tag 原文）。 */
-export interface BlogSyntheticRoutes {
-  listRoutes: string[]
-  tagRoutes: Map<string, string>
+/**
+ * 文章页日期序上下页：prev = 较旧、next = 较新（ssg / dev 共用，消双实现漂移面）。
+ * post 不在链内（草稿等非发布态）→ 双空。
+ */
+export function blogDateOrderedPager(
+  meta: BlogPostMeta,
+  sortedPosts: readonly BlogPostMeta[],
+): { prev: PagerLink | null; next: PagerLink | null } {
+  const chain = sortedPosts.filter((post) => post.locale === meta.locale)
+  const index = chain.findIndex((post) => post.route === meta.route)
+  if (index < 0) return { prev: null, next: null }
+  const toLink = (post: BlogPostMeta): PagerLink => ({ text: post.title, link: post.route })
+  return {
+    prev: index < chain.length - 1 ? toLink(chain[index + 1]!) : null,
+    next: index > 0 ? toLink(chain[index - 1]!) : null,
+  }
 }
 
-/**
- * 由已排序（date 倒序）的 post 列表推导合成路由（框架路由约定：无尾斜杠，
- * 与 routeFromPath / normalizeRoutePath 同源——`/posts`、`/posts/page/2`、
- * `/posts/tags/<tag>`）。未配置 blog → 空清单；无 posts 的 locale 不产路由（无空壳）。
- */
-export function blogRoutesFor(
-  config: { blog?: BlogConfig },
-  posts: readonly BlogPostMeta[],
-): BlogSyntheticRoutes {
-  const blog = config.blog
-  const listRoutes: string[] = []
-  const tagRoutes = new Map<string, string>()
-  if (blog === undefined) return { listRoutes, tagRoutes }
-
-  const byLocale = new Map<string, BlogPostMeta[]>()
-  for (const post of posts) {
-    const list = byLocale.get(post.locale) ?? []
-    list.push(post)
-    byLocale.set(post.locale, list)
-  }
-  for (const [locale, localePosts] of byLocale) {
-    const base = `${localePrefix(locale)}/${blog.dir}`
-    const pages = paginate(localePosts, blog.postsPerPage)
-    listRoutes.push(base)
-    for (let n = 2; n <= pages.length; n += 1) {
-      listRoutes.push(`${base}/page/${n}`)
-    }
-    const tags: string[] = []
-    for (const post of localePosts) {
-      for (const tag of post.tags) {
-        if (!tags.includes(tag)) tags.push(tag)
-      }
-    }
-    for (const tag of tags) {
-      // 键用 tag 原文（解码形态）——与既有页面路由键同源（请求侧统一 decodeURIComponent
-      // 后匹配）；编码只发生在输出 href（blogCardList / layout meta 块已 encode）
-      tagRoutes.set(`${base}/tags/${tag}`, tag)
+/** 合成页 renderLayout 公共字段（ssg / dev 共用）：标题 / 模板 / 描述 / body / 空 pager。 */
+export function blogSyntheticLayoutFields(
+  page: BlogListPage | BlogTagPage,
+  siteTitle: string,
+  siteDescription: string,
+): {
+  title: string
+  titleTemplate: string | false | undefined
+  description: string
+  headings: []
+  bodyHtml: string
+  bodyOverride: string
+  pager: { prev: null; next: null }
+  sidebarActive: string
+} {
+  const isList = 'current' in page
+  if (isList) {
+    const list = page as BlogListPage
+    return {
+      title: siteTitle,
+      // 列表页标题 = 站点标题（titleTemplate false 防「标题 · 标题」双写）
+      titleTemplate: false,
+      description: siteDescription,
+      headings: [],
+      bodyHtml: '',
+      bodyOverride: buildBlogListBody(list),
+      pager: { prev: null, next: null },
+      sidebarActive: '',
     }
   }
-  return { listRoutes, tagRoutes }
+  const tag = page as BlogTagPage
+  return {
+    title: tag.tag,
+    titleTemplate: undefined,
+    description: tag.tag,
+    headings: [],
+    bodyHtml: '',
+    bodyOverride: buildBlogTagBody(tag.posts, tag.tag, tag.base),
+    pager: { prev: null, next: null },
+    sidebarActive: '',
+  }
 }
 
 /** 路由唯一性（含 locale 前缀的完整路由）：冲突抛错并列出双方源文件。
@@ -216,6 +229,7 @@ export function buildRssFeed(opts: RssFeedOptions): string {
 }
 
 /** 列表页视图数据（blogRoutesFor 同源路由约定：无尾斜杠）。 */
+/** 列表页视图数据（框架路由约定：无尾斜杠）。 */
 export interface BlogListPage {
   /** 本页文章（date 倒序切片）。 */
   posts: BlogPostMeta[]

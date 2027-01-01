@@ -61,4 +61,6 @@ Articles under `<locale>/<dir>/` belong to that locale: each locale gets its own
 ## Known semantics
 
 - Dated means published: future-dated articles are not hidden (use `draft` for timing control).
+- **Drafts need `date` too**: a `draft: true` article without a valid `date` fails the build just like a published one (validation treats all articles identically).
+- **Dates render as UTC calendar days**: date-only strings like `2027-01-15` are exact; datetimes with a time component (e.g. `2027-01-15 00:30`) are rendered as the UTC calendar day and may shift by one day across time zones — prefer plain date strings.
 - Listing templates are not customizable yet (roadmap candidate); Atom / JSON Feed are not built in (RSS 2.0 is the de-facto standard — the architecture leaves room).

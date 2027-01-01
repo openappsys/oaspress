@@ -100,9 +100,10 @@ test('blog dev：列表/标签/rss 可用、draft 渲染带徽标、内容热更
   expect(tag.status()).toBe(200)
   expect(await tag.text()).toContain('DEV_POST_A')
 
-  // rss.xml（dev 即时构建）
+  // rss.xml（dev 即时构建；专用 Content-Type）
   const rss = await request.get(`${base}/rss.xml`)
   expect(rss.status()).toBe(200)
+  expect(rss.headers()['content-type']).toContain('application/rss+xml')
   expect(await rss.text()).toContain('DEV_POST_A')
 
   // draft：dev 渲染 + 徽标，但不在列表与 feed
