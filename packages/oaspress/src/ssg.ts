@@ -137,6 +137,56 @@ export function groupRoutesByLocale(
   return map
 }
 
+/**
+ * blog 文章 meta 收集（build / serve / dev 三态共用一份实现，永不漂移）：
+ * blog 配置开启时，contentDir 下 `<dir>/` 与 `<locale>/<dir>/` 内的 .md 视为文章——
+ * date 必填校验（缺失 / 非法抛错，含文件路径）、tags 归一去重、slug 推导
+ * （frontmatter slug 覆写 > 文件名）、description 回退正文首段纯文本；
+ * draft 仅标记不门控（门控由调用方按部署形态决定：build / serve 排除，dev 渲染）。
+ * 未配置 blog → undefined（该目录按普通页面处理，行为与历史版本一致）。
+ */
+export function collectBlogPostMeta(options: {
+  config: DocsConfig & { title: string }
+  contentDir: string
+  localeDirKeys: readonly string[]
+  file: string
+  route: string
+  localeKey: string
+  source: string
+}): BlogPostMeta | undefined {
+  const { config, contentDir, localeDirKeys, file, route, localeKey, source } = options
+  const blog = config.blog
+  if (blog === undefined) return undefined
+  const rel = path.relative(contentDir, file).replace(/\\/g, '/')
+  const segs = rel.split('/')
+  const inBlogDir =
+    segs[0] === blog.dir ||
+    (segs.length >= 2 && segs[0] !== undefined && localeDirKeys.includes(segs[0]) && segs[1] === blog.dir)
+  if (!inBlogDir) return undefined
+  const { data, body } = parseFrontmatter(source)
+  const slug =
+    typeof data.slug === 'string' && data.slug.trim() !== ''
+      ? data.slug.trim()
+      : path.basename(file, '.md')
+  const title =
+    typeof data.title === 'string' && data.title.trim() !== ''
+      ? data.title
+      : (body.match(/^#\s+(.+)$/m)?.[1] ?? slug)
+  return {
+    route,
+    locale: localeKey,
+    slug,
+    title,
+    date: parsePostDate(data.date, rel),
+    tags: data.tags === undefined ? [] : normalizeTags(data.tags, rel),
+    description:
+      typeof data.description === 'string' && data.description.trim() !== ''
+        ? data.description.trim()
+        : plainExcerpt(body),
+    draft: data.draft === true,
+  }
+}
+
 interface ManifestEntry {
   file: string
   src?: string
@@ -421,45 +471,9 @@ export async function createSiteRenderer(options: {
   const sourceFileByRoute = new Map<string, string>()
   // 插件全站 head：构建期算一次，每页复用（plugins[].head，见 collectPluginHead）
   const pluginHead = collectPluginHead(config.plugins)
-  // blog（v0.1.3）posts 收集：blog 配置开启时，contentDir 下 <dir>/ 与 <locale>/<dir>/
-  // 内的 .md 视为文章（date 必填校验、draft 门控、tags 归一、slug 推导）；
-  // 未配置 blog → 返回 undefined，该目录按普通页面处理（行为与历史版本一致）。
+  // blog（v0.1.3）posts 收集：build / serve 生产语义排除 draft（dev 渲染，
+  // 经 includeDrafts 传入）；collector 三态共用（见模块级 collectBlogPostMeta）。
   const blogPosts: BlogPostMeta[] = []
-  const collectBlogPostMeta = (
-    file: string,
-    route: string,
-    locale: ResolvedLocale,
-    source: string,
-  ): BlogPostMeta | undefined => {
-    const blog = config.blog
-    if (blog === undefined) return undefined
-    const rel = path.relative(contentDir, file).replace(/\\/g, '/')
-    const segs = rel.split('/')
-    const inBlogDir =
-      segs[0] === blog.dir ||
-      (segs.length >= 2 && segs[0] !== undefined && localeDirKeys.includes(segs[0]) && segs[1] === blog.dir)
-    if (!inBlogDir) return undefined
-    const { data, body } = parseFrontmatter(source)
-    const slug =
-      typeof data.slug === 'string' && data.slug.trim() !== '' ? data.slug.trim() : path.basename(file, '.md')
-    const title =
-      typeof data.title === 'string' && data.title.trim() !== ''
-        ? data.title
-        : (body.match(/^#\s+(.+)$/m)?.[1] ?? slug)
-    return {
-      route,
-      locale: locale.key,
-      slug,
-      title,
-      date: parsePostDate(data.date, rel),
-      tags: data.tags === undefined ? [] : normalizeTags(data.tags, rel),
-      description:
-        typeof data.description === 'string' && data.description.trim() !== ''
-          ? data.description.trim()
-          : plainExcerpt(body),
-      draft: data.draft === true,
-    }
-  }
   for (const file of files) {
     const route = routeFromPath(contentDir, file, localeDirKeys)
     const locale = localeForRoute(locales, route)
@@ -476,7 +490,15 @@ export async function createSiteRenderer(options: {
       const source = mdSources.get(file) ?? ''
       // blog 文章：draft 在非 dev 形态（build / serve 生产语义）整条排除——
       // 页面 / 列表 / feed / sitemap / llms / .md 镜像均不产出
-      const blogMeta = collectBlogPostMeta(file, route, locale, source)
+      const blogMeta = collectBlogPostMeta({
+        config,
+        contentDir,
+        localeDirKeys,
+        file,
+        route,
+        localeKey: locale.key,
+        source,
+      })
       if (blogMeta !== undefined && blogMeta.draft && !includeDrafts) continue
       if (blogMeta !== undefined) blogPosts.push(blogMeta)
       mdSourceByRoute.set(route, { source, file })

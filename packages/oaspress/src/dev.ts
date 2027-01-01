@@ -32,7 +32,17 @@ import {
 } from './markdown.js'
 import { buildPager, renderLayout, type LayoutInput, type PageAssets } from './layout.js'
 import { effectiveSidebar, effectiveUiStrings, localeForRoute, resolveLocales } from './i18n.js'
-import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles } from './ssg.js'
+import { groupRoutesByLocale, resolvePaths, routeFromPath, scanContentFiles, collectBlogPostMeta } from './ssg.js'
+import {
+  assertUniqueSlugs,
+  buildBlogIndex,
+  buildBlogListBody,
+  buildBlogTagBody,
+  buildRssFeed,
+  localePrefix,
+  type BlogIndex,
+  type BlogPostMeta,
+} from './blog.js'
 import { baseNoSlash, withBase } from './base.js'
 import { sweepStaleDevSearchDirs, SEARCH_TEMP_DIR_PREFIX, SEARCH_TEMP_PID_FILE } from './dev-search-sweep.js'
 import { createClientPlugin, CLIENT_VIRTUAL_ID, packageStylesPath } from './client-plugin.js'
@@ -235,6 +245,44 @@ async function createSiteViteServer(
       const highlighter = await createHighlighterFor(collectLanguages(mdSources))
       const pipeline = new MarkdownPipeline(highlighter, config)
 
+      // blog（v0.1.3）dev 形态：草稿照常渲染（徽标 + noindex），列表 / feed / 链只收
+      // 已发布；collector 与 build / serve 共用（collectBlogPostMeta），三态永不漂移。
+      // 内容热更随代重建（本闭包即一代）。
+      const blogPosts: BlogPostMeta[] = []
+      if (config.blog !== undefined) {
+        for (const file of files) {
+          if (!file.endsWith('.md')) continue
+          const route = routeFromPath(contentDir, file, localeDirKeys)
+          const meta = collectBlogPostMeta({
+            config,
+            contentDir,
+            localeDirKeys,
+            file,
+            route,
+            localeKey: localeForRoute(locales, route).key,
+            source: await readFile(file, 'utf8'),
+          })
+          if (meta !== undefined) blogPosts.push(meta)
+        }
+      }
+      const sortedBlogPosts = [...blogPosts.filter((post) => !post.draft)].sort(
+        (a, b) => b.date.getTime() - a.date.getTime(),
+      )
+      assertUniqueSlugs(sortedBlogPosts)
+      const blogIndex: BlogIndex | undefined =
+        config.blog === undefined ? undefined : buildBlogIndex(config, sortedBlogPosts)
+      /** route → 文章 meta（含草稿；文章页 meta 块用）。 */
+      const blogPostByRoute = new Map(blogPosts.map((post) => [post.route, post]))
+      // RSS 路径（有 posts 的 locale）：/rss.xml、/<locale>/rss.xml
+      const feedPathByLocale = new Map<string, string>()
+      if (blogIndex !== undefined) {
+        for (const listPage of blogIndex.listPages.values()) {
+          if (!feedPathByLocale.has(listPage.locale)) {
+            feedPathByLocale.set(listPage.locale, `${localePrefix(listPage.locale)}/rss.xml`)
+          }
+        }
+      }
+
       // 插件全站 head（构建期常量，每页复用）与静态资产清单（dev 中间件服务）；
       // plugins 为空时两者皆空、中间件直通（零开销）
       const pluginHead = collectPluginHead(config.plugins)
@@ -310,8 +358,31 @@ async function createSiteViteServer(
       //（主扫描已排除版本目录子树，主逻辑不会扫到版本文件）
       const renderRoute = async (
         pathname: string,
-      ): Promise<{ body: string; contentType: 'text/html' | 'text/markdown'; notFound: boolean } | null> => {
+      ): Promise<{
+        body: string
+        contentType: 'text/html' | 'text/markdown' | 'application/rss+xml'
+        notFound: boolean
+      } | null> => {
         const wantsMarkdown = pathname.endsWith('.md')
+        // blog RSS：/rss.xml 与 /<locale>/rss.xml（dev 即时构建；siteUrl 缺省不服务）
+        if (feedPathByLocale.size > 0 && typeof config.siteUrl === 'string') {
+          const rssNorm = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
+          for (const [localeKey, feedPath] of feedPathByLocale) {
+            if (rssNorm === feedPath) {
+              const locale = locales.find((l) => l.key === localeKey)
+              const body = buildRssFeed({
+                siteTitle: locale?.title ?? config.title,
+                siteDescription: locale?.description ?? config.description,
+                siteUrl: config.siteUrl.replace(/\/+$/, ''),
+                base: config.base,
+                language: locale?.lang ?? config.lang ?? 'zh-CN',
+                posts: sortedBlogPosts.filter((post) => post.locale === localeKey),
+                limit: config.blog!.rssLimit,
+              })
+              return { body, contentType: 'application/rss+xml', notFound: false }
+            }
+          }
+        }
         // 版本页不写 .md 镜像（与 build 一致）：版本路由的 .md 后缀请求不服务
         if (
           wantsMarkdown &&
@@ -366,6 +437,49 @@ async function createSiteViteServer(
           )
           return { body: html, contentType: 'text/html', notFound: false }
         }
+        // blog 合成页（列表 / 分页 / 标签）：无源文件生成路由，404 同款生成页模式
+        if (blogIndex !== undefined) {
+          const blogNorm = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
+          const listPage = blogIndex.listPages.get(blogNorm)
+          const tagPage = blogIndex.tagPages.get(blogNorm)
+          if (listPage !== undefined || tagPage !== undefined) {
+            const locale = localeForRoute(locales, blogNorm)
+            const siteTitle = locale.title ?? config.title
+            const bodyOverride =
+              listPage !== undefined
+                ? buildBlogListBody(listPage)
+                : buildBlogTagBody(tagPage!.posts, tagPage!.tag, tagPage!.base)
+            const assets: PageAssets = devPageAssets()
+            const pluginCtx: OaspressPluginContext = { config, configDir: ctx.configDir, route: blogNorm }
+            const extraHead = await runTransformHeadHooks(config.plugins, pluginCtx)
+            const html = await runTransformHtmlHooks(
+              renderLayout({
+                route: blogNorm,
+                title: listPage !== undefined ? siteTitle : tagPage!.tag,
+                titleTemplate: listPage !== undefined ? false : undefined,
+                description:
+                  listPage !== undefined ? (locale.description ?? config.description ?? '') : tagPage!.tag,
+                headings: [],
+                bodyHtml: '',
+                config,
+                assets,
+                pager: { prev: null, next: null },
+                localeRoutes: await currentLocaleRoutes(),
+                sidebarActive: '',
+                searchReady: config.search !== false,
+                searchDev: config.search !== false,
+                versionDropdown: await versionDropdownFor(blogNorm),
+                bodyOverride,
+                pluginHead,
+                pluginPageHead: collectPluginPageHead(config.plugins, {}),
+                extraHead,
+              }),
+              config.plugins,
+              pluginCtx,
+            )
+            return { body: html, contentType: 'text/html', notFound: false }
+          }
+        }
         // `.md` 镜像请求先剥后缀再解析内容文件（resolveRouteFile 只剥 .html/.htm）
         const file = resolveRouteFile(
           contentDir,
@@ -389,6 +503,28 @@ async function createSiteViteServer(
         } else {
           page = pipeline.render(await readFile(file, 'utf8'), route, locale, pageEnv)
         }
+        // blog 文章页（dev 含草稿渲染）：meta 块 + 日期序上下页 + 草稿 noindex
+        const blogMeta = blogPostByRoute.get(route)
+        const tagBase = `${locale.prefix === '' ? '' : locale.prefix}/${config.blog?.dir ?? 'posts'}`
+        const blogChain =
+          blogMeta === undefined
+            ? []
+            : sortedBlogPosts.filter((post) => post.locale === blogMeta.locale)
+        const blogChainIndex =
+          blogMeta === undefined ? -1 : blogChain.findIndex((post) => post.route === route)
+        const pager =
+          blogMeta === undefined
+            ? buildPager(effectiveSidebar(locale, config), route)
+            : {
+                prev:
+                  blogChainIndex >= 0 && blogChainIndex < blogChain.length - 1
+                    ? { text: blogChain[blogChainIndex + 1]!.title, link: blogChain[blogChainIndex + 1]!.route }
+                    : null,
+                next:
+                  blogChainIndex > 0
+                    ? { text: blogChain[blogChainIndex - 1]!.title, link: blogChain[blogChainIndex - 1]!.route }
+                    : null,
+              }
         const assets: PageAssets = devPageAssets()
         // 插件钩子（与 build 全链路一致）：transformHead → renderLayout 注入 head
         // → transformHtml；ctx.configDir 用当代配置目录（热重载后闭包随代更新）
@@ -399,7 +535,12 @@ async function createSiteViteServer(
             ...page,
             config,
             assets,
-            pager: buildPager(effectiveSidebar(locale, config), route),
+            pager,
+            blogPost:
+              blogMeta === undefined
+                ? undefined
+                : { date: blogMeta.date, tags: blogMeta.tags, tagBase, draft: blogMeta.draft },
+            noindex: blogMeta?.draft === true,
             localeRoutes: await currentLocaleRoutes(),
             // markdown 镜像 href 按真实源文件路径给出，与 build 落盘位置 / head alternate 一致
             markdownHref: file.endsWith('.md')
