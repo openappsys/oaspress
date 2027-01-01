@@ -130,3 +130,82 @@ export function assertUniqueSlugs(posts: readonly BlogPostMeta[]): void {
     byLocale.set(post.locale, slugs)
   }
 }
+
+/** XML 转义（文本 / 属性通用：& < > " 全转义——引号在文本节点转义恒合法）。 */
+function esc(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+const RFC822_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+const RFC822_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+const pad2 = (n: number): string => String(n).padStart(2, '0')
+
+/** RFC 822 日期（RSS pubDate / lastBuildDate，UTC GMT 形态，英文日 / 月缩写）。 */
+export function rfc822(date: Date): string {
+  return (
+    `${RFC822_DAYS[date.getUTCDay()]}, ${pad2(date.getUTCDate())} ${RFC822_MONTHS[date.getUTCMonth()]} ` +
+    `${date.getUTCFullYear()} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())} GMT`
+  )
+}
+
+/** RSS 2.0 feed 构建选项（纯数据，不触文件系统）。 */
+export interface RssFeedOptions {
+  siteTitle: string
+  /** 缺省回退 siteTitle（RSS channel description 必填）。 */
+  siteDescription?: string
+  /** 站点绝对源（已去尾斜杠更佳；本函数再做去尾斜杠）。 */
+  siteUrl: string
+  /** 子路径部署前缀（原样拼进所有绝对 URL）。 */
+  base?: string
+  /** BCP-47 语言标签（channel <language>，如 zh-CN / en）。 */
+  language: string
+  /** 已收录（draft 已门控）的 post 列表；内部按 date 倒序取前 limit 篇。 */
+  posts: readonly BlogPostMeta[]
+  limit: number
+}
+
+/**
+ * 构建 RSS 2.0 feed（摘要制 item：title / link / guid / pubDate / description /
+ * category×tags）。用户内容全转义；item link = siteUrl + base + route 绝对 URL。
+ * 空 posts 产出合法空 channel（无 item、无 lastBuildDate）。
+ */
+export function buildRssFeed(opts: RssFeedOptions): string {
+  const origin = opts.siteUrl.replace(/\/+$/, '') + (opts.base ?? '')
+  const posts = [...opts.posts].sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, opts.limit)
+  const items = posts
+    .map((post) => {
+      const link = `${origin}${post.route}`
+      const categories = post.tags.map((tag) => `<category>${esc(tag)}</category>`).join('')
+      return [
+        '<item>',
+        `<title>${esc(post.title)}</title>`,
+        `<link>${esc(link)}</link>`,
+        `<guid isPermaLink="true">${esc(link)}</guid>`,
+        `<pubDate>${rfc822(post.date)}</pubDate>`,
+        `<description>${esc(post.description)}</description>`,
+        categories,
+        '</item>',
+      ]
+        .filter((line) => line !== '')
+        .join('')
+    })
+    .join('\n')
+  const latest = posts[0]
+  const channel = [
+    '<channel>',
+    `<title>${esc(opts.siteTitle)}</title>`,
+    `<link>${esc(origin)}</link>`,
+    `<description>${esc(opts.siteDescription ?? opts.siteTitle)}</description>`,
+    `<language>${esc(opts.language)}</language>`,
+    latest !== undefined ? `<lastBuildDate>${rfc822(latest.date)}</lastBuildDate>` : '',
+    items,
+    '</channel>',
+  ]
+    .filter((line) => line !== '')
+    .join('\n')
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0">\n${channel}\n</rss>\n`
+}

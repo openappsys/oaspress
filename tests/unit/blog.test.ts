@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import {
   assertUniqueSlugs,
   blogRoutesFor,
+  buildRssFeed,
   localePrefix,
   normalizeTags,
   paginate,
@@ -168,5 +169,82 @@ describe('assertUniqueSlugs', () => {
 
   it('无冲突静默通过', () => {
     expect(() => assertUniqueSlugs([post(), post({ route: '/posts/b/', slug: 'b' })])).not.toThrow()
+  })
+})
+
+describe('buildRssFeed', () => {
+  const feedOpts = {
+    siteTitle: 'OAS 文档',
+    siteUrl: 'https://example.com',
+    language: 'zh-CN',
+    posts: [] as BlogPostMeta[],
+    limit: 20,
+  }
+  const dated = (day: string, overrides: Partial<BlogPostMeta> = {}): BlogPostMeta =>
+    post({ date: new Date(`${day}T08:00:00Z`), ...overrides })
+
+  it('channel 骨架齐全：XML 声明 / rss version / title / link / description / language', () => {
+    const xml = buildRssFeed(feedOpts)
+    expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true)
+    expect(xml).toContain('<rss version="2.0">')
+    expect(xml).toContain('<title>OAS 文档</title>')
+    expect(xml).toContain('<link>https://example.com</link>')
+    expect(xml).toContain('<description>OAS 文档</description>')
+    expect(xml).toContain('<language>zh-CN</language>')
+  })
+
+  it('description 缺省回退 siteTitle；base 拼进 channel link 与 item link', () => {
+    const xml = buildRssFeed({
+      ...feedOpts,
+      siteDescription: '站点描述',
+      base: '/docs',
+      posts: [dated('2026-01-01', { route: '/posts/a/' })],
+    })
+    expect(xml).toContain('<description>站点描述</description>')
+    expect(xml).toContain('<link>https://example.com/docs</link>')
+    expect(xml).toContain('<link>https://example.com/docs/posts/a/</link>')
+  })
+
+  it('item 按 date 倒序、limit 截断、pubDate 为 RFC 822 GMT', () => {
+    const xml = buildRssFeed({
+      ...feedOpts,
+      limit: 2,
+      posts: [
+        dated('2026-01-05', { route: '/posts/oldest/', slug: 'oldest', title: '最旧' }),
+        dated('2026-03-01', { route: '/posts/newest/', slug: 'newest', title: '最新' }),
+        dated('2026-02-01', { route: '/posts/mid/', slug: 'mid', title: '中间' }),
+      ],
+    })
+    const items = xml.split('<item>').slice(1)
+    expect(items).toHaveLength(2)
+    expect(items[0]).toContain('<title>最新</title>')
+    expect(items[1]).toContain('<title>中间</title>')
+    expect(items[0]).toContain('<pubDate>Sun, 01 Mar 2026 08:00:00 GMT</pubDate>')
+    expect(items[0]).toContain('<guid isPermaLink="true">https://example.com/posts/newest/</guid>')
+    expect(xml).toContain('<lastBuildDate>Sun, 01 Mar 2026 08:00:00 GMT</lastBuildDate>')
+  })
+
+  it('XML 全转义：标题含标签与 &、中文标签进 category', () => {
+    const xml = buildRssFeed({
+      ...feedOpts,
+      posts: [
+        dated('2026-01-01', {
+          title: '用法 <a href="x">& 注意',
+          description: '摘要含 <b> & "引号"',
+          tags: ['发布'],
+        }),
+      ],
+    })
+    expect(xml).not.toContain('<title>用法 <a')
+    expect(xml).toContain('&lt;a href=&quot;x&quot;&gt;')
+    expect(xml).toContain('&lt;b&gt; &amp; &quot;引号&quot;')
+    expect(xml).toContain('<category>发布</category>')
+  })
+
+  it('空 posts：合法空 channel，无 item、无 lastBuildDate', () => {
+    const xml = buildRssFeed(feedOpts)
+    expect(xml).not.toContain('<item>')
+    expect(xml).not.toContain('lastBuildDate')
+    expect(xml.trim().endsWith('</rss>')).toBe(true)
   })
 })
