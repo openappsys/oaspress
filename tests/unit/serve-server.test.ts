@@ -434,3 +434,23 @@ describe('oaspress serve 自定义 500 页（contentDir 根 500.md 约定）', (
     expect(await res2.text()).toContain('服务暂时不可用')
   }, 60_000)
 })
+describe('oaspress serve staging 引用计数删除（慢客户端不截断）', () => {
+  it('持有中的资产流跨两次重建读取完整（与全量字节一致）', async () => {
+    const port = await freePort()
+    const handle = await startServeServer({ config, configDir: SRC, port })
+    handles.push(handle)
+    const homeHtml = await (await fetch(`http://127.0.0.1:${port}/`)).text()
+    const assetPath = homeHtml.match(/src="([^"]*assets\/[^"]+\.js)"/)?.[1]
+    expect(assetPath, '首页应引用 /assets/* 客户端产物').toBeTruthy()
+    const url = new URL(assetPath!, `http://127.0.0.1:${port}/`).toString()
+    // 全量基线
+    const full = new Uint8Array(await (await fetch(url)).arrayBuffer())
+    // 持有流不读 body（挂起），期间连推两次重建（旧代目录出保留窗）
+    const held = await fetch(url)
+    await handle.rebuild()
+    await handle.rebuild()
+    const heldBytes = new Uint8Array(await held.arrayBuffer())
+    expect(heldBytes.length).toBe(full.length)
+    expect(Buffer.from(heldBytes).equals(Buffer.from(full))).toBe(true)
+  }, 60_000)
+})

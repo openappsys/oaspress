@@ -262,6 +262,10 @@ export async function startServeServer(options: {
   /** staging 目录按创建顺序（active 为最后一个）；保留最近 2 代，更早的延迟删除。 */
   const stagingOrder: string[] = []
   const deletedStaging = new Set<string>()
+  /** 在途静态流（per staging root 计数）：prune 遇活动流改登记待删，归零即删。 */
+  const activeStreams = new Map<string, Set<object>>()
+  /** 有待删登记但因在途流搁置的目录（归零即删，60s 上限强制）。 */
+  const pendingDeleteDirs = new Set<string>()
   /** 同路由并发未命中的单飞在途渲染（防缓存未命中风暴）。 */
   const inflight = new Map<string, Promise<PageCacheEntry>>()
   const cache = new Map<string, PageCacheEntry>()
@@ -330,13 +334,49 @@ export async function startServeServer(options: {
     return dir
   }
 
-  /** 保留最近 2 代（当前 + 上一代），更旧的延迟 2.5s 删除（在途请求读旧文件的宽限窗口）。 */
+  /** 在静态响应开始时登记在途流（按请求时点的服务根——换核后 root 已指向新代，
+   *  读旧文件的流必须挂旧目录的计数）；流 close / error / 客户端断开都会触发释放。 */
+  const acquireStream = (dir: string): object => {
+    const token = {}
+    const set = activeStreams.get(dir) ?? new Set<object>()
+    set.add(token)
+    activeStreams.set(dir, set)
+    return token
+  }
+  const releaseStream = (dir: string, token: object): void => {
+    const set = activeStreams.get(dir)
+    if (set === undefined) return
+    set.delete(token)
+    if (set.size === 0) {
+      activeStreams.delete(dir)
+      // 计数归零且该目录已出保留窗（有待删登记）→ 实际删除
+      if (pendingDeleteDirs.has(dir)) {
+        pendingDeleteDirs.delete(dir)
+        removeDir(dir)
+      }
+    }
+  }
+  /** 删除调度：无在途流 → 2.5s 宽限后删；有在途流 → 登记待删（归零即删 + 60s 强制上限防泄漏）。 */
+  const scheduleDelete = (dir: string): void => {
+    if (pendingDeleteDirs.has(dir)) return
+    if ((activeStreams.get(dir)?.size ?? 0) > 0) {
+      pendingDeleteDirs.add(dir)
+      later(() => {
+        pendingDeleteDirs.delete(dir)
+        removeDir(dir)
+      }, 60_000)
+      return
+    }
+    later(() => removeDir(dir), 2500)
+  }
+
+  /** 保留最近 2 代（当前 + 上一代），更旧的经删除调度（在途流感知）。 */
   const pruneStaging = (): void => {
     while (stagingOrder.length > 2) {
       const dir = stagingOrder.shift()!
       if (dir === activeDir || deletedStaging.has(dir)) continue
       deletedStaging.add(dir)
-      later(() => removeDir(dir), 2500)
+      scheduleDelete(dir)
     }
   }
 
@@ -439,9 +479,9 @@ export async function startServeServer(options: {
       lastRefresh = { ok: true, at: new Date().toISOString(), durationMs: Date.now() - started }
       logger.info('内容变更已上线（staging 原子切换）', { durationMs: Date.now() - started })
       warm500Fallback(next)
-      // 多代保留：保留最近 2 代（当前 + 上一代），更旧的延迟删除
+      // 多代保留：保留最近 2 代（当前 + 上一代），更旧的经删除调度（在途流感知）
       pruneStaging()
-      later(() => removeDir(prevDir), 2500)
+      scheduleDelete(prevDir)
     } catch (error) {
       lastRefresh = {
         ok: false,
@@ -642,7 +682,9 @@ export async function startServeServer(options: {
 
       // 资源类请求：从当前 staging 静态分发（Vite 产物 / pagefind 索引包），
       // 目录穿越防御与 preview 同口径；单次 stat + ENOENT 转 404
-      // （staging 延迟删除窗口内文件消失时，正确回 404 而非误报 500）
+      // （staging 延迟删除窗口内文件消失时，正确回 404 而非误报 500）。
+      // servedRoot = 请求时点的服务根：换代后 root 指向新代，读旧文件的流挂旧目录计数
+      const servedRoot = root
       let filePath = path.resolve(root, `.${pathname.startsWith('/') ? pathname : '/' + pathname}`)
       const rel = path.relative(root, filePath)
       if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
@@ -689,6 +731,18 @@ export async function startServeServer(options: {
         res.end()
         return
       }
+      // 流式分发：在途流按请求时点的服务根计数（close / error / 客户端断开均释放），
+      // 删除调度据此感知——慢客户端不再被固定 2.5s 窗口截断
+      const streamFile = (target: string, range?: { start: number; end: number }): void => {
+        const token = acquireStream(servedRoot)
+        const stream = createReadStream(target, range ?? undefined)
+        stream.on('close', () => releaseStream(servedRoot, token))
+        stream.on('error', () => {
+          releaseStream(servedRoot, token)
+          if (!res.writableEnded) res.destroy()
+        })
+        stream.pipe(res)
+      }
       // Range：单区间 206 / 416；与压缩旁车互斥（分段语义针对原文件字节）。
       // HEAD 只回能力头不回体；格式非法（含多区间）→ 忽略，回全量 200
       const rangeHeader = req.headers.range
@@ -704,9 +758,7 @@ export async function startServeServer(options: {
           res.statusCode = 206
           res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${fileStat.size}`)
           res.setHeader('Content-Length', String(range.end - range.start + 1))
-          createReadStream(filePath, { start: range.start, end: range.end }).on('error', () => {
-            if (!res.writableEnded) res.destroy()
-          }).pipe(res)
+          streamFile(filePath, range)
           return
         }
       }
@@ -719,9 +771,7 @@ export async function startServeServer(options: {
           if (sidecarStat.isFile()) {
             res.setHeader('Content-Encoding', encoding)
             res.setHeader('Content-Length', String(sidecarStat.size))
-            createReadStream(sidecar).on('error', () => {
-              if (!res.writableEnded) res.destroy()
-            }).pipe(res)
+            streamFile(sidecar)
             return
           }
         } catch {
@@ -730,9 +780,7 @@ export async function startServeServer(options: {
       }
       // 无旁车 / 客户端不支持压缩 → 原文件直传
       res.setHeader('Content-Length', String(fileStat.size))
-      createReadStream(filePath).on('error', () => {
-        if (!res.writableEnded) res.destroy()
-      }).pipe(res)
+      streamFile(filePath)
     } catch {
       // 任何未预期异常绝不冒泡成进程级 uncaughtException 打崩 serve：统一回 500
       sendInternalError(res)
