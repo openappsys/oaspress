@@ -352,7 +352,9 @@ describe('buildBlogListBody / buildBlogTagBody 结构与分页导航', () => {
     expect(Array.from(excerpt).length).toBe(301)
     expect(excerpt.endsWith('…')).toBe(true)
   })
-}describe('assertUniqueRoutes', () => {
+})
+
+describe('assertUniqueRoutes', () => {
   it('同路由冲突抛错（列出冲突双方源文件）——覆盖 a.md 与 a/index.md 文件形态撞车', () => {
     expect(() =>
       assertUniqueRoutes([
