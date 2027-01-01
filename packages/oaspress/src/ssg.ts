@@ -8,6 +8,13 @@ import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { readdir, readFile, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import {
+  extractInlineModuleScripts,
+  inlineScriptPlaceholder,
+  inlineVirtualId,
+  createInlineScriptsPlugin,
+  type ExtractedInlineScript,
+} from './page-inline-scripts.js'
 import path from 'node:path'
 import { build } from 'vite'
 import { collectLanguages, createHighlighterFor, MarkdownPipeline, parseFrontmatter, renderCustomHtmlPage } from './markdown.js'
@@ -521,6 +528,8 @@ export async function createSiteRenderer(options: {
   // blog（v0.1.3）posts 收集：build / serve 生产语义排除 draft（dev 渲染，
   // 经 includeDrafts 传入）；collector 三态共用（见模块级 collectBlogPostMeta）。
   const blogPosts: BlogPostMeta[] = []
+  /** route → md 内联 module script 抽取结果（构建期打包后回填产物地址；dev 侧自行处理）。 */
+  const inlineScriptsByRoute = new Map<string, ExtractedInlineScript[]>()
   for (const file of files) {
     const relFile = path.relative(contentDir, file).replace(/\\/g, '/')
     // 根 500.md 是错误页模板（render500Html 单独读取预渲染）：不进常规页面收集——
@@ -557,10 +566,15 @@ export async function createSiteRenderer(options: {
       if (finalRoute !== route) sourceFileByRoute.delete(route)
       sourceFileByRoute.set(finalRoute, file)
       mdSourceByRoute.set(finalRoute, { source, file })
+      // md 内联 module script 抽取（管线前；占位注释过境，构建期打包后回填产物地址）
+      const inlineExtraction = extractInlineModuleScripts(source)
+      if (inlineExtraction.scripts.length > 0) {
+        inlineScriptsByRoute.set(finalRoute, inlineExtraction.scripts)
+      }
       // per-page env：贯穿本次渲染（插件 markdownIt 可置标），渲染后
       // 持有给 plugins[].pageHead 按页收集 head
       const env: Record<string, unknown> = {}
-      pages.push({ route: finalRoute, rendered: pipeline.render(source, finalRoute, locale, env), env })
+      pages.push({ route: finalRoute, rendered: pipeline.render(inlineExtraction.source, finalRoute, locale, env), env })
     }
   }
   // 主站页面清单（llms.txt / llms-full.txt / .md 镜像只聚焦当前主版本内容）
@@ -666,12 +680,40 @@ export async function createSiteRenderer(options: {
   for (const file of pageScripts.bySrc.values()) {
     scriptInputs[`pageScript${pageScriptIndex++}`] = file
   }
+  // md 内联 module script：依赖门禁（禁 '@oas-ui/ui' 全量导入，口径同页面脚本）
+  // + 注册 Vite 虚拟模块入口（load 取自 registry，dev/build 共用插件工厂）
+  const inlineCodeByKey = new Map<string, string>()
+  /** route → script.index → Vite input 名（manifest 键）。 */
+  const inlineInputByRouteIndex = new Map<string, Map<number, string>>()
+  let inlineSeq = 0
+  for (const [route, scripts] of inlineScriptsByRoute) {
+    for (const script of scripts) {
+      if (config.allowBarrelImport !== true && BARREL_IMPORT_RE.test(script.code)) {
+        throw new Error(
+          `页面 ${route} 的内联 module script 包含全量入口导入 '@oas-ui/ui'：` +
+            '请改为子路径按需导入（如 import \'@oas-ui/ui/basic/button\'），避免把组件库全部组件打入客户端包' +
+            '（确需整库注册时在配置里开启 allowBarrelImport）',
+        )
+      }
+      const inputName = `inlineScript${inlineSeq}`
+      const key = inlineVirtualId(`${route === '/' ? 'index' : route.replace(/\//g, '_')}-${script.index}.ts`)
+      scriptInputs[inputName] = key
+      inlineCodeByKey.set(key, script.code)
+      const byIndex = inlineInputByRouteIndex.get(route) ?? new Map<number, string>()
+      byIndex.set(script.index, inputName)
+      inlineInputByRouteIndex.set(route, byIndex)
+      inlineSeq += 1
+    }
+  }
   await build({
     root: contentDir,
     base: './',
     appType: 'custom',
     // 插件客户端脚本并入虚拟入口（dev 同口径；跨插件已保序去重）
-    plugins: [createClientPlugin({ contentDir, clientScripts: collectPluginClientScripts(config.plugins) })],
+    plugins: [
+      createClientPlugin({ contentDir, clientScripts: collectPluginClientScripts(config.plugins) }),
+      createInlineScriptsPlugin(inlineCodeByKey),
+    ],
     build: {
       outDir,
       emptyOutDir: true,
@@ -732,24 +774,51 @@ export async function createSiteRenderer(options: {
     }
     pageScriptCssByRoute.set(route, css)
   }
+  // 内联 module script 产物：manifest 按 input 名直查；CSS 并入该页样式槽
+  const inlineManifestByInput = new Map<string, ManifestEntry>()
+  for (const [route, byIndex] of inlineInputByRouteIndex) {
+    const css = [...(pageScriptCssByRoute.get(route) ?? [])]
+    for (const inputName of byIndex.values()) {
+      const item = manifest[inputName] ??
+        Object.values(manifest).find((entry) => entry.isEntry === true && entry.name === inputName)
+      if (!item) {
+        throw new Error(`构建产物缺少内联 module script 入口（manifest 未找到 ${inputName}）`)
+      }
+      inlineManifestByInput.set(inputName, item)
+      css.push(...(item.css ?? []))
+    }
+    pageScriptCssByRoute.set(route, [...new Set(css)])
+  }
 
   // 按页改写 bodyHtml 里的页面脚本 src 为构建产物路径（配置 base 时为带前缀的
   // 根绝对地址，否则页面相对，与客户端脚本同策略）；
   // 标签边界感知：只改写真实 script 开标签内 src 值恰为收集 src 的出现（保留原引号
   // 样式），注释与展示文本（转义过的写法）不动，未收录的绝对 src 原样保留
   for (const page of pages) {
-    const used = pageScripts.perPage.get(page.route)
-    if (!used) continue
     const rel = relPrefix(page.route)
     const scriptUrl = (file: string): string =>
       config.base !== undefined ? withBase(config.base, `/${file}`) : rel + file
-    for (const { src, file } of used) {
-      const item = scriptManifestByFile.get(file)!
-      page.rendered.bodyHtml = rewriteScriptSrc(
-        page.rendered.bodyHtml,
-        src,
-        scriptUrl(item.file),
-      )
+    const used = pageScripts.perPage.get(page.route)
+    if (used !== undefined) {
+      for (const { src, file } of used) {
+        const item = scriptManifestByFile.get(file)!
+        page.rendered.bodyHtml = rewriteScriptSrc(
+          page.rendered.bodyHtml,
+          src,
+          scriptUrl(item.file),
+        )
+      }
+    }
+    // 内联 module script 占位回填为外链产物（CSP 友好；SPA 重执行由 reviveScripts 承载）
+    const inlineByIndex = inlineInputByRouteIndex.get(page.route)
+    if (inlineByIndex !== undefined) {
+      for (const [scriptIndex, inputName] of inlineByIndex) {
+        const item = inlineManifestByInput.get(inputName)!
+        const url = config.base !== undefined ? withBase(config.base, `/${item.file}`) : rel + item.file
+        page.rendered.bodyHtml = page.rendered.bodyHtml
+          .split(inlineScriptPlaceholder(scriptIndex))
+          .join(`<script type="module" src="${url}"></script>`)
+      }
     }
   }
   }
@@ -1207,6 +1276,16 @@ export async function createSiteRenderer(options: {
       JSON.stringify({
         langs: [...languageList].sort(),
         scripts: [...pageScripts.bySrc.keys()].sort(),
+        // 内联 module script 内容指纹：内容变更必须触发 serve 代际刷新
+        inline: createHash('sha256')
+          .update(
+            [...inlineScriptsByRoute.keys()]
+              .sort()
+              .flatMap((route) => inlineScriptsByRoute.get(route)!.map((s) => `${route}:${s.index}:${s.code}`))
+              .join('\n'),
+          )
+          .digest('base64url')
+          .slice(0, 16),
       }),
     get pageCount(): number {
       return pages.length
