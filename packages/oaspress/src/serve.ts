@@ -57,6 +57,52 @@ const SERVE_VERSION: string = (() => {
   }
 })()
 
+/** 日志格式：pretty（人读单行，缺省）| json（单行 JSON，Loki / ClickHouse 直采）。 */
+export type ServeLogFormat = 'pretty' | 'json'
+
+/** serve 统一日志器：info / warn / error / request（访问日志）。 */
+export interface ServeLogger {
+  info(msg: string, attrs?: Record<string, unknown>): void
+  warn(msg: string, attrs?: Record<string, unknown>): void
+  error(msg: string, attrs?: Record<string, unknown>): void
+  request(entry: { method: string; path: string; status: number; durationMs: number }): void
+}
+
+/** 键名与类型恒定（采集侧契约）：json 行 = { time, level, msg, ...attrs }。 */
+function createLogger(format: ServeLogFormat): ServeLogger {
+  const emit = (level: 'info' | 'warn' | 'error', msg: string, attrs?: Record<string, unknown>): void => {
+    if (format === 'json') {
+      const line = JSON.stringify({ time: new Date().toISOString(), level, msg, ...attrs })
+      if (level === 'error') console.error(line)
+      else console.log(line)
+      return
+    }
+    const suffix =
+      attrs === undefined || Object.keys(attrs).length === 0
+        ? ''
+        : ' ' +
+          Object.entries(attrs)
+            .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
+            .join(' ')
+    const text = `oaspress serve：${msg}${suffix}`
+    if (level === 'error') console.error(text)
+    else if (level === 'warn') console.warn(text)
+    else console.log(text)
+  }
+  return {
+    info: (msg, attrs) => emit('info', msg, attrs),
+    warn: (msg, attrs) => emit('warn', msg, attrs),
+    error: (msg, attrs) => emit('error', msg, attrs),
+    request: ({ method, path, status, durationMs }) => {
+      if (format === 'json') {
+        console.log(JSON.stringify({ time: new Date().toISOString(), level: 'info', msg: 'request', method, path, status, durationMs }))
+      } else {
+        console.log(`[${method}] ${path} ${status} ${durationMs}ms`)
+      }
+    },
+  }
+}
+
 /** 内容摘要 token（sha256 base64url 前 27 字符）——HTML ETag 组装用。 */
 function contentHashToken(content: string | Buffer): string {
   return createHash('sha256').update(content).digest('base64url').slice(0, 27)
@@ -220,8 +266,17 @@ export async function startServeServer(options: {
   configDir: string
   port?: number
   host?: string
+  /** 日志格式：CLI --log-format 优先，缺省读 OASPRESS_LOG_FORMAT，再缺省 pretty。 */
+  logFormat?: ServeLogFormat
 }): Promise<ServeServerHandle> {
   const { config, configDir } = options
+  const envFormat = process.env.OASPRESS_LOG_FORMAT
+  const logFormat: ServeLogFormat =
+    options.logFormat ?? (envFormat === 'json' || envFormat === 'pretty' ? envFormat : 'pretty')
+  const logger = createLogger(logFormat)
+  if (options.logFormat === undefined && envFormat !== undefined && envFormat !== 'json' && envFormat !== 'pretty') {
+    logger.warn('OASPRESS_LOG_FORMAT 非法（仅 pretty | json），已回退 pretty', { received: envFormat })
+  }
   const { contentDir } = resolvePaths(config, configDir)
   const staticOutDir = resolvePaths(config, configDir).outDir
   // staging 放系统临时目录 mkdtemp（按实例唯一）——**绝不能放 contentDir 内**
@@ -315,7 +370,7 @@ export async function startServeServer(options: {
     await renderer.writeStaticArtifacts()
     if (config.search !== false) {
       const indexed = await buildSearchIndex(dir)
-      console.log(`oaspress serve：搜索索引就绪（${indexed.pages} 页）`)
+      logger.info('搜索索引就绪', { pages: indexed.pages })
     }
     return renderer
   }
@@ -398,7 +453,7 @@ export async function startServeServer(options: {
       swapGeneration += 1
       cache.clear()
       lastRefresh = { ok: true, at: new Date().toISOString(), durationMs: Date.now() - started }
-      console.log(`oaspress serve：内容变更已上线（staging 原子切换，${Date.now() - started}ms）`)
+      logger.info('内容变更已上线（staging 原子切换）', { durationMs: Date.now() - started })
       // 多代保留：保留最近 2 代（当前 + 上一代），更旧的延迟删除
       pruneStaging()
       later(() => removeDir(prevDir), 2500)
@@ -430,9 +485,9 @@ export async function startServeServer(options: {
     const settled = run.then(
       () => undefined,
       (error) => {
-        console.error(
-          `oaspress serve：内容刷新失败（继续服务上一次内容）——${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
-        )
+        logger.error('内容刷新失败（继续服务上一次内容）', {
+          error: error instanceof Error ? error.message.split('\n')[0] : String(error),
+        })
       },
     )
     refreshChain = settled
@@ -510,6 +565,18 @@ export async function startServeServer(options: {
         )
         return
       }
+      // 访问日志（/healthz 探针除外，防 K8s 探针刷屏；状态码在响应 finish 时取定值）
+      if (rawPath !== '/healthz' && rawPath !== '/healthz/') {
+        const requestStarted = Date.now()
+        res.on('finish', () => {
+          logger.request({
+            method: req.method ?? 'GET',
+            path: rawPath,
+            status: res.statusCode,
+            durationMs: Date.now() - requestStarted,
+          })
+        })
+      }
       let pathname: string
       try {
         pathname = decodeURIComponent(rawPath)
@@ -578,9 +645,9 @@ export async function startServeServer(options: {
             res.setHeader('Content-Length', String(body.length))
             res.end(body)
           } catch (error) {
-            console.error(
-              `oaspress serve：页面渲染失败——${error instanceof Error ? error.message : String(error)}`,
-            )
+            logger.error('页面渲染失败', {
+              error: error instanceof Error ? error.message : String(error),
+            })
             sendInternalError(res)
           }
         })()
@@ -696,7 +763,7 @@ export async function startServeServer(options: {
       server.listen(port, host, () => {
         server.removeListener('error', onListenError)
         server.on('error', (error) => {
-          console.error(`[oaspress] serve 服务器错误：${error instanceof Error ? error.message : String(error)}`)
+          logger.error('服务器错误', { error: error instanceof Error ? error.message : String(error) })
         })
         resolvePromise()
       })
@@ -706,15 +773,15 @@ export async function startServeServer(options: {
     throw error
   }
   const rootDisplay = withBase(config.base, '/')
-  console.log(`oaspress serve → http://localhost:${port}${rootDisplay}`)
+  logger.info(`serve → http://localhost:${port}${rootDisplay}`)
   if (host === '0.0.0.0' || host === '::') {
     for (const address of lanIpv4Addresses()) {
-      console.log(`oaspress serve 局域网地址 → http://${address}:${port}${rootDisplay}`)
+      logger.info(`serve 局域网地址 → http://${address}:${port}${rootDisplay}`)
     }
   } else if (hostExplicit && host !== 'localhost' && host !== '127.0.0.1') {
-    console.log(`oaspress serve 监听地址 → http://${host}:${port}${rootDisplay}`)
+    logger.info(`serve 监听地址 → http://${host}:${port}${rootDisplay}`)
   } else if (!hostExplicit) {
-    console.log('oaspress serve 仅本机可访问；`--host 0.0.0.0` 开放局域网')
+    logger.info('serve 仅本机可访问；`--host 0.0.0.0` 开放局域网')
   }
 
   // 内容监听（listen 成功后建立，防启动失败泄漏 watcher）：
@@ -725,17 +792,15 @@ export async function startServeServer(options: {
     try {
       const watcher = watch(root, { recursive: true }, () => scheduleDebounced())
       watcher.on('error', (error) => {
-        console.error(
-          `oaspress serve：文件监听出错（${error instanceof Error ? error.message : String(error)}），内容变更需手动重启`,
-        )
+        logger.error('文件监听出错，内容变更需手动重启', {
+          error: error instanceof Error ? error.message : String(error),
+        })
       })
       watchers.push(watcher)
     } catch (error) {
-      console.warn(
-        `oaspress serve：该平台不支持递归文件监听，退化为启动时快照（内容变更需手动重启）——${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      )
+      logger.warn('该平台不支持递归文件监听，退化为启动时快照（内容变更需手动重启）', {
+        error: error instanceof Error ? error.message : String(error),
+      })
       break
     }
   }

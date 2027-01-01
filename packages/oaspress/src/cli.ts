@@ -16,6 +16,7 @@ interface CliOptions {
   config?: string
   port?: number
   host?: string
+  logFormat?: 'pretty' | 'json'
 }
 
 const USAGE = `oaspress — 原生、框架无关的文档站框架
@@ -43,9 +44,12 @@ export function resolvePackageVersion(): string {
   }
 }
 
-/** 各命令可用选项白名单：build 不监听端口，故不接受 --port / --host。 */
+/** 各命令可用选项白名单：build 不监听端口，故不接受 --port / --host；--log-format 仅 serve。 */
 function allowedOptions(command: string): readonly string[] {
-  return command === 'build' ? ['--config <path>'] : ['--config <path>', '--port <n>', '--host <addr>']
+  if (command === 'build') return ['--config <path>']
+  return command === 'serve'
+    ? ['--config <path>', '--port <n>', '--host <addr>', '--log-format <pretty|json>']
+    : ['--config <path>', '--port <n>', '--host <addr>']
 }
 
 /**
@@ -96,6 +100,19 @@ export function parseOptions(args: string[], command: string): CliOptions {
         }
         options.host = host
       }
+    } else if (arg === '--log-format') {
+      if (command !== 'serve') {
+        throw new Error(
+          `oaspress ${command} 不支持选项：--log-format（仅 serve 可用）；运行 oaspress --help 查看用法`,
+        )
+      }
+      const value = args[++i]
+      if (value !== 'pretty' && value !== 'json') {
+        throw new Error(
+          `无效日志格式：${value ?? '（缺失）'}（仅 pretty | json）；运行 oaspress --help 查看用法`,
+        )
+      }
+      options.logFormat = value
     } else if (arg.startsWith('--') || arg.startsWith('-')) {
       throw new Error(
         `未知选项：${arg}（oaspress ${command} 可用：${allowedText}）；运行 oaspress --help 查看用法`,
@@ -207,6 +224,7 @@ async function main(): Promise<void> {
       configDir,
       port: options.port,
       host: options.host ?? config.host,
+      logFormat: options.logFormat,
     })
     // 长驻进程优雅退出：SIGINT（Ctrl+C）/ SIGTERM（编排器停止）→ 关监听与内容监听后退出；
     // 关闭失败 → 记录错误并以非零码退出；重复信号 → 立即强制退出（130）

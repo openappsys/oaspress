@@ -8,7 +8,7 @@
  * - close() → 服务器关闭（后续请求连接拒绝；closeIdleConnections 先掐 keep-alive）。
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -277,5 +277,67 @@ describe('oaspress serve 健康检查（/healthz）', () => {
     const lastRefresh = after.lastRefresh as { ok: boolean; durationMs?: number }
     expect(lastRefresh.ok).toBe(true)
     expect(typeof lastRefresh.durationMs).toBe('number')
+  })
+})
+describe('oaspress serve 结构化日志（--log-format / OASPRESS_LOG_FORMAT）', () => {
+  const captureLogs = (): { lines: string[]; restore: () => void } => {
+    const lines: string[] = []
+    const spy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(' '))
+    })
+    return { lines, restore: () => spy.mockRestore() }
+  }
+  const parseJsonLines = (lines: string[]): Array<Record<string, unknown> | null> =>
+    lines.map((line) => {
+      try {
+        return JSON.parse(line) as Record<string, unknown>
+      } catch {
+        return null
+      }
+    })
+
+  it('json：请求日志单行可解析，键含 time/level/msg/method/path/status/durationMs', async () => {
+    const { lines, restore } = captureLogs()
+    try {
+      const port = await freePort()
+      const handle = await startServeServer({ config, configDir: SRC, port, logFormat: 'json' })
+      handles.push(handle)
+      await fetch(`http://127.0.0.1:${port}/`)
+      const requestLine = parseJsonLines(lines).find((entry) => entry?.msg === 'request')
+      expect(requestLine).toMatchObject({ level: 'info', method: 'GET', path: '/', status: 200 })
+      expect(typeof requestLine?.durationMs).toBe('number')
+      expect(typeof requestLine?.time).toBe('string')
+    } finally {
+      restore()
+    }
+  })
+
+  it('env OASPRESS_LOG_FORMAT=json 在未传选项时生效（全行 JSON）', async () => {
+    process.env.OASPRESS_LOG_FORMAT = 'json'
+    const { lines, restore } = captureLogs()
+    try {
+      const port = await freePort()
+      const handle = await startServeServer({ config, configDir: SRC, port })
+      handles.push(handle)
+      const parsed = parseJsonLines(lines).filter((entry) => entry !== null)
+      expect(parsed.length).toBeGreaterThan(0)
+    } finally {
+      restore()
+      delete process.env.OASPRESS_LOG_FORMAT
+    }
+  })
+
+  it('pretty（缺省）：人读单行（oaspress serve 前缀），非 JSON', async () => {
+    const { lines, restore } = captureLogs()
+    try {
+      const port = await freePort()
+      const handle = await startServeServer({ config, configDir: SRC, port })
+      handles.push(handle)
+      await fetch(`http://127.0.0.1:${port}/`)
+      expect(lines.some((line) => line.includes('oaspress serve'))).toBe(true)
+      expect(lines.every((line) => !line.trimStart().startsWith('{')))
+    } finally {
+      restore()
+    }
   })
 })
