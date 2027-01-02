@@ -90,7 +90,7 @@ export function flatHtmlArtifactFor(config: DocsConfig, route: string, outDir: s
 
 // public 是 Vite 静态资源目录约定（原样进产物，不参与页面扫描，
 // 其中的 .md / .html 也不会被当成内容页）。另跳过点目录与 `_` 前缀目录——
-// 与 静态站生成器 等内容框架同口径的「非内容区」约定：站点内的
+// 与静态站生成器通行的「非内容区」约定一致：站点内的
 // 内部草稿 / 流程文档放 `_` 前缀目录（如 docs/_internals）即可不进页面 /
 // sitemap / llms / 搜索全链
 const SKIP_DIR_NAMES = new Set(['node_modules', '.git', 'dist', 'public'])
