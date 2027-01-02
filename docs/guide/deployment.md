@@ -186,7 +186,7 @@ server {
 
 - **认证与权限**：workflow 已声明 `contents: read` + `id-token: write`（OIDC 必需），发布步骤统一在包目录用 `npm` CLI（Node 24 并升级 `npm@latest` 确保满足 OIDC 与 `npm stage publish` 所需的 npm ≥ 11.15.0）。
 - **三种手动模式（`workflow_dispatch` 的 `mode`）**：
-  - `dry-run`（默认）：只执行 `npm pack --dry-run` 打包核验，不写 registry（仓库当前版本 `0.1.1`）；
+  - `dry-run`（默认）：只执行 `npm pack --dry-run` 打包核验，不写 registry（仓库当前版本 `0.1.3`）；
   - `stage`：执行 `npm stage publish` 推入暂存区（Secret `NPM_TOKEN` 配不开 bypass 2FA 的 granular access token，Packages 读写权限；也可走允许 stage 的 OIDC 权限），由维护者到 npmjs.com 个人 **Account Settings → Staged Packages** 审阅并输 2FA 批准后才公开；新包首次 stage 时 registry 会自动发布公开的 `0.0.0-stage` 占位版本占住包名，`0.1.0` 内容在批准后才公开；
   - `oidc`：走 OIDC Trusted Publisher 免 token 执行 `npm publish --access public`（自动带 provenance 来源证明）。前置：包已存在于 npm，且其 Settings → Trusted Publisher 配好本 GitHub 仓（`openappsys/oaspress`）与 workflow 文件名 `release.yml` 并勾选允许 `npm publish`；新配的 Trusted Publisher 须在 **2 天内**完成首次成功发布以完成绑定验证。
 - **tag 正式发布**：push `v*` tag（如 `v0.1.0`）与 `oidc` 模式同路径走 OIDC 免 token 直发。
@@ -250,7 +250,7 @@ oaspress serve   [--config <path>] [--port <n>] [--host <addr>]   # 默认端口
 - **`/healthz` 健康检查**：`GET /healthz`（支持 HEAD，不随 base 前缀偏移）返回 200 JSON——`{ ok, name, version, uptimeSec, generation, lastRefresh: { ok, at, durationMs?, error? } }`。进程存活即 200（K8s liveness 直接可用）；内容刷新失败仍 200（服务在用上一代内容），readiness 按 `lastRefresh` 字段自判；
 - **结构化日志**：`--log-format json`（或环境变量 `OASPRESS_LOG_FORMAT`）输出单行 JSON（`{ time, level, msg, ... }`，请求访问日志含 `method / path / status / durationMs`），Loki / ClickHouse 直采；缺省 pretty 人读单行；
 - **自定义 500 页**：内容目录根放 `500.md`（title + 正文），serve 渲染失败时返回该页（构建产物同时落盘 `500.html` 供静态托管兜底）；未提供时回内置自包含错误页；
-- **测试口径**：serve 核心（真实构建管线 + 递归监听 + socket）由 Windows CI 单测覆盖；全站规模 serve e2e 列入后续批次。
+- **测试口径**：serve 全链路由 e2e 覆盖——`tests/e2e/serve.spec.ts`（初始上线 / no-cache / assets immutable / 内容热更新 / 404 / llms）与 `tests/e2e/serve-observability.spec.ts`（/healthz / 结构化日志 / 自定义 500 / 慢客户端 staging 删除），Windows CI 全量跑。
 
 适用场景：内容频繁更新、没有 CI 发布流程的内网知识库 / 自托管站点——`Docker` 内 `CMD ["oaspress", "serve", "--host", "0.0.0.0"]` 即一个内容改动自动上线的文档服务。纯静态托管仍是零运维首选，两种形态可并存（编辑期用 serve 实时预览上线，定稿后走 build 静态分发）。
 

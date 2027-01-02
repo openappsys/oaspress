@@ -35,18 +35,16 @@ description: 当前里程碑的明确不做项、已知限制全清单与后续�
 oaspress 面向文档、博客与 API 参考类内容站，提供全量静态产出与按需 SSR 双模部署。当前版本先把内容站的核心体验做完整，以下方向按产品完整度主动评估排期；已落地能力以文档与 CLI 为准：
 
 - **服务端可观测性与运维面（v0.1.3 已交付）**：`/healthz` 健康检查端点 + 结构化日志（`--log-format json`）+ 站点自定义 500 页 + staging 引用计数删除；详见[构建与部署](/guide/deployment)的 serve 章节；
+- **博客体系（v0.1.3 已交付）**：`blog: {}` 即开启，文章 / 列表分页 / 标签归档 / RSS 2.0 三态一致；指南见 [/guide/blog](/guide/blog)；
 
-- 博客（Blog）体系；
 - 编译型组件混排语法（当前以「HTML + Custom Elements」覆盖主要场景，见上方非目标）；
-- OpenAPI / TSDoc 类 API 文档生成；
 - 从其他文档站一键迁移的转换 CLI（含兼容 shim）；
 - 独立的 `create-oaspress` 脚手架分发包（当前 `oaspress init` 已内置，此项可延后）；
 - 托管 SaaS / 评论 / 协作编辑：非目标（商业路线不做）；
-- **图表与数学**（Mermaid 流程图、KaTeX 公式）：已提供官方插件包（`oaspress-plugin-mermaid` / `oaspress-plugin-katex` / `oaspress-plugin-d2`），装包加一行 `plugins` 即得——Mermaid 客户端按需渲染不破坏零运行时；KaTeX 与 D2 构建期 SSR 零客户端 JS（D2 为文本制图，含图页零 JS 增量）；指南见 /guide/diagrams-math；
-- 数据图表官方插件 `oaspress-plugin-chart`——已提供（0.1.2）：```chart 围栏直出 `<oas-chart>` 元素（oas-ui 自研 SVG 组件、11 图型、token 主题亮暗热跟随），插件纯语法适配层、零客户端代码；
-- blog 体系（posts 目录 / RSS / 标签归档）——已提供（0.1.3）：`blog: {}` 即开启，文章 / 列表分页 / 标签归档 / RSS 2.0 三态一致，指南见 /guide/blog；
+- **图表与数学**（Mermaid 流程图、KaTeX 公式）：已提供官方插件包（`oaspress-plugin-mermaid` / `oaspress-plugin-katex` / `oaspress-plugin-d2`），装包加一行 `plugins` 即得——Mermaid 客户端按需渲染不破坏零运行时；KaTeX 与 D2 构建期 SSR 零客户端 JS（D2 为文本制图，含图页零 JS 增量）；指南见 [/guide/diagrams-math](/guide/diagrams-math)；
+- **数据图表官方插件 `oaspress-plugin-chart`**——已提供（0.1.2）：```chart 围栏直出 `<oas-chart>` 元素（oas-ui 自研 SVG 组件、11 图型、token 主题亮暗热跟随），插件纯语法适配层、零客户端代码；
 - OpenAPI 接口文档生成插件——0.1.4 立项；
 - 插件版本化基础设施（manifest 兼容声明 + CLI 安装校验）——0.1.4 立项；
-- **换肤体验**：oas-ui Design Token（CSS 变量）透明化 + 「5 分钟换肤」快速指南（当前已支持 token 覆写与站点样式注入，缺的是上手路径）。
+- **换肤体验（基础能力已交付）**：token 覆写与站点样式注入已支持，上手路径见 [/guide/theming](/guide/theming)；后续做 Design Token 透明化深化。
 
 **发版节奏**：0.1.x 线持续补丁与小幅增强，按真实用户反馈推进到 v1.0；本页与 CHANGELOG 随每个版本更新。

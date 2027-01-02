@@ -16,8 +16,8 @@
  * - **mask 区间**（升序合并后统一判定）：frontmatter 块、代码围栏
  *   （闭合须同字符、长度 ≥ 开启、行尾仅空白）、行内代码（CommonMark 口径——
  *   等长反引号跑在段落内配对，不跨空行 / 结构块，转义感知）、4 空格或制表符
- *   缩进代码行（含混合缩进）、`<pre>` 块、HTML 注释区间、`<oaspress-demo>` 块
- *   （demo 预览机制已另行处理）；blockquote 剥多层 `>` 前缀后判定；
+ *   缩进代码行（含混合缩进）、`<pre>` 块、HTML 注释区间；blockquote 剥多层
+ *   `>` 前缀后判定；
  * - classic script 原样保留（onclick 助手场景不动）；未闭合 / 闭标签落在
  *   mask 内 → 整段原样放回（防误吞）。
  *
@@ -94,9 +94,6 @@ const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})\s*$/
 const INDENTED_CODE_RE = /^(?: {4,}| {0,3}\t)[ \t]*\S/
 /** blockquote 行首前缀（≤3 空格 + 一层或多层 `>` 引用，每层至多一个空白）。 */
 const BLOCKQUOTE_PREFIX_RE = /^ {0,3}(?:>[ \t]?)+/
-/** demo 开/闭（行内出现即认）。 */
-const DEMO_OPEN_RE = /<oaspress-demo\b/g
-const DEMO_CLOSE_RE = /<\/oaspress-demo>/g
 /** pre 开/闭（非全局——.test 不受 lastIndex 状态污染）。 */
 const PRE_OPEN_RE = /<pre\b[^>]*>/i
 const PRE_CLOSE_RE = /<\/pre>/i
@@ -300,8 +297,6 @@ function maskedRanges(source: string): Array<[number, number]> {
   let fenceMarker = ''
   let fenceStart = 0
   let offset = 0
-  let demoDepth = 0
-  let demoStart = 0
   let inPre = false
   let preStart = 0
   for (const line of lines) {
@@ -352,17 +347,8 @@ function maskedRanges(source: string): Array<[number, number]> {
       }
       continue
     }
-    // demo 块配对（行级计数；未闭合则吞到文末）
-    const opens = line.match(DEMO_OPEN_RE)?.length ?? 0
-    const closes = line.match(DEMO_CLOSE_RE)?.length ?? 0
-    if (demoDepth === 0 && opens > 0) demoStart = lineStart
-    if (demoDepth > 0 || opens > 0) {
-      demoDepth = Math.max(0, demoDepth + opens - closes)
-      if (demoDepth === 0) ranges.push([demoStart, lineEnd])
-    }
   }
   if (fenceMarker !== '') ranges.push([fenceStart, source.length])
-  if (demoDepth > 0) ranges.push([demoStart, source.length])
   if (inPre) ranges.push([preStart, source.length])
   // 二阶段：结构区间之上的行内代码 span（段落内配对，不跨空行 / 结构块）
   ranges.push(...inlineCodeRanges(source, ranges))
@@ -371,7 +357,7 @@ function maskedRanges(source: string): Array<[number, number]> {
 
 /**
  * 抽取 md 源码里的顶层 `<script type="module">`（无 src）块为占位注释。
- * mask 区间（frontmatter / 围栏 / 行内代码 / 缩进代码 / pre / 注释 / demo）内的
+ * mask 区间（frontmatter / 围栏 / 行内代码 / 缩进代码 / pre / 注释）内的
  * 出现一律跳过；带 src 的 module script 跳过（交页面脚本管线）。
  */
 export function extractInlineModuleScripts(source: string): InlineScriptExtraction {

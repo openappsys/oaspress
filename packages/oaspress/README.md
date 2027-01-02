@@ -57,14 +57,16 @@ Peer 依赖（宿主需自行安装）：
 ## CLI
 
 ```bash
-oaspress dev     [--config <path>] [--port <n>] [--host <addr>]   # 开发服务器（默认端口 4180）
-oaspress build   [--config <path>]                                # 构建静态站点到输出目录
-oaspress preview [--config <path>] [--port <n>] [--host <addr>]   # 预览构建产物（默认端口 4181）
-oaspress init    [dir] [--title <标题>] [--force]                 # 生成新站骨架（缺省当前目录，冲突需 --force）
+oaspress dev     [--config <path>] [--port <n>] [--host <addr>]                    # 开发服务器（默认端口 4180）
+oaspress build   [--config <path>]                                                 # 构建静态站点到输出目录
+oaspress serve   [--config <path>] [--port <n>] [--host <addr>] [--log-format <pretty|json>]   # 生产级实时部署：启动即构建 + 内容监听秒级重建（默认端口 4182）
+oaspress preview [--config <path>] [--port <n>] [--host <addr>]                    # 预览构建产物（默认端口 4181）
+oaspress init    [dir] [--title <标题>] [--force]                                  # 生成新站骨架（缺省当前目录，冲突需 --force）
 ```
 
-- `--host <addr>`：监听地址，默认 `'localhost'`（仅本机回环）；`--host 0.0.0.0` 或裸 `--host` 开放局域网访问，`--host` 优先于配置的 `host`。
-- 在 `package.json` scripts 里配置好后直接用 `pnpm dev` / `pnpm build` / `pnpm preview` 调用即可。
+- `--host <addr>`：监听地址，缺省绑定 `'127.0.0.1'`（仅本机回环，显式 `'localhost'` 同样归一）；`--host 0.0.0.0` 或裸 `--host` 开放局域网访问，`--host` 优先于配置的 `host`。
+- `--log-format <pretty|json>`（仅 `serve`）：`json` 输出单行结构化 JSON（stdout 全行可解析，Loki / ClickHouse 直采），也可用环境变量 `OASPRESS_LOG_FORMAT` 设置。
+- 在 `package.json` scripts 里配置好后直接用 `pnpm dev` / `pnpm build` / `pnpm serve` / `pnpm preview` 调用即可。
 
 ## 配置示例
 
@@ -131,7 +133,7 @@ script 不重复执行）、`transformHtml` 改写整页 HTML（build 下发生�
 
 ## 编程接口
 
-包根导出 `DocsConfig` 等类型以及 `loadConfig`、`buildSite`、`startDevServer`、`startPreviewServer` 等接口（详见 `dist/types/index.d.ts`）。另有子路径导出：
+包根导出 `DocsConfig` 等类型以及 `loadConfig`、`buildSite`、`startDevServer`、`startServeServer` / `startPreviewServer` 等接口（详见 `dist/types/index.d.ts`）。另有子路径导出：
 
 - `oaspress/client`：客户端启动函数 `bootDocsClient()`（自定义入口用）；
 - `oaspress/styles.css`：包内基线样式。
@@ -186,7 +188,7 @@ pnpm dev        # http://localhost:4180
 Peer dependencies (install them in the host project yourself):
 
 - `@oas-ui/ui` (sidebar SSR rendering depends on `oas-sidenav`; use a release that includes this component, e.g. `>=2.7.3`)
-- `@oas-ui/theme`, `@oas-ui/icons`, `@oas-ui/i18n` (`>=2.7.0`, keeping theme tokens, icon resolution, and built-in component strings in sync with the site language)
+- `@oas-ui/theme`, `@oas-ui/icons`, `@oas-ui/i18n` (`>=2.7.3`, keeping theme tokens, icon resolution, and built-in component strings in sync with the site language)
 - `typescript` (optional, `>=5.6`)
 
 > Version note: the `@oas-ui/ui` peer lower bound was tightened to `>=2.7.3` together with the `oas-ui@2.7.3` release; if you use a local unreleased build from this repository, make sure `@oas-ui/ui`'s `dist` has been built first.
@@ -208,14 +210,16 @@ After installation **no client files are needed**: the framework auto-loads the 
 ### CLI
 
 ```bash
-oaspress dev     [--config <path>] [--port <n>] [--host <addr>]   # dev server (default port 4180)
-oaspress build   [--config <path>]                                # build the static site into the output directory
-oaspress preview [--config <path>] [--port <n>] [--host <addr>]   # preview the build output (default port 4181)
-oaspress init    [dir] [--title <title>] [--force]                # scaffold a new site (defaults to the current directory; conflicts need --force)
+oaspress dev     [--config <path>] [--port <n>] [--host <addr>]                    # dev server (default port 4180)
+oaspress build   [--config <path>]                                                 # build the static site into the output directory
+oaspress serve   [--config <path>] [--port <n>] [--host <addr>] [--log-format <pretty|json>]   # production live deploy: build on start + sub-second rebuild on content change (default port 4182)
+oaspress preview [--config <path>] [--port <n>] [--host <addr>]                    # preview the build output (default port 4181)
+oaspress init    [dir] [--title <title>] [--force]                                 # scaffold a new site (defaults to the current directory; conflicts need --force)
 ```
 
-- `--host <addr>`: listen address, default `'localhost'` (local loopback only); `--host 0.0.0.0` or a bare `--host` opens LAN access, and `--host` takes precedence over the configured `host`.
-- Once configured in `package.json` scripts, simply invoke them as `pnpm dev` / `pnpm build` / `pnpm preview`.
+- `--host <addr>`: listen address, defaults to `'127.0.0.1'` (local loopback only; explicit `'localhost'` is normalized the same way); `--host 0.0.0.0` or a bare `--host` opens LAN access, and `--host` takes precedence over the configured `host`.
+- `--log-format <pretty|json>` (serve only): `json` emits single-line structured JSON (every stdout line parses, ready for Loki / ClickHouse); the `OASPRESS_LOG_FORMAT` env var works the same way.
+- Once configured in `package.json` scripts, simply invoke them as `pnpm dev` / `pnpm build` / `pnpm serve` / `pnpm preview`.
 
 ### Configuration example
 
@@ -258,7 +262,7 @@ Configure the `plugins` array to attach plugins (executed serially in array orde
 
 ### Programmatic API
 
-The package root exports types such as `DocsConfig` as well as APIs like `loadConfig`, `buildSite`, `startDevServer`, and `startPreviewServer` (see `dist/types/index.d.ts` for details). There are also subpath exports:
+The package root exports types such as `DocsConfig` as well as APIs like `loadConfig`, `buildSite`, `startDevServer`, and `startServeServer` / `startPreviewServer` (see `dist/types/index.d.ts` for details). There are also subpath exports:
 
 - `oaspress/client`: the client boot function `bootDocsClient()` (for custom entries);
 - `oaspress/styles.css`: the in-package baseline styles.

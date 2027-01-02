@@ -1169,7 +1169,7 @@ export function renderLayout(input: LayoutInput): string {
   }
   const pageMetaHtml = `<div class="docs-page-meta">${pageMetaParts.join('')}</div>`
 
-  // 顶栏切换控件外观（langSwitch / themeSwitch）：站点级配置，非法值静默回退 'dropdown'
+  // 顶栏切换控件外观（langSwitch / themeSwitch）：站点级配置，非法值告警回退（console.warn） 'dropdown'
   const langSwitchMode: 'dropdown' | 'icon' = config.langSwitch === 'icon' ? 'icon' : 'dropdown'
   const themeSwitchMode: 'dropdown' | 'icon' = config.themeSwitch === 'icon' ? 'icon' : 'dropdown'
   const langSwitchHtml = renderLangSwitch(

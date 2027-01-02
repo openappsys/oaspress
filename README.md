@@ -50,6 +50,10 @@ pnpm dev        # http://localhost:4180
 | [站内搜索](https://oaspress.dev/guide/search) | Pagefind 索引、搜索弹层交互与多语言检索 |
 | [多语言与 RTL](https://oaspress.dev/guide/i18n) | locales 路由、界面词表覆写与 RTL 推导 |
 | [无障碍](https://oaspress.dev/guide/accessibility) | 内置无障碍设计与 axe 门禁口径 |
+| [内置博客](https://oaspress.dev/guide/blog) | 文章 / 列表分页 / 标签归档 / RSS 2.0（`blog: {}` 即开启） |
+| [图表与数学](https://oaspress.dev/guide/diagrams-math) | Mermaid / KaTeX / D2 / chart 四个官方插件接入 |
+| [插件开发](https://oaspress.dev/guide/plugin-author) | 五钩子 + 三数据字段契约、示例插件全解 |
+| [主题定制](https://oaspress.dev/guide/theming) | Design Token 覆写与站点样式注入 |
 | [非目标与路线图](https://oaspress.dev/guide/roadmap) | 当前不做项、已知限制与后续里程碑 |
 
 ### 许可
@@ -103,6 +107,10 @@ Full guides live on the docs site:
 | [Site Search](https://oaspress.dev/guide/search) | Pagefind indexing, palette interactions, multilingual search |
 | [i18n & RTL](https://oaspress.dev/guide/i18n) | locales routing, UI string overrides, RTL derivation |
 | [Accessibility](https://oaspress.dev/guide/accessibility) | Built-in accessibility design and the axe gate |
+| [Built-in Blog](https://oaspress.dev/guide/blog) | Posts, paginated lists, tag archives, RSS 2.0 (`blog: {}` turns it on) |
+| [Diagrams & Math](https://oaspress.dev/guide/diagrams-math) | The four official plugins: Mermaid / KaTeX / D2 / chart |
+| [Plugin Authoring](https://oaspress.dev/guide/plugin-author) | The five-hook + three-data-field contract, full example plugin |
+| [Theming](https://oaspress.dev/guide/theming) | Design Token overrides and site style injection |
 | [Non-goals & Roadmap](https://oaspress.dev/guide/roadmap) | Current non-goals, known limitations, upcoming milestones |
 
 ### License

@@ -241,7 +241,6 @@ export function buildRssFeed(opts: RssFeedOptions): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0">\n${channel}\n</rss>\n`
 }
 
-/** 列表页视图数据（blogRoutesFor 同源路由约定：无尾斜杠）。 */
 /** 列表页视图数据（框架路由约定：无尾斜杠）。 */
 export interface BlogListPage {
   /** 本页文章（date 倒序切片）。 */

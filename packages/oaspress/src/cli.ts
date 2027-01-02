@@ -24,13 +24,14 @@ const USAGE = `oaspress — 原生、框架无关的内容站框架
 用法：
   oaspress dev     [--config <path>] [--port <n>] [--host <addr>]   启动开发服务器（默认端口 4180）
   oaspress build   [--config <path>]                                构建静态站点到输出目录
-  oaspress serve   [--config <path>] [--port <n>] [--host <addr>]   生产级实时部署：启动即构建 + 内容监听秒级增量重建（默认端口 4182）
+  oaspress serve   [--config <path>] [--port <n>] [--host <addr>] [--log-format <pretty|json>]   生产级实时部署：启动即构建 + 内容监听秒级增量重建（默认端口 4182）
   oaspress preview [--config <path>] [--port <n>] [--host <addr>]   预览构建产物（默认端口 4181）
   oaspress init    [dir] [--title <标题>] [--force]                 在目录生成文档站骨架（缺省当前目录；已存在同名文件需 --force 覆盖）
   oaspress --help / -h     打印本用法说明
   oaspress --version / -v  打印版本号
 
 --host <addr>：监听地址，缺省仅本机回环（dev / preview / serve 同口径绑 '127.0.0.1'，显式 'localhost' 同样归一）；--host 0.0.0.0 或裸 --host 开放局域网访问。
+--log-format <pretty|json>（仅 serve）：日志输出格式——json 为单行结构化 JSON（stdout 全行可解析，Loki / ClickHouse 直采）；也可用环境变量 OASPRESS_LOG_FORMAT 设置。
 默认在当前目录查找 oaspress.config.ts。未知命令与未知选项直接报错退出（非零退出码并给出 --help 指引），不静默忽略。`
 
 /** 读取包版本号（--version 输出源）：相对模块定位 package.json，读不到回退 'unknown' 不阻断 CLI。 */
@@ -53,8 +54,9 @@ function allowedOptions(command: string): readonly string[] {
 }
 
 /**
- * 解析 dev / build / preview 共用选项。白名单外的选项（含拼写错误）直接报错——
- * 静默忽略会把打错字酿成神秘行为；带值选项缺值、多余位置参数同样报错。
+ * 解析 dev / build / preview / serve 共用选项（serve 另有 --log-format）。白名单外的
+ * 选项（含拼写错误）直接报错——静默忽略会把打错字酿成神秘行为；
+ * 带值选项缺值、多余位置参数同样报错。
  */
 export function parseOptions(args: string[], command: string): CliOptions {
   const options: CliOptions = {}

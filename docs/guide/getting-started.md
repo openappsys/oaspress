@@ -20,7 +20,7 @@ oaspress 是一个原生、框架无关的内容站框架（面向文档、博�
 
 | 包名 | 作用 | 版本要求与说明 |
 | --- | --- | --- |
-| `oaspress` | 框架本体（npm 包名；CLI 命令名仍为 `oaspress`） | 当前版本 `0.1.1`；导出 `DocsConfig` 等类型与编程接口 |
+| `oaspress` | 框架本体（npm 包名；CLI 命令名仍为 `oaspress`） | 当前版本 `0.1.3`；导出 `DocsConfig` 等类型与编程接口 |
 | `@oas-ui/ui` | 壳层与正文的 Web Components | 侧栏使用 `oas-sidenav`，需要包含该组件的版本（自 **`2.7.3`** 起提供正式版） |
 | `@oas-ui/theme` | 设计 token 主题 CSS（含浅色 / 深色变量） | 与 `@oas-ui/ui` 同代版本（dev 下主题 CSS 与皮肤层从这里解析） |
 | `@oas-ui/icons` | 内置图标注册表（侧栏图标、顶栏图标按钮） | 与 `@oas-ui/ui` 同代版本 |
@@ -193,7 +193,7 @@ export default {
 ```bash
 oaspress dev     [--config <path>] [--port <n>] [--host <addr>]
 oaspress build   [--config <path>]
-oaspress serve   [--config <path>] [--port <n>] [--host <addr>]
+oaspress serve   [--config <path>] [--port <n>] [--host <addr>] [--log-format <pretty|json>]
 oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 ```
 
@@ -202,8 +202,9 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 | `--config <path>` | 全部四个命令 | 指定配置文件路径；缺省在当前工作目录查找 `oaspress.config.ts` |
 | `--port <n>` | `dev` / `serve` / `preview` | 监听端口，`1`–`65535` 整数，非法端口抛错；`dev` 默认 `4180`，`serve` 默认 `4182`，`preview` 默认 `4181` |
 | `--host <addr>` | `dev` / `serve` / `preview` | 监听地址，缺省绑定 `127.0.0.1`（dev / serve / preview 同口径，显式 `'localhost'` 同样归一为 `127.0.0.1`）；**裸 `--host`（后无值或下一个参数是另一个 `--选项`）等价 `--host 0.0.0.0`** |
+| `--log-format <pretty\|json>` | 仅 `serve` | 日志输出格式：`json` 为单行结构化 JSON（stdout 全行可解析，Loki / ClickHouse 直采；`/healthz` 探针不入访问日志）；也可用环境变量 `OASPRESS_LOG_FORMAT` 设置 |
 | `--help` / `-h` | 全局 | 打印用法说明（在子命令位置以外作为首个参数传入） |
-| `--version` / `-v` | 全局 | 打印包版本号（如 `0.1.1`）后退出；与 `--help` 一样作为首个参数传入 |
+| `--version` / `-v` | 全局 | 打印包版本号（如 `0.1.3`）后退出；与 `--help` 一样作为首个参数传入 |
 
 未知命令与未知选项会直接报错并以非零退出码退出（列出可用命令 / 选项清单并提示 `--help`），不会静默忽略——`oaspress foobar` 与 `oaspress dev --nope` 都会立即失败；`build` 不接受 `--port` / `--host`。
 
@@ -211,7 +212,7 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 
 ## 文件与路由映射
 
-扫描内容目录时只收集 `.md` 和 `.html` 文件，并跳过 `node_modules`、`.git`、`dist` 与 `public` 目录。目录末尾的 `index` 段会归一掉：
+扫描内容目录时只收集 `.md` 和 `.html` 文件，并跳过 `node_modules`、`.git`、`dist` 与 `public` 目录，以及 `_` 前缀目录与点目录（内部草稿 / 流程文档放 `_` 前缀目录即不进页面 / sitemap / llms / 搜索全链）。目录末尾的 `index` 段会归一掉：
 
 | 内容目录中的文件 | 生成的路由 | 构建写入的 HTML |
 | --- | --- | --- |
@@ -249,13 +250,15 @@ CI（`.github/workflows/ci.yml`）共 4 个 job：
 
 ```text
 packages/oaspress/
-  src/cli.ts         CLI 入口（dev / build / preview）
+  src/cli.ts         CLI 入口（dev / build / serve / preview / init）
   src/config.ts      加载 oaspress.config.ts（Vite loadConfigFromFile 打包执行）
   src/markdown.ts    markdown-it + 容器插件 + 标题锚点 + Shiki 构建期高亮
   src/toc.ts         标题 slug 与去重
   src/layout.ts      HTML 模板（壳层组件 + JSON 属性传参）
-  src/ssg.ts         扫描内容 → 渲染 → Vite 产出客户端资源 → 写 dist
+  src/ssg.ts         扫描内容 → 渲染 → Vite 产出客户端资源 → 写 dist（build / serve 共用渲染核）
+  src/blog.ts        内置博客体系（文章收集 / 列表分页 / 标签 / RSS）
   src/dev.ts         Vite dev server + markdown 路由中间件
+  src/serve.ts       生产级实时部署（staging 原子切换 + 可观测性）
   src/preview.ts     内置静态 preview 服务器
   src/client/        包内客户端运行时，经 exports 子路径 oaspress/client 分发
   src/styles/base.css 包内基线样式，构建后经 exports 子路径 ./styles.css 分发

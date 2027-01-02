@@ -513,9 +513,6 @@ export interface OaspressPlugin {
   buildEnd?(ctx: OaspressPluginBuildEndContext): void | Promise<void>
 }
 
-/** 兼容别名：`plugins` 数组项统一为 `OaspressPlugin` 后保留的旧类型名（纯类型，结构完全一致，0.1.0 生命周期插件对象天然兼容）。 */
-
-/** oaspress.config.ts 的 default 导出类型。 */
 /**
  * 博客配置（**用户输入态**：全部字段可选，归一后补默认值——文档口径 `blog: {}` 即开启）。
  * 内部归一形态见 `NormalizedBlogConfig`。
@@ -546,6 +543,7 @@ export interface NormalizedBlogConfig {
  */
 export type ResolvedDocsConfig = Omit<DocsConfig, 'blog'> & { title: string; blog?: NormalizedBlogConfig }
 
+/** oaspress.config.ts 的 default 导出类型。 */
 export interface DocsConfig {
   /**
    * 站点标题（顶栏与页面 title 后缀）。配置缺省时由 `normalizeUserConfig`
@@ -572,7 +570,7 @@ export interface DocsConfig {
    * - `'sidebar-first'`（通高侧栏）：左栏通高（上品牌链接、下导航树），
    *   右栏上层吸顶顶栏、下层正文与右目录。
    *
-   * 站点级配置，不按语言分别覆写；非法值构建期静默回退 `'topbar'`；
+   * 站点级配置，不按语言分别覆写；非法值构建期告警回退（console.warn，不中断构建） `'topbar'`；
    * 移动端（≤768px）两种骨架都隐藏桌面侧栏，统一走顶栏汉堡钮 + `oas-drawer`
    * 抽屉导航。
    */
@@ -595,7 +593,7 @@ export interface DocsConfig {
    * - `'dropdown'`：无边框文字下拉（`oas-select`，直接显示当前语言名称）；
    * - `'icon'`：语言图标按钮（「文A」翻译字形，内置 translate 图标）+ 下拉菜单（`oas-dropdown`，菜单列出各语言名称）。
    *
-   * 站点级配置，不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；
+   * 站点级配置，不按语言分别覆写；非法值构建期告警回退（console.warn，不中断构建） `'dropdown'`；
    * 与 `themeSwitch`、`shellLayout`、`sidebarTreeLines` 自由组合。多语言站点才渲染该控件。
    */
   langSwitch?: 'dropdown' | 'icon'
@@ -605,7 +603,7 @@ export interface DocsConfig {
    * - `'icon'`：图标按钮（浅色太阳 / 深色月亮）+ 下拉菜单（`oas-dropdown`），
    *   点开仍是「跟随系统 / 浅色 / 深色」三态菜单（保留 `auto` 入口，当前项打勾）。
    *
-   * 站点级配置，不按语言分别覆写；非法值构建期静默回退 `'dropdown'`；
+   * 站点级配置，不按语言分别覆写；非法值构建期告警回退（console.warn，不中断构建） `'dropdown'`；
    * 与 `langSwitch`、`shellLayout`、`sidebarTreeLines` 自由组合。
    */
   themeSwitch?: 'dropdown' | 'icon'
@@ -620,7 +618,7 @@ export interface DocsConfig {
    *
    * 作用于顶栏导航分组下拉与 `'icon'` 外观的 `langSwitch` / `themeSwitch` 下拉菜单
    * （均为 `oas-dropdown`）；文字 `'dropdown'` 外观的 `oas-select` 下拉不受影响
-   * （始终点击展开）。站点级配置，不按语言分别覆写；非法值构建期静默回退 `'click'`；
+   * （始终点击展开）。站点级配置，不按语言分别覆写；非法值构建期告警回退（console.warn，不中断构建） `'click'`；
    * dev 下修改自动热重载并刷新页面，build / preview 产物需重新 build 后查看。
    */
   switchTrigger?: 'click' | 'hover'
@@ -737,7 +735,7 @@ export interface DocsConfig {
   /** 输出目录（相对配置文件目录），默认 `dist`。 */
   outDir?: string
   /**
-   * dev / preview 服务器监听地址。缺省绑定字面量 `'127.0.0.1'`（仅本机访问，
+   * dev / preview / serve 服务器监听地址。缺省绑定字面量 `'127.0.0.1'`（仅本机访问，
    * 安全默认；显式 `'localhost'` 同样归一为 `'127.0.0.1'`——dev 与 preview 同口径，
    * 不依赖系统对 `localhost` 的解析结果）；需要局域网 / 手机 / 其他机器访问时
    * 设为 `'0.0.0.0'`（或 `'::'`）；也可指定具体 IP（如 `'192.0.2.10'`）。

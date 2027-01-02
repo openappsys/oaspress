@@ -156,8 +156,9 @@ function normalizeMarkdown(raw: unknown): DocsConfig['markdown'] | undefined {
 /**
  * 站点插件数组归一（唯一扩展契约：生命周期钩子 + 内容能力钩子同一数组）：
  * 非数组 → undefined；数组项须为普通对象，浅构造新对象只保留白名单字段——
- * `name` 非空字符串、八个钩子（transformHead / transformHtml / buildEnd /
- * markdownIt / pageHead）与数据字段（head / clientScripts / publicAssets）
+ * `name` 非空字符串、五个内容 / 生命周期钩子（transformHead / transformHtml /
+ * buildEnd / markdownIt / pageHead）与三个数据字段（head / clientScripts /
+ * publicAssets）
  * 保留函数 / 数据引用，绝不做深拷贝抹函数；既无 name 也无任何字段能力的
  * 空插件跳过；全部非法 / 空数组返回 undefined（与其余可选字段「未配置不设键」
  * 的归一口径一致）。
@@ -423,7 +424,7 @@ export function normalizeUserConfig(raw: unknown): Omit<DocsConfig, 'blog'> & { 
     locales: user.locales,
     contentDir: user.contentDir ?? '.',
     outDir: user.outDir ?? 'dist',
-    // dev / preview 监听地址：非空字符串（trim 后）才生效，其余视为未配置（沿用默认仅本机）
+    // dev / preview / serve 监听地址：非空字符串（trim 后）才生效，其余视为未配置（沿用默认仅本机）
     host:
       typeof user.host === 'string' && user.host.trim() !== ''
         ? user.host.trim()

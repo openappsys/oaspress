@@ -11,7 +11,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 
 ## 全字段速查
 
-下表覆盖 `DocsConfig` 的全部 37 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
+下表覆盖 `DocsConfig` 的全部 38 个字段。标注「站点级」的字段不按语言分别覆写（在配置对象顶层设置一次即对所有语言生效）。
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `locales` | `Record<string, LocaleOption>` | — | 多语言配置；显式含 `root` 键才启用多语言 |
 | `contentDir` | `string` | `'.'` | 内容目录，相对配置文件所在目录 |
 | `outDir` | `string` | `'dist'` | 输出目录，相对配置文件所在目录 |
-| `host` | `string` | `'127.0.0.1'`（显式 `'localhost'` 同样归一） | dev / preview 监听地址（缺省仅本机回环）；CLI `--host` 优先 |
+| `host` | `string` | `'127.0.0.1'`（显式 `'localhost'` 同样归一） | dev / preview / serve 监听地址（缺省仅本机回环）；CLI `--host` 优先 |
 | `siteUrl` | `string` | — | 站点规范根 URL（末尾斜杠自动去除）。只写协议 + 域名根，部署路径前缀由 `base` 表达（两者不重复写路径） |
 | `base` | `string` | — | 子路径部署前缀（站点级），如 `'/oaspress/'`；缺省为根路径部署。写法自动归一（带 / 不带首尾斜杠等价）；只接受站内路径前缀，完整 URL、`.` / `..` 段、反斜杠、控制字符、`?` / `#` 配置期报错。详见下方「子路径部署 `base`」 |
 | `llms` | `boolean \| LlmsOptions` | `true` | 是否产出 llms 文件与每页 `.md` 镜像；`false` 全关 |
@@ -52,6 +52,7 @@ dev 模式下修改配置文件（或其 import 的本地文件）会自动重�
 | `markdown` | `{ options?, config? }` | — | markdown 管线扩展（站点级）：`options.html` / `options.linkify` 覆盖底层 markdown-it 基础开关（缺省均为 `true`）；`config(md)` 钩子注册自定义 markdown-it 插件或覆写渲染规则（在框架全部内置规则之后执行）。dev 下修改 `config` 函数体保存自动重建重载生效，见下方「markdown 管线扩展」 |
 | `plugins` | `OaspressPlugin[]` | — | 站点插件数组（唯一扩展契约，站点级，按数组顺序串行执行）：生命周期钩子 `transformHead` / `transformHtml` 在 build 与 dev 全链路一致生效，`buildEnd` 仅 `oaspress build` 死链检查通过后执行一次（dev 不触发）；内容能力钩子 `markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets` 同一数组接入。钩子抛错使构建失败且错误信息定位到插件名与原因；dev 下修改插件函数体保存自动热重载。见下方「插件与生命周期钩子」 |
 | `versions` | `VersionsConfig` | — | 多版本文档（站点级）：本地版本 `{ label, prefix, dir, sidebar? }` 或外链 `{ label, href }`（`dir` 与 `href` 二选一）。顶栏版本徽标升级为版本切换下拉；版本前缀在语言前缀之后（`/v0.1/...`、`/en/v0.1/...`）；未配置时保持原 `version` 徽标行为不变。见下方「多版本文档（versions）」 |
+| `blog` | `BlogConfig` | — | 内置博客体系（站点级）：`blog: {}` 即开启——`posts` 目录约定的文章 / 列表分页 / 标签归档 / RSS 2.0。字段：`dir`（posts 目录名，缺省 `'posts'`）、`postsPerPage`（缺省 10）、`rss`（缺省 `true`；需配置 `siteUrl`，缺省跳过并告警）、`rssLimit`（缺省 20）。多语言每 locale 独立 `<locale>/<dir>/` 正交。frontmatter：`date` 必填（ISO 日期，缺失构建报错定位文件）、`draft`（build / serve 全链排除；dev 渲染 + 徽标 + noindex）、`tags`（字符串数组，去重保序）、`slug`（覆写整段页面路由）。详见 [/guide/blog](/guide/blog) |
 
 ## 扩展机制怎么选：`markdown.config` / `plugins`
 
@@ -190,6 +191,10 @@ export default {
 | `layout` | `'doc' \| 'home'` | `'doc'` | `'home'` 首页布局：隐藏面包屑 / 上下页 / 目录，渲染 `hero` 与 `features` |
 | `hero` | `HeroConfig` | — | Hero 区：`name`（品牌小标题）、`text`（主标题，页面唯一 `<h1>`，缺省回退 name → 页面标题）、`tagline`（副标题）、`image`（配图）、`actions`（`{ text, link, theme? }` 按钮组，theme 缺省 brand / alt 次级） |
 | `features` | `FeatureItem[]` | — | 特性卡片：`{ title（必填）, details?, icon?, link?, linkText? }`；带 `link` 的卡片整卡可点击 |
+| `date` | `string` | — | 文章发布日期（仅博客文章页）：ISO 日期（`YYYY-MM-DD`）；必填，缺失构建报错定位文件 |
+| `draft` | `boolean` | `false` | 草稿（仅博客文章页）：`true` 时 build / serve 全链排除（页面 / 列表 / feed / sitemap / llms 均不产出）；dev 渲染 + 草稿徽标 + noindex |
+| `tags` | `string[]` | `[]` | 标签（仅博客文章页）：去重保序；每个标签生成 `/{dir}/tags/{tag}` 归档页（Unicode 标签百分号编码） |
+| `slug` | `string` | 文件路径推导 | 路由覆写（仅博客文章页）：整段折算为 `/{dir}/{slug}` 页面路由（扁平落在目录根），渲染 / 产物 / 路由表同源 |
 
 示例（首页 + 自定义页组合）：
 
@@ -592,7 +597,7 @@ export default {
   langSwitch: 'icon',
   themeSwitch: 'icon',
   switchTrigger: 'hover',
-  version: { text: 'v0.1.1', href: 'https://github.com/openappsys/oaspress/releases' },
+  version: { text: 'v0.1.3', href: 'https://github.com/openappsys/oaspress/releases' },
   nav: [
     { text: '首页', link: '/' },
     { text: '快速开始', link: '/guide/getting-started' },

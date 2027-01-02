@@ -53,7 +53,7 @@ slug: 可选路由覆写   # 缺省取文件名
 | 标签 | `/posts/tags/<tag>`（中文等 Unicode 标签自动百分号编码） |
 | feed | `/rss.xml`、多语言 `/<locale>/rss.xml` |
 
-文章页带标题 h1、日期与标签 meta 块、按日期排序的上一篇 / 下一篇。列表页与标签页不进 llms 收录；列表分页页（`/page/n`）不进 sitemap（canonical 语义集中第 1 页）。站点全部页面的 head 自动注入对应语言的 feed autodiscovery 链接。
+文章页带标题 h1、日期与标签 meta 块、按日期排序的上一篇 / 下一篇。列表页与标签页不进 llms 收录；列表分页页（`/page/n`）不进 sitemap（canonical 语义集中第 1 页）。配置 siteUrl 时，站点全部页面的 head 自动注入对应语言的 feed autodiscovery 链接（siteUrl 未配置则跳过 feed 产出并告警，head 不注入）。
 
 ## 多语言
 

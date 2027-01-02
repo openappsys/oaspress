@@ -33,6 +33,7 @@ export type {
   VersionsConfig,
 } from './types.js'
 export { loadConfig, type LoadedConfig } from './config.js'
+export type { ResolvedDocsConfig } from './types.js'
 export { baseNoSlash, normalizeBase, stripBase, withBase } from './base.js'
 export { normalizeHeadTags, resolvePageMetaExtras } from './page-meta.js'
 export {
@@ -53,7 +54,13 @@ export {
 } from './ssg.js'
 export { startDevServer } from './dev.js'
 export { startPreviewServer } from './preview.js'
-export { startServeServer, type ServeServerHandle } from './serve.js'
+export {
+  createLogger,
+  startServeServer,
+  type ServeLogFormat,
+  type ServeLogger,
+  type ServeServerHandle,
+} from './serve.js'
 export { buildSearchIndex, type SearchIndexResult } from './search-index.js'
 export { collectDeadLinks, type DeadLinkIssue, type DeadLinksCheckResult } from './dead-links.js'
 export {

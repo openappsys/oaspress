@@ -89,7 +89,10 @@ export function flatHtmlArtifactFor(config: DocsConfig, route: string, outDir: s
 }
 
 // public 是 Vite 静态资源目录约定（原样进产物，不参与页面扫描，
-// 其中的 .md / .html 也不会被当成内容页）
+// 其中的 .md / .html 也不会被当成内容页）。另跳过点目录与 `_` 前缀目录——
+// 与 静态站生成器 等内容框架同口径的「非内容区」约定：站点内的
+// 内部草稿 / 流程文档放 `_` 前缀目录（如 docs/_internals）即可不进页面 /
+// sitemap / llms / 搜索全链
 const SKIP_DIR_NAMES = new Set(['node_modules', '.git', 'dist', 'public'])
 
 /** 递归收集内容目录下全部内容文件：.md（markdown 页）与 .html（自定义页）。 */
@@ -97,6 +100,7 @@ async function walkContent(dir: string, acc: string[]): Promise<void> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       if (SKIP_DIR_NAMES.has(entry.name)) continue
+      if (entry.name.startsWith('_') || entry.name.startsWith('.')) continue
       await walkContent(path.join(dir, entry.name), acc)
     } else if (entry.isFile() && (entry.name.endsWith('.md') || entry.name.endsWith('.html'))) {
       acc.push(path.join(dir, entry.name))
@@ -406,7 +410,7 @@ function findClientManifestEntry(
 }
 
 /** 文本产物预压缩旁车（.gz / .br）：静态分发按 Accept-Encoding 协商。 */
-async function precompressStaging(dir: string): Promise<void> {
+export async function precompressStaging(dir: string): Promise<void> {
   const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.txt', '.xml', '.md'])
   const walk = async (current: string): Promise<void> => {
     for (const entry of await readdir(current, { withFileTypes: true })) {
@@ -1250,7 +1254,7 @@ export async function createSiteRenderer(options: {
       ? locales.map((locale) => ({
           label: `${locale.label} (${locale.lang})`,
           sidebar: effectiveSidebar(locale, config),
-          otherLabel: uiStrings(locale.lang).otherGroup,
+          otherLabel: effectiveUiStrings(locale).otherGroup,
           owns:
             locale.key === 'root'
               ? (route: string) => {
@@ -1268,7 +1272,14 @@ export async function createSiteRenderer(options: {
       title: page.rendered.title,
       description: page.rendered.description,
     }))
-    await writeFile(path.join(outDir, 'llms.txt'), buildLlmsTxt(config, llmsPages, sections), 'utf8')
+    // 「其他」分组文案：locale ui.otherGroup 覆写经 effectiveUiStrings 生效
+    //（多语言各节 otherLabel 同源），单语言模式也统一走该口径——dev 同参数
+    const llmsOtherLabel = effectiveUiStrings(locales[0]!).otherGroup
+    await writeFile(
+      path.join(outDir, 'llms.txt'),
+      buildLlmsTxt(config, llmsPages, sections, llmsOtherLabel),
+      'utf8',
+    )
     const llmsFullPages = mainPages.flatMap((page) => {
       const md = mdSourceByRoute.get(page.route)
       // .html 自定义页没有 markdown 原文，不进 llms-full
@@ -1284,7 +1295,7 @@ export async function createSiteRenderer(options: {
     })
     await writeFile(
       path.join(outDir, 'llms-full.txt'),
-      buildLlmsFullTxt(config, llmsFullPages, sections),
+      buildLlmsFullTxt(config, llmsFullPages, sections, llmsOtherLabel),
       'utf8',
     )
 

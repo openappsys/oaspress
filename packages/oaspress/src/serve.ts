@@ -14,14 +14,17 @@
  *   命中零压缩开销）；
  * - 传输协商：HTML 与静态产物 ETag/304（If-None-Match）+ Accept-Encoding
  *   压缩协商（Vary 分桶，压缩表示独立校验器）；静态文件单区间 Range
- *   （206 / 416，媒体拖动与断点续传）；500 兜底为自包含 HTML 页（零外部依赖）；
- * - 资源类请求 → 从当前 staging 目录静态分发；缓存策略由渲染核 manifest 决定：
+ *   （206 / 416，媒体拖动与断点续传）；500 兜底优先用站点自定义 500.md（走完整
+ *   布局 / 插件 / 资产管线），缺省回内置自包含 HTML 页（零外部依赖）；
+ * - 资源类请求 → 从当前 staging 目录静态分发（启动与每次刷新生成 br / gz
+ *   预压缩旁车，Accept-Encoding 直发）；缓存策略由渲染核 manifest 决定：
  *   仅确认带 hash 的 /assets/* 产物 immutable（public/ 与插件固定名资产
  *   no-cache），/pagefind/* 索引包短缓存；
  * - 内容变更（contentDir + versions 本地版本目录递归监听）→ 防抖 200ms →
  *   串行刷新队列构建新 staging（资产 / 快照 / SEO / pagefind 全量自包含）→
  *   原子切换服务根；刷新失败保留当前 staging 继续服务，错误打印到终端；
- *   旧 staging 延迟 2.5s 删除（在途请求读旧文件的宽限窗口）；
+ *   旧 staging 在途流引用计数删除（计数归零即删 + 60s 强制上限防泄漏，
+ *   慢客户端跨重建不再被固定窗口截断）；
  * - **从不写静态产物目录 outDir**——静态 build 产物与实时 staging 彻底分离；
  *   staging 放系统临时目录按实例隔离（mkdtemp 唯一目录），多实例互不干扰；
  * - 配置文件变更需重启进程（dev 才有配置热重载）；
@@ -41,7 +44,7 @@ import { baseNoSlash, stripBase, withBase } from './base.js'
 import { buildSearchIndex } from './search-index.js'
 import { resolveLocalVersions } from './versions.js'
 import { MIME, friendlyListenError, isPageRequest, normalizeLoopbackBind } from './preview.js'
-import { createSiteRenderer, resolvePaths, type SiteRenderer, INTERNAL_ERROR_HTML } from './ssg.js'
+import { createSiteRenderer, resolvePaths, precompressStaging, type SiteRenderer, INTERNAL_ERROR_HTML } from './ssg.js'
 
 /** 动态 Brotli 压缩质量：5 是「压缩率 / 单核耗时」的通行平衡点（11 只用于构建期预压缩）。 */
 const BROTLI_DYNAMIC_QUALITY = 5
@@ -245,8 +248,9 @@ export async function startServeServer(options: {
   const staticOutDir = resolvePaths(config, configDir).outDir
   // staging 放系统临时目录 mkdtemp（按实例唯一）——**绝不能放 contentDir 内**
   // （serve 递归监听 contentDir，staging 写盘会自己触发自己 → 无限刷新循环），
-  // 也不能与静态产物目录 outDir 重合（互相覆盖）
-  const stageParent = mkdtempSync(path.join(tmpdir(), 'oaspress-serve-'))
+  // 也不能与静态产物目录 outDir 重合（互相覆盖）。前缀含 pid：并行测试进程
+  // 各自隔离，互不读到对方的 staging 根
+  const stageParent = mkdtempSync(path.join(tmpdir(), `oaspress-serve-${process.pid}-`))
 
   const stagedDirs = new Set<string>()
   const timers = new Set<ReturnType<typeof setTimeout>>()
@@ -423,6 +427,9 @@ export async function startServeServer(options: {
     // 语言/脚本集合变化由 structuralSignature 反映，保守起见不复用任何旧资产）
     await renderer.buildAssets()
     await renderer.writeStaticArtifacts()
+    // 静态资源 br / gz 预压缩旁车（与 build 驱动同口径）：serve 静态分发按
+    // Accept-Encoding 协商旁车，JS / CSS / 字体不再回退原文件直传
+    await precompressStaging(dir)
     if (config.search !== false) {
       const indexed = await buildSearchIndex(dir)
       logger.info('搜索索引就绪', { pages: indexed.pages })
@@ -493,14 +500,14 @@ export async function startServeServer(options: {
     }
   }
 
-  /** 内容刷新一轮：构建进新 staging → 成功后原子切换服务根 + 代际号，旧 staging 延迟删除。 */
+  /** 内容刷新一轮：构建进新 staging → 成功后原子切换服务根 + 代际号，旧 staging 引用计数删除。 */
   const doRefresh = async (): Promise<void> => {
     const started = Date.now()
     const nextDir = nextStagingDir()
     try {
       const next = await bootInto(nextDir)
-      // 原子切换：指针赋值（渲染缓存随代际号整体失效）；旧 staging 延迟删除
-      // （在途请求仍在读旧文件——2.5s 宽限后清理）
+      // 原子切换：指针赋值（渲染缓存随代际号整体失效）；旧 staging 删除调度
+      //（在途流引用计数：归零即删，慢客户端不被截断，60s 强制上限防泄漏）
       const prevDir = activeDir
       activeDir = nextDir
       current = next

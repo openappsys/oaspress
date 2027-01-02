@@ -127,9 +127,9 @@ function mdFiles(dir: string): string[] {
   return out.sort()
 }
 
-/** 解析 llms.txt 条目行：`- [标题](链接)：描述`。 */
+/** 解析 llms.txt 条目行：`- [标题](链接): 描述`。 */
 function parseLlmsEntries(text: string): Array<{ title: string; url: string; desc: string }> {
-  return [...text.matchAll(/^- \[(.+?)\]\((.+?)\)：(.*)$/gm)].map((m) => ({
+  return [...text.matchAll(/^- \[(.+?)\]\((.+?)\): (.*)$/gm)].map((m) => ({
     title: m[1] ?? '',
     url: m[2] ?? '',
     desc: m[3] ?? '',

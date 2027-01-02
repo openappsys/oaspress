@@ -1167,10 +1167,12 @@ async function createSiteViteServer(
               : undefined
             res.setHeader('Content-Type', 'text/plain; charset=utf-8')
             res.setHeader('Cache-Control', 'no-store')
+            // 「其他」分组文案与 build/serve 同口径（effectiveUiStrings 覆写生效）
+            const llmsOtherLabel = effectiveUiStrings(locales[0]!).otherGroup
             res.end(
               pathname === '/llms.txt'
-                ? buildLlmsTxt(config, listEntries, sections)
-                : buildLlmsFullTxt(config, fullEntries, sections),
+                ? buildLlmsTxt(config, listEntries, sections, llmsOtherLabel)
+                : buildLlmsFullTxt(config, fullEntries, sections, llmsOtherLabel),
             )
             return
           }

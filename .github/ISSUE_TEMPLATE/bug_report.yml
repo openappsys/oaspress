@@ -12,7 +12,7 @@ body:
     attributes:
       label: OASPress 版本（OASPress version）
       description: "`oaspress --version` 的输出，或 `package.json` 中的版本号（Output of `oaspress --version`, or the version in your `package.json`.）"
-      placeholder: 如 0.1.1
+      placeholder: 如 0.1.3
     validations:
       required: true
   - type: input

@@ -28,15 +28,15 @@ export default {
   // 监听地址：开放局域网 IP 访问（默认仅本机可删去此行；dev 下修改 host 会自动重绑监听，CLI --host 优先于配置）
   host: '0.0.0.0',
   // 版本标识：顶栏导航后、搜索前渲染版本徽标；外链自动 target=_blank rel=noopener
-  version: { text: 'v0.1.1', href: 'https://github.com/openappsys/oaspress/releases' },
+  version: { text: 'v0.1.3', href: 'https://github.com/openappsys/oaspress/releases' },
   // 社交分享图（public/ 下的静态资源）：写入每页 og:image / twitter:image，
   // twitter:card 升级 summary_large_image；有 siteUrl 时站内相对路径转绝对 URL
   ogImage: '/og-image.jpg',
   // 官方插件包一行接入：Mermaid 图表（SSR 占位、客户端按需渲染、暗色跟随、svg
   // 无障碍标题）+ KaTeX 公式（构建期 SSR 零客户端 JS、公式页自动注入样式、katex
   // 资产由插件包自动供给）+ D2 文本制图（```d2 围栏构建期渲染内联 SVG，零客户端
-  // JS、暗色双份切换）+ 数据图表（```chart 围栏 Chart.js 客户端按需渲染、
-  // 视口内才拉引擎、站点 token 主题感知与暗色跟随）。
+  // JS、暗色双份切换）+ 数据图表（```chart 围栏直出 <oas-chart> 元素——oas-ui
+  // 自研 SVG 组件、11 图型、token 主题亮暗热跟随；插件纯语法适配层、零客户端代码）。
   // 插件的 markdownIt 钩子在站点 markdown 配置之后执行；接入教程见 /guide/diagrams-math，包内实现见各包 README
   plugins: [mermaid(), katex(), d2(), chart()],
   nav: [
@@ -96,7 +96,7 @@ export default {
   // 示例站启用 'hover' 便于体验。
   switchTrigger: 'hover',
   // 页脚完全可选：省略 footer（或页面 frontmatter `footer: false`）即不渲染页脚；
-  // 官网只放站点级文案，避免把“组件演示”这类导航项重复到每页页脚
+  // 官网只放站点级文案，避免把站点导航项重复到每页页脚
   footer: '基于 OASPress 构建 · 客户端零框架运行时',
   // 多语言：key 是 URL 前缀段——root 为默认语言（无前缀，内容取本目录顶层），
   // en 对应 /en/...（内容取 en/ 目录）；每语言可覆盖 title / description /

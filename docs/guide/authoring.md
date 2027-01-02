@@ -286,4 +286,25 @@ description: 原生 HTML 页面示例
 
 页面脚本文件同样受「禁止全量导入 `'@oas-ui/ui'`」构建门禁约束（除非开启 `allowBarrelImport`）。在脚本里可按需 `import` 依赖；因为换页时脚本会随新页面节点重新执行，写内联脚本时建议用局部变量或 IIFE 封装，避免污染全局或重复绑定 document 级监听。
 
+### md 内联 module script（构建期打包）
+
+markdown 正文可以直接写 `<script type="module">` 代码块（可 `import` 依赖），无需为每个页面维护独立脚本文件——框架在管线之前抽取这些代码块，构建期经 Vite 打包为**外链 hash 产物**后回填（CSP `script-src 'self'` 兼容）：
+
+````md
+<p id="status">加载中</p>
+
+<script type="module">
+  import { fetchStatus } from '/assets/scripts/status.ts'
+  document.querySelector('#status')!.textContent = await fetchStatus()
+</script>
+````
+
+规则与口径：
+
+- **import 说明符**：只用裸包名或 `/` 内容根绝对路径（与 Vite `root = contentDir` 同口径）；**相对路径不支持**（抽取代码无文件系统基准，构建期即报错）。
+- **依赖门禁**：与页面脚本同一「禁止全量导入 `'@oas-ui/ui'`」门禁（`allowBarrelImport` 豁免同口径），报错定位页面路由。
+- **抽取护栏**（与 markdown 渲染语义对拍，常驻测试锁定）：代码围栏 / 缩进代码 / 行内代码 / `<pre>` / HTML 注释 / frontmatter 内的出现一律不抽取；classic 内联 `<script>` 不碰；带 `src` 的 module script 不抽取（交上方页面脚本管线改写打包）；未闭合 / 闭标签落在代码区间内则整段原样放回。
+- **三态语义一致**：build 产物为外链 hash 脚本 + 配套 CSS 并入该页 `<head>`；dev 落 `node_modules/.oaspress-inline` 真实文件走 Vite 全管线（TS 变换 / import 分析 / 热更），URL 带 `?v=` 内容指纹防旧缓存；SPA 换页重执行由 `?oas-revive` 查询串承载，与页面脚本同机制。
+- **错误页同口径**：内容根 `500.md` 里的内联 module script 同样过抽取 / 门禁 / 打包管线。
+
 下一步：[构建与部署](/guide/deployment)。

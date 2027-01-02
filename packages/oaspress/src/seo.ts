@@ -286,6 +286,9 @@ function llmsPageUrl(config: DocsConfig, route: string): string {
   return `${llmsLinkBase(config)}${withBase(config.base, encodeRoutePath(route))}`
 }
 
+/** llms「其他」分组缺省文案（调用方经 ui.otherGroup / effectiveUiStrings 覆写）。 */
+const LLMS_DEFAULT_OTHER_LABEL = '其他'
+
 /**
  * 按 sidebar 分组整理页面条目；不在任何分组里的页面进尾部「其他」组，
  * 保证页面不因漏配 sidebar 而从发现性产出中消失。
@@ -293,6 +296,7 @@ function llmsPageUrl(config: DocsConfig, route: string): string {
 export function groupLlmsEntries<T extends LlmsPageEntry>(
   sidebar: SidebarGroup[],
   pages: T[],
+  otherLabel: string = LLMS_DEFAULT_OTHER_LABEL,
 ): Array<{ label: string; entries: T[] }> {
   const byRoute = new Map(pages.map((page) => [page.route, page]))
   const groups: Array<{ label: string; entries: T[] }> = []
@@ -309,7 +313,7 @@ export function groupLlmsEntries<T extends LlmsPageEntry>(
     if (entries.length > 0) groups.push({ label: group.text, entries })
   }
   const rest = pages.filter((page) => !claimed.has(page.route))
-  if (rest.length > 0) groups.push({ label: '其他', entries: rest })
+  if (rest.length > 0) groups.push({ label: otherLabel, entries: rest })
   return groups
 }
 
@@ -344,9 +348,10 @@ function groupLlmsBySections<T extends LlmsPageEntry>(
   fallbackSidebar: SidebarGroup[],
   pages: T[],
   sections?: LlmsLocaleSection[],
+  otherLabel: string = LLMS_DEFAULT_OTHER_LABEL,
 ): Array<LlmsGroupedSection<T>> {
   if (!sections || sections.length === 0) {
-    return [{ label: null, groups: groupLlmsEntries(fallbackSidebar, pages) }]
+    return [{ label: null, groups: groupLlmsEntries(fallbackSidebar, pages, otherLabel) }]
   }
   const out: Array<LlmsGroupedSection<T>> = []
   const taken = new Set<string>()
@@ -367,13 +372,13 @@ function groupLlmsBySections<T extends LlmsPageEntry>(
       if (entries.length > 0) groups.push({ label: group.text, entries })
     }
     const rest = own.filter((page) => !claimed.has(page.route))
-    if (rest.length > 0) groups.push({ label: section.otherLabel ?? '其他', entries: rest })
+    if (rest.length > 0) groups.push({ label: section.otherLabel ?? otherLabel, entries: rest })
     for (const route of claimed) taken.add(route)
     for (const page of rest) taken.add(page.route)
     out.push({ label: section.label ?? null, groups })
   }
   const leftover = pages.filter((page) => !taken.has(page.route))
-  if (leftover.length > 0) out.push({ label: null, groups: [{ label: '其他', entries: leftover }] })
+  if (leftover.length > 0) out.push({ label: null, groups: [{ label: otherLabel, entries: leftover }] })
   return out
 }
 
@@ -386,16 +391,17 @@ export function buildLlmsTxt(
   config: DocsConfig & { title: string },
   pages: LlmsPageEntry[],
   sections?: LlmsLocaleSection[],
+  otherLabel?: string,
 ): string {
   const { title, description } = llmsHeaderMeta(config)
   const out: string[] = [`# ${title}`]
   if (description) out.push('', `> ${description}`)
-  for (const section of groupLlmsBySections(config.sidebar, pages, sections)) {
+  for (const section of groupLlmsBySections(config.sidebar, pages, sections, otherLabel)) {
     if (section.label !== null) out.push('', `## ${section.label}`)
     for (const group of section.groups) {
       out.push('', section.label !== null ? `### ${group.label}` : `## ${group.label}`)
       for (const entry of group.entries) {
-        const desc = entry.description ? `：${entry.description}` : ''
+        const desc = entry.description ? `: ${entry.description}` : ''
         out.push(`- [${entry.title}](${llmsPageUrl(config, entry.route)})${desc}`)
       }
     }
@@ -412,11 +418,12 @@ export function buildLlmsFullTxt(
   config: DocsConfig & { title: string },
   pages: LlmsFullPageEntry[],
   sections?: LlmsLocaleSection[],
+  otherLabel?: string,
 ): string {
   const { title, description } = llmsHeaderMeta(config)
   const out: string[] = [`# ${title}`]
   if (description) out.push('', `> ${description}`)
-  for (const section of groupLlmsBySections(config.sidebar, pages, sections)) {
+  for (const section of groupLlmsBySections(config.sidebar, pages, sections, otherLabel)) {
     for (const group of section.groups) {
       for (const entry of group.entries) {
         out.push(
