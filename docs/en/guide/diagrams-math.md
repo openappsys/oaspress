@@ -93,7 +93,7 @@ Done. Each plugin package takes over the whole loop of the old hand-written reci
 - **mermaid plugin**: overrides the fence renderer (mermaid fences → SSR placeholder divs, all other fences fall through to the built-in highlighter); the client render script is bundled into the client bundle (no page-level `<script>` reference needed), including on-demand rendering, dark-mode re-rendering and svg accessibility `<title>` injection;
 - **katex plugin**: registers the math plugin (build-time rendering; syntax errors fail the build); injects the KaTeX stylesheet link automatically only on pages containing formulas (no page-level frontmatter head needed); the katex CSS and fonts are picked from the katex distribution at package build time and served automatically to `/katex/` in dev and build — no manual copying.
 
-From then on just write ` ```mermaid ` fences and `$...$` / `$$...$$` formulas in your pages. Implementation details live in each package's README and the [GitHub source](https://github.com/openappsys/oaspress/tree/main/packages/plugin-mermaid).
+From then on, write ` ```mermaid ` fences and `$...$` / `$$...$$` formulas in your pages. Implementation details live in each package's README and the [GitHub source](https://github.com/openappsys/oaspress/tree/main/packages/plugin-mermaid).
 
 ## Mermaid usage notes
 

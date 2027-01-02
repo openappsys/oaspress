@@ -106,7 +106,7 @@ pnpm preview    # Preview built output at http://localhost:4181
 
 ## Option C: Add the npm package to an existing project
 
-If your content already lives in another repository, just install the package plus peer dependencies — the client runtime and baseline styles ship inside `oaspress`, so writing `.md` / `.html` files under `contentDir` is enough:
+If your content already lives in another repository, install the package plus its peer dependencies — the client runtime and baseline styles ship inside `oaspress`, so writing `.md` / `.html` files under `contentDir` is enough:
 
 ```bash
 pnpm add -D oaspress typescript

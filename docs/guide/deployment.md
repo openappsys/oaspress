@@ -174,7 +174,7 @@ server {
 
 ## GitHub Actions 自动部署与发布
 
-仓库内置两条发布流水线（`.github/workflows/`），开箱即用：
+仓库内置两条发布流水线（`.github/workflows/`），可直接使用：
 
 ### GitHub Pages 部署（`deploy-pages.yml`）
 

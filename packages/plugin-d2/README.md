@@ -79,7 +79,7 @@ export default {
 }
 ```
 
-From then on, just write ` ```d2 ` fences in your pages — no page scripts, no manual configuration needed.
+From then on, write ` ```d2 ` fences in your pages — no page scripts, no manual configuration needed.
 
 ### Options
 

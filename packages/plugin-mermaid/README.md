@@ -74,7 +74,7 @@ export default {
 }
 ```
 
-From then on, just write ` ```mermaid ` fences in your pages — no page scripts, no manual configuration needed.
+From then on, write ` ```mermaid ` fences in your pages — no page scripts, no manual configuration needed.
 
 Tutorial (covering the alt convention, failure modes, and the dark-theme mechanism): <https://oaspress.dev/guide/diagrams-math>
 

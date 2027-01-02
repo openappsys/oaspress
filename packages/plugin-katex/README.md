@@ -73,7 +73,7 @@ export default {
 }
 ```
 
-From then on, just write `$E = mc^2$` or `$$...$$` in your pages — no manual asset copying, no page-level head injection.
+From then on, write `$E = mc^2$` or `$$...$$` in your pages — no manual asset copying, no page-level head injection.
 
 Tutorial (covering syntax, failure modes, and dark-theme notes): <https://oaspress.dev/guide/diagrams-math>
 

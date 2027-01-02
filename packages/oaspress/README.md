@@ -219,7 +219,7 @@ oaspress init    [dir] [--title <title>] [--force]                              
 
 - `--host <addr>`: listen address, defaults to `'127.0.0.1'` (local loopback only; explicit `'localhost'` is normalized the same way); `--host 0.0.0.0` or a bare `--host` opens LAN access, and `--host` takes precedence over the configured `host`.
 - `--log-format <pretty|json>` (serve only): `json` emits single-line structured JSON (every stdout line parses, ready for Loki / ClickHouse); the `OASPRESS_LOG_FORMAT` env var works the same way.
-- Once configured in `package.json` scripts, simply invoke them as `pnpm dev` / `pnpm build` / `pnpm serve` / `pnpm preview`.
+- Once configured in `package.json` scripts, run them as `pnpm dev` / `pnpm build` / `pnpm serve` / `pnpm preview`.
 
 ### Configuration example
 

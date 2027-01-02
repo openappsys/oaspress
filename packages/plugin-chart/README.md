@@ -96,7 +96,7 @@ export default {
 }
 ```
 
-From then on, just write ` ```chart ` fences in your pages — the fence content is an oas-chart component dialect JSON:
+From then on, write ` ```chart ` fences in your pages — the fence content is an oas-chart component dialect JSON:
 
 ````md
 ```chart alt="Quarterly revenue bar chart"
