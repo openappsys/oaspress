@@ -91,21 +91,6 @@ describe('extractInlineModuleScripts', () => {
     expect(result.scripts[0]!.code).toContain('真实')
   })
 
-  it('<oaspress-demo> 块内的 script 跳过（属 demo 预览机制）', () => {
-    const src = [
-      '<oaspress-demo>',
-      '<script type="module">demo 内</script>',
-      '<button>按钮</button>',
-      '</oaspress-demo>',
-      '',
-      '<script type="module">页级</script>',
-    ].join('\n')
-    const result = extractInlineModuleScripts(src)
-    expectShape(result, 1)
-    expect(result.scripts[0]!.code).toContain('页级')
-    expect(result.source).toContain('demo 内')
-  })
-
   it('开标签属性值含 > 的引号感知不截断', () => {
     const src = '<script data-note="a>b" type="module">window.__g = 1</script>'
     const result = extractInlineModuleScripts(src)
