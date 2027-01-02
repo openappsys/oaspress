@@ -6,7 +6,7 @@
 
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
-import { readdir, readFile, mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import {
   extractInlineModuleScripts,
@@ -823,12 +823,22 @@ export async function createSiteRenderer(options: {
 
   // 页面脚本产物：文件绝对路径 → manifest 条目（file 为站点根相对产物路径）
   const scriptManifestByFile = new Map<string, ManifestEntry>()
+  // Windows 8.3 短路径形态与用户目录短名会让 path.relative 在两侧路径形态不一致时
+  // 产出 ..\ 链、manifest 键匹配失败——先 realpath 归一再取相对路径
+  //（GitHub windows runner 实证：页面脚本入口查找仅在该环境失败）
+  let contentDirReal: string | undefined
   for (const [route, used] of pageScripts.perPage) {
     const css: string[] = []
     for (const { file } of used) {
       let item = scriptManifestByFile.get(file)
       if (!item) {
-        const relPath = path.relative(contentDir, file).replace(/\\/g, '/')
+        let relPath: string
+        try {
+          contentDirReal ??= await realpath(contentDir)
+          relPath = path.relative(contentDirReal, await realpath(file)).replace(/\\/g, '/')
+        } catch {
+          relPath = path.relative(contentDir, file).replace(/\\/g, '/')
+        }
         const found = findManifestEntry(manifest, relPath)
         if (!found) {
           throw new Error(`构建产物缺少页面脚本入口（manifest 未找到 ${relPath}）`)
