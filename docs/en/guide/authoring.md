@@ -278,4 +278,28 @@ No escaping tricks are needed to show script tag syntax: fenced code blocks and 
 
 Page scripts are subject to the same `'@oas-ui/ui'` barrel-import guard unless `allowBarrelImport` is enabled. Prefer local variables or an IIFE inside inline scripts because scripts re-run whenever their page nodes are inserted again.
 
+### Inline module scripts in Markdown
+
+Markdown bodies can also carry `<script type="module">` tags **without a `src`** — write the script inline and `import` dependencies as usual:
+
+```md
+<p><button id="c-btn" type="button">Count</button> <span id="c-out">0</span></p>
+<script type="module">
+  import { nextCount } from '/assets/scripts/counter-lib.ts'
+
+  const btn = document.querySelector('#c-btn')!
+  const out = document.querySelector('#c-out')!
+  btn.addEventListener('click', () => { out.textContent = String(nextCount()) })
+</script>
+```
+
+The framework extracts these blocks **before markdown parsing** (a placeholder comment passes through the pipeline, so markdown tokens can't corrupt the JS source) and bundles them with Vite at build time into an **external hashed artifact that replaces the placeholder** — the emitted form is a plain external module script, compatible with a CSP of `script-src 'self'`:
+
+- **Import specifiers**: the extracted virtual module has no file-system basis — use bare package names (resolved from the content directory's `package.json`) or `/` content-root-absolute paths (e.g. `'/assets/scripts/x.ts'`); relative paths are not supported and fail at build time;
+- **Tags with `src` are never extracted** — a module script carrying `src` goes through the page-level module script pipeline above, so its `src` is never silently dropped;
+- **Same dependency guard**: inline scripts are checked for full `'@oas-ui/ui'` imports too (unless `allowBarrelImport: true`);
+- **Guard rails**: `<script type="module">` inside frontmatter, fenced code, inline code, indented code lines, `<pre>` blocks, and HTML comments is never extracted (script syntax shown as text is never bundled); classic scripts (without `type="module"`) are left untouched;
+- **dev**: the extracted code is written as real files under `node_modules/.oaspress-inline` and served through the full Vite pipeline, and the page is backfilled with the addressable URL — edits follow the same content hot-update path (in-place replacement, scroll position preserved);
+- **SPA revival**: the backfilled artifact is an external module script, so it re-executes on navigation with the same `?oas-revive=N` revival mechanism as page-level module scripts.
+
 Next: [Build & deployment](/en/guide/deployment).

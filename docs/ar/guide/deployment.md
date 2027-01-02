@@ -51,6 +51,8 @@ docs/dist/
 ├── assets/                        # JS / CSS ذات hash من حزم Vite والأصول الساكنة
 │   └── client-<hash>.js
 ├── pagefind/                      # فهرس بحث Pagefind وملفات التشغيل (عندما search !== false)
+├── 500.html                       # تُصيَّر من 500.md (عند توفيرها؛ احتياطي للاستضافة الساكنة)
+├── rss.xml                        # موجز RSS 2.0 للمدونة (عند تفعيل blog.rss وضبط siteUrl)
 ├── favicon.svg                    # ملفات public/ تُنسخ كما هي إلى الجذر
 ├── og-image.jpg
 ├── robots.txt                     # يُولَّد دائمًا
@@ -184,7 +186,7 @@ server {
 
 - **المصادقة والصلاحيات**: صرّح workflow بـ `contents: read` + `id-token: write` (ضروريان لـ OIDC)، وتستخدم خطوة النشر CLI ‏`npm` في مجلد الحزمة موحدةً (Node 24 مع ترقية `npm@latest` ضمانًا لاستيفاء OIDC و`npm stage publish` المتطلب npm ≥ 11.15.0).
 - **ثلاثة أوضاع يدوية (`mode` في `workflow_dispatch`)**:
-  - `dry-run` (الافتراضي): ينفّذ `npm pack --dry-run` تحققًا للحزم فقط دون كتابة registry (الإصدار الحالي للمستودع `0.1.1`)؛
+  - `dry-run` (الافتراضي): ينفّذ `npm pack --dry-run` تحققًا للحزم فقط دون كتابة registry (الإصدار الحالي للمستودع `0.1.3`)؛
   - `stage`: ينفّذ `npm stage publish` دفعًا إلى منطقة الاستعداد (الـ Secret ‏`NPM_TOKEN` رمز وصول granular مضبوطًا دون bypass لـ 2FA وصلاحيات قراءة / كتابة Packages؛ أو عبر صلاحيات OIDC المسموحة لـ stage)، ويراجع المشرف في **Account Settings ← Staged Packages** على npmjs.com ويوافق بإدخال 2FA قبل النشر العلني؛ وعند أول stage لحزمة جديدة ينشر registry تلقائيًا إصدارًا نائبًا علنيًا `0.0.0-stage` لحجز اسم الحزمة، ويُنشر محتوى `0.1.0` علنيًا بعد الموافقة فقط؛
   - `oidc`: عبر OIDC Trusted Publisher دون token ينفّذ `npm publish --access public` (مع provenance تلقائيًا). الشروط: الحزمة موجودة في npm مسبقًا، وضُبط في إعداداتها Trusted Publisher هذا المستودع GitHub (`openappsys/oaspress`) واسم ملف workflow ‏`release.yml` مع تفعيل السماح لـ `npm publish`؛ ويلزم Trusted Publisher المضبوط حديثًا إتمام أول نشر ناجح **خلال يومين** لإتمام التحقق الربطي.
 - **النشر الرسمي بالوسم**: push وسم `v*` (مثل `v0.1.0`) يسلك مع وضع `oidc` المسار نفسه نشرًا مباشرًا عبر OIDC دون token.
@@ -244,7 +246,7 @@ oaspress serve [--config <path>] [--port <n>] [--host <addr>] [--log-format <pre
 - **فحص الصحة `/healthz`**: `GET /healthz` (يدعم HEAD؛ لا يتحرك تحت `base`) يرد 200 بـ JSON — ‏`{ ok, name, version, uptimeSec, generation, lastRefresh: { ok, at, durationMs?, error? } }`. الحياة تعني 200 (مجس liveness لـ K8s يعمل فورًا)؛ وفشل تحديث المحتوى يرد 200 أيضًا (الخادم يخدم الجيل السابق) — ويُقدَّر readiness من حقل `lastRefresh`؛
 - **سجلات مهيكلة`: `--log-format json` (أو متغير البيئة `OASPRESS_LOG_FORMAT`) يخرج JSON أحادي السطر (`{ time, level, msg, ... }` وسجل وصول لكل طلب يحمل `method / path / status / durationMs`) جاهزًا لـ Loki / ClickHouse؛ والصيغة الافتراضية `pretty` سطر واحد مقروء للإنسان؛
 - **صفحة 500 مخصصة`: ضع `500.md` (عنوان + متن) في جذر المحتوى ليعيد `serve` تقديمها عند فشل التصيير (والبناء يكتب أيضًا `500.html` كاحتياط للاستضافة الثابتة)؛ وبدونه تُقدَّم صفحة الخطأ المدمجة المستقلة بذاتها؛
-- **ملاحظة الاختبار`: نواة serve (خط بناء حقيقي + مراقبة recursive + socket) مغطاة باختبارات وحدة Windows CI؛ وe2e كامل الموقع لـ serve مؤجل لدفعة لاحقة.
+- **الاختبار`: نواة serve (خط بناء حقيقي + مراقبة recursive + socket) مغطاة باختبارات وحدة Windows CI، ويعمل e2e كامل الموقع لـ serve (`tests/e2e/serve.spec.ts` و `serve-observability.spec.ts`) ضمن طقم Playwright القياسي.
 
 الاستعمال النموذجي: قاعدة معرفة داخلية يكثر تحديث محتواها دون خط إصدار CI — ‏`CMD ["oaspress", "serve", "--host", "0.0.0.0"]` في Docker خدمة توثيق تنشر تعديلاتها ذاتيًا. الاستضافة الثابتة تبقى الخيار الأول بلا تشغيل، وصورتا العمل متوافقتان (حرر مباشرةً بـ serve، ثم اضبط النسخة النهائية وانشرها عبر build).
 

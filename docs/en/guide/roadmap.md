@@ -44,6 +44,6 @@ oaspress targets content sites — documentation, blogs, and API references — 
 - Hosted SaaS / comments / collaborative editing: out of scope (no commercial SaaS route);
 - Plugin versioning infrastructure (manifest compatibility declaration + CLI install-time checks) — slated for 0.1.4;
 - **Diagrams and math** (Mermaid, D2, KaTeX): official plugins available (`oaspress-plugin-mermaid` / `oaspress-plugin-katex` / `oaspress-plugin-d2`) — install one package and add one `plugins` line. Mermaid renders on demand in the client (zero-runtime promise intact); KaTeX and D2 are build-time SSR with zero client JS (D2: text-to-diagram, zero JS delta even on pages with diagrams). See /guide/diagrams-math;
-- **Theme customization experience**: surface oas-ui Design Tokens (CSS variables) more transparently with a "retheme in 5 minutes" guide (token overrides and site-style injection already work — the missing piece is the onboarding path).
+- **Theme customization experience**: oas-ui Design Tokens (CSS variables) are now surfaced with a real onboarding path — the [Theming](/en/guide/theming) guide covers token overrides, skin layers, and site-style injection ("retheme in 5 minutes" delivered);
 
 **Release cadence**: the 0.1.x line keeps shipping patches and small enhancements, advancing toward v1.0 driven by real user feedback; this page and the CHANGELOG are updated with every release.

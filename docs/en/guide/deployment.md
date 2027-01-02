@@ -51,6 +51,8 @@ docs/dist/
 ├── assets/                        # Hashed JS / CSS bundles from Vite
 │   └── client-<hash>.js
 ├── pagefind/                      # Pagefind index & runtime (when search !== false)
+├── 500.html                       # Rendered from 500.md (when provided; static-hosting fallback)
+├── rss.xml                        # Blog RSS 2.0 feed (when blog.rss is enabled and siteUrl is set)
 ├── favicon.svg                    # Copied from public/
 ├── og-image.jpg
 ├── robots.txt                     # Always generated
@@ -190,7 +192,7 @@ The repository ships two release pipelines (`.github/workflows/`) that work out 
 
 - **Auth & permissions**: the workflow declares `contents: read` + `id-token: write` (required for OIDC) and publishes with `npm` CLI inside the package directory on Node 24 (upgraded to `npm@latest` so npm >= 11.15.0 is available for `npm stage publish`).
 - **Three manual modes (`workflow_dispatch` input `mode`)**:
-  - `dry-run` (default): runs `npm pack --dry-run` only — no registry write (current package version is `0.1.1`);
+  - `dry-run` (default): runs `npm pack --dry-run` only — no registry write (current package version is `0.1.3`);
   - `stage`: runs `npm stage publish` into Staged Packages (Secret `NPM_TOKEN` = granular access token **without** bypass 2FA, Packages read/write, or OIDC with stage permission). A maintainer reviews it under personal **Account Settings → Staged Packages** on npmjs.com and approves with 2FA. On the very first stage of a new package, the registry automatically publishes a public `0.0.0-stage` placeholder to reserve the package name; the `0.1.0` contents go public only after approval;
   - `oidc`: publishes directly via OIDC Trusted Publisher with `npm publish --access public` (tokenless, automatic provenance). Prerequisites: the package already exists on npm and its Settings → Trusted Publisher lists this GitHub repo (`openappsys/oaspress`) and workflow filename `release.yml` with `npm publish` allowed; a newly configured Trusted Publisher must complete its first successful publish within **2 days** to verify binding.
 - **Tag release**: pushing a `v*` tag (e.g. `v0.1.0`) follows the same OIDC tokenless publish path as `oidc`.
@@ -264,7 +266,7 @@ oaspress serve [--config <path>] [--port <n>] [--host <addr>] [--log-format <pre
 - **`/healthz` health check**: `GET /healthz` (HEAD supported; never moves under `base`) returns 200 JSON — `{ ok, name, version, uptimeSec, generation, lastRefresh: { ok, at, durationMs?, error? } }`. Alive means 200 (K8s liveness works out of the box); a failed content refresh still returns 200 (the server keeps serving the previous generation) — judge readiness by the `lastRefresh` field;
 - **Structured logging**: `--log-format json` (or the `OASPRESS_LOG_FORMAT` env var) emits single-line JSON (`{ time, level, msg, ... }`; per-request access logs carry `method / path / status / durationMs`) ready for Loki / ClickHouse; the default `pretty` format is a human-readable single line;
 - **Custom 500 page**: place a `500.md` (title + body) at the content root and `serve` returns it on render failures (the build also writes `500.html` as the static-hosting fallback); without one, the built-in self-contained error page is served;
-- **Testing note**: the serve core (real build pipeline + recursive watching + socket) is covered by Windows CI unit tests; a full-site serve e2e is planned for a later batch.
+- **Testing**: the serve core (real build pipeline + recursive watching + socket) is covered by Windows CI unit tests, and full-site serve e2e (`tests/e2e/serve.spec.ts` + `serve-observability.spec.ts`) runs in the standard Playwright suite.
 
 Typical use: an intranet knowledge base whose content updates frequently without a CI release flow — `CMD ["oaspress", "serve", "--host", "0.0.0.0"]` in Docker is a docs service where edits go live on their own. Static hosting remains the zero-ops first choice; the two forms coexist (edit live with serve, then finalize and distribute via build).
 

@@ -11,7 +11,7 @@ In `dev`, editing the config file (or a local file it imports) automatically rel
 
 ## Field reference
 
-This table covers all 37 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
+This table covers all 38 `DocsConfig` fields. Fields marked "site-level" are set once at the top level and apply to all locales.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -31,12 +31,13 @@ This table covers all 37 `DocsConfig` fields. Fields marked "site-level" are set
 | `locales` | `Record<string, LocaleOption>` | — | Multi-locale config; multi-locale mode requires an explicit `root` key |
 | `contentDir` | `string` | `'.'` | Content directory relative to the config file directory |
 | `outDir` | `string` | `'dist'` | Output directory relative to the config file directory |
-| `host` | `string` | `'127.0.0.1'` (explicit `'localhost'` is normalized too) | `dev` / `preview` bind address (loopback-only default); CLI `--host` wins |
+| `host` | `string` | `'127.0.0.1'` (explicit `'localhost'` is normalized too) | `dev` / `preview` / `serve` bind address (loopback-only default; same semantics in all three); CLI `--host` wins |
 | `siteUrl` | `string` | — | Canonical site origin (trailing slashes stripped). Write the protocol + domain root only; the deployment path prefix is expressed by `base` (never duplicate the path in both) |
 | `base` | `string` | — | Sub-path deployment prefix (site-level), e.g. `'/oaspress/'`; unset means root-path deployment. Leading/trailing slashes are normalized automatically; only in-site path prefixes are accepted — full URLs, `.` / `..` segments, backslashes, control characters, `?` / `#` throw a config error. See "Sub-path deployment (`base`)" below |
 | `llms` | `boolean \| LlmsOptions` | `true` | Emit llms files and per-page `.md` mirrors; `false` disables all |
 | `author` | `string` | — | Author written into page JSON-LD `author` |
 | `search` | `boolean` | `true` | Pagefind site search; `false` skips indexing and hides the search entry |
+| `blog` | `BlogConfig` | — | Blog system (site-level): `{ dir?, postsPerPage?, rss?, rssLimit? }` — article pages, paginated listings, tag archives, and an RSS 2.0 feed; `blog: {}` enables it (defaults `dir: 'posts'`, `postsPerPage: 10`, `rss: true`, `rssLimit: 20`); orthogonal to locales (each locale gets its own `<locale>/<dir>/`). Unset means a `posts/` directory routes as normal pages — see the [Blog](/en/guide/blog) guide |
 | `flatHtml` | `boolean` | `false` | Flat HTML output switch (site-level): when enabled, `build` additionally writes a `<route>.html` file next to each directory-style `index.html` (byte-identical content; the root route `/` already is `index.html` and `404.html` is flat by nature, so neither is duplicated); off by default, the output layout stays exactly as before |
 | `allowBarrelImport` | `boolean` | `false` | Allow full `'@oas-ui/ui'` imports in client scripts (site-level) |
 | `favicon` | `string` | — | Favicon URL written to `<link rel="icon">` |
@@ -197,6 +198,10 @@ Each page's leading `---` block is parsed as **standard YAML** (nested config wo
 | --- | --- | --- | --- |
 | `title` | `string` | first h1 → route | Page title (`<title>` and og:title) |
 | `description` | `string` | site description | Page description (meta and og:description) |
+| `date` | `string` (ISO date) | required for blog articles | Publication date of a blog article: a missing or invalid value fails the build at startup with the file path. Prefer plain date strings (`2027-01-15`); datetimes render as the UTC calendar day and may shift across time zones |
+| `draft` | `boolean` | `false` | `draft: true` excludes a blog article end-to-end from `build` / `serve` (no page, listing, feed, sitemap, or llms entries); `dev` renders it with a "Draft" badge and `noindex` |
+| `tags` | `string[]` | — | Blog article tags; rendered as tag archives, deduplicated preserving order at build time |
+| `slug` | `string` | file name | Route override for a blog article: rewrites the whole page route to `<locale>/<dir>/<slug>` (must be a single route segment; path separators and control characters are rejected at build time) |
 | `titleTemplate` | `string \| false` | config `titleTemplate` → default suffix | `false` / `''` shows the page title only; `%s` is replaced with the page title; a string without `%s` is used verbatim. Page level wins over config level |
 | `head` | `HeadTag[]` | — | Extra head tags for this page (appended after the site-level ones). `script` runs only on the first direct visit; SPA navigations sync only non-script tags (meta / link / style) and **never re-inject scripts** |
 | `prev` / `next` | `false \| string \| { text?, link? }` | derived from sidebar order | Pager overrides: `false` hides the direction; a string is the **link address** (default label kept; used as both label and link when the direction had no page); an object overrides per field |
@@ -631,7 +636,7 @@ export default {
   langSwitch: 'icon',
   themeSwitch: 'icon',
   switchTrigger: 'hover',
-  version: { text: 'v0.1.1', href: 'https://github.com/openappsys/oaspress/releases' },
+  version: { text: 'v0.1.3', href: 'https://github.com/openappsys/oaspress/releases' },
   nav: [
     { text: 'Home', link: '/' },
     { text: 'Getting started', link: '/guide/getting-started' },

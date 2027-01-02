@@ -20,7 +20,7 @@ oaspress is a native, framework-agnostic content site framework for documentatio
 
 | Package | Purpose | Version notes |
 | --- | --- | --- |
-| `oaspress` | Framework package (npm name; the CLI command is still `oaspress`) | Currently `0.1.1`; exports `DocsConfig` types and programmatic APIs |
+| `oaspress` | Framework package (npm name; the CLI command is still `oaspress`) | Currently `0.1.3`; exports `DocsConfig` types and programmatic APIs |
 | `@oas-ui/ui` | Shell and page Web Components | The sidebar uses `oas-sidenav`, which needs a version containing it (first published in **`2.7.3`**) |
 | `@oas-ui/theme` | Design token theme CSS (light / dark variables) | Matching generation (`dev` resolves theme CSS and optional skin layers from here) |
 | `@oas-ui/icons` | Built-in icon registry (sidebar icons, top-bar icons) | Matching generation |
@@ -174,21 +174,22 @@ export default {
 
 ## CLI reference
 
-The `oaspress` binary (linked into `node_modules/.bin/oaspress`) provides three subcommands:
+The `oaspress` binary (linked into `node_modules/.bin/oaspress`) provides four subcommands:
 
 ```bash
 oaspress dev     [--config <path>] [--port <n>] [--host <addr>]
 oaspress build   [--config <path>]
+oaspress serve   [--config <path>] [--port <n>] [--host <addr>]
 oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 ```
 
 | Option | Commands | Default and behavior |
 | --- | --- | --- |
-| `--config <path>` | All three | Config file path; defaults to `oaspress.config.ts` in the current working directory |
-| `--port <n>` | `dev` / `preview` | Integer `1`–`65535` (invalid ports throw); default `4180` for `dev`, `4181` for `preview` |
-| `--host <addr>` | `dev` / `preview` | Bind address, binds `127.0.0.1` by default (same for `dev` and `preview`; an explicit `'localhost'` is normalized to `127.0.0.1`); **bare `--host` (no value, or followed by another `--option`) is equivalent to `--host 0.0.0.0`** |
+| `--config <path>` | All four | Config file path; defaults to `oaspress.config.ts` in the current working directory |
+| `--port <n>` | `dev` / `serve` / `preview` | Integer `1`–`65535` (invalid ports throw); default `4180` for `dev`, `4182` for `serve`, `4181` for `preview` |
+| `--host <addr>` | `dev` / `serve` / `preview` | Bind address, binds `127.0.0.1` by default (same semantics for `dev` / `serve` / `preview`; an explicit `'localhost'` is normalized to `127.0.0.1`); **bare `--host` (no value, or followed by another `--option`) is equivalent to `--host 0.0.0.0`** |
 | `--help` / `-h` | Global | Prints usage when passed as the first argument |
-| `--version` / `-v` | Global | Prints the package version (e.g. `0.1.1`) and exits; like `--help`, passed as the first argument |
+| `--version` / `-v` | Global | Prints the package version (e.g. `0.1.3`) and exits; like `--help`, passed as the first argument |
 
 Unknown commands and unknown options fail fast with a non-zero exit code (listing the available commands/options plus a `--help` hint) instead of being silently ignored — `oaspress foobar` and `oaspress dev --nope` both exit immediately; `build` does not accept `--port` / `--host`.
 
@@ -234,7 +235,7 @@ Repository layout (`packages/oaspress/` is the framework package, npm name `oasp
 
 ```text
 packages/oaspress/
-  src/cli.ts         CLI entry (dev / build / preview)
+  src/cli.ts         CLI entry (dev / build / serve / preview)
   src/config.ts      Loads oaspress.config.ts (bundled and executed via Vite loadConfigFromFile)
   src/markdown.ts    markdown-it + container plugins + heading anchors + Shiki build-time highlighting
   src/toc.ts         Heading slugs and deduplication
@@ -242,6 +243,7 @@ packages/oaspress/
   src/ssg.ts         Scan content → render → Vite client assets → write dist
   src/dev.ts         Vite dev server + markdown route middleware
   src/preview.ts     Built-in static preview server
+  src/serve.ts       Production live deployment server (full build at startup + watch + atomic swap)
   src/client/        In-package client runtime, distributed via the exports subpath oaspress/client
   src/styles/base.css In-package baseline styles, distributed as ./styles.css after build
 docs/                Self-hosted example site and framework guide site (this directory)
@@ -251,7 +253,7 @@ docs/                Self-hosted example site and framework guide site (this dir
 ## Next steps
 
 - Read [Configuration reference](/en/guide/configuration) for every `DocsConfig` field, spacing, shell layouts, and locales.
-- Read [Writing pages](/en/guide/authoring) for frontmatter, containers, code block syntax, component demos, and page scripts.
+- Read [Writing pages](/en/guide/authoring) for frontmatter, containers, code block syntax, and page scripts.
 - Read [Build & deployment](/en/guide/deployment) for the output layout, SEO files, and static hosting recipes.
 - Read [i18n & RTL](/en/guide/i18n) and [Site search](/en/guide/search) for multi-locale routing, UI strings, and full-text search.
 - Read [Non-goals & roadmap](/en/guide/roadmap) for current non-goals, known limitations, and upcoming directions.

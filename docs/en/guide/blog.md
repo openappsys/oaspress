@@ -52,7 +52,7 @@ Body (the article page renders the title as the h1 — do not repeat it in the b
 | Tag | `/posts/tags/<tag>` (Unicode tags are percent-encoded automatically) |
 | Feed | `/rss.xml`, or `/<locale>/rss.xml` multilingual |
 
-Article pages carry the title h1, a date-and-tags meta block, and previous/next links ordered by date. Listing and tag pages are excluded from llms; paginated listing pages (`/page/n`) are excluded from sitemap (canonical semantics concentrate on page 1). Every page's head gets the per-locale feed autodiscovery link automatically.
+Article pages carry the title h1, a date-and-tags meta block, and previous/next links ordered by date. Listing and tag pages are excluded from llms; paginated listing pages (`/page/n`) are excluded from sitemap (canonical semantics concentrate on page 1). Every page's head gets the per-locale feed autodiscovery link automatically — the feed file and the autodiscovery link both require `siteUrl`; when unset they are skipped with a warning.
 
 ## Multilingual
 
