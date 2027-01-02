@@ -1,4 +1,4 @@
-# 逐字节精确资产：任何平台检出都必须保持 LF、无 BOM（托管商对 CNAME 内容敏感，
-# Windows runner 默认 autocrlf 会转成 CRLF——brand-logo 套件有字节级断言）。其余
-# 文件走 git 默认处理；将来新增「内容即契约」的静态资产时在此登记。
-docs/public/CNAME text eol=lf
+# 全仓文本统一 LF：Windows checkout 不改写行尾（autocrlf 会把 md/ts 转成 CRLF，
+# 行尾敏感的解析逻辑——如 markdown 围栏识别——曾因此在 Windows CI 上踩坑；
+# 二进制由 git 自动识别不受影响）。
+* text=auto eol=lf

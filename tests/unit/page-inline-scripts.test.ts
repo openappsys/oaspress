@@ -303,6 +303,20 @@ describe('extractInlineModuleScripts 行内代码配对边界（High 回归守�
     expect(result.scripts[0]!.code).toContain('real')
   })
 
+  it('CRLF 文件：围栏（含 info 串 / 四反引号）正确闭合，块内 script 不抽取（GitHub Windows runner autocrlf 实证）', () => {
+    const crlf = (s) => s.replace(/\n/g, '\r\n')
+    const cases = [
+      crlf('```js\n<script type="module">x</script>\n```\n\n<script type="module">real</script>'),
+      crlf('````md\n<script type="module">y</script>\n````\n\n<script type="module">real</script>'),
+      crlf('```\n<script type="module">z</script>\n```\n\n<script type="module">real</script>'),
+    ]
+    for (const src of cases) {
+      const result = extractInlineModuleScripts(src)
+      expect(result.scripts).toHaveLength(1)
+      expect(result.scripts[0]!.code).toContain('real')
+    }
+  })
+
   it('嵌套 blockquote 内的围栏不抽取（多层 > 剥除）', () => {
     const src = ['> > ```', '> > <script type="module">nested</script>', '> > ```', '', '<script type="module">真</script>'].join('\n')
     const result = extractInlineModuleScripts(src)

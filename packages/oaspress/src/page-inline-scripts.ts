@@ -86,8 +86,10 @@ export function createInlineScriptsPlugin(registry: ReadonlyMap<string, string>)
   }
 }
 
-/** 代码围栏行（至多 3 前导空格 + 3+ 反引号/波浪号 + 任意 info 串）。 */
-const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
+/** 代码围栏行（至多 3 前导空格 + 3+ 反引号/波浪号 + 任意 info 串）。info 串用
+ *  [^\r\n]* 且不锚 $——`.` 不匹配 \r、$ 前又是 \r 时整条不匹配（CRLF 文件围栏
+ *  永不开启、块内 script 被误抽取；GitHub Windows runner autocrlf 实证）。 */
+const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})[^\r\n]*/
 /** 闭合围栏行：围栏串后仅允许空白（info string 只属开启行，CommonMark 口径）。 */
 const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})\s*$/
 /** 缩进代码行（4+ 空格或制表符开头，含混合缩进；保守 mask——宁可漏抽不可错吞；blockquote 前缀剥除后判定）。 */
