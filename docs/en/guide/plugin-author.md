@@ -5,9 +5,9 @@ description: "The OaspressPlugin contract in full: five content hooks and three 
 
 # Write your first plugin
 
-Plugins are oaspress's single extension contract: a plain object carrying an optional `name` and several optional hook functions, wired in through the site config's `plugins` array. The official diagram and math capabilities ([Diagrams & Math](/guide/diagrams-math)) are themselves two plugin packages. This page walks you through writing your own plugin from scratch: get it running inline first, then package and publish it, and finally go over four advanced hook patterns and author notes.
+Plugins are oaspress's single extension contract: a plain object carrying an optional `name` and several optional hook functions, wired in through the site config's `plugins` array. The official diagram and math capabilities ([Diagrams & Math](/en/guide/diagrams-math)) are themselves four plugin packages. This page walks you through writing your own plugin from scratch: get it running inline first, then package and publish it, and finally go over four advanced hook patterns and author notes.
 
-If you are unsure whether to use `markdown.config` or `plugins`, read "Choosing an extension mechanism" in the [configuration reference](/guide/configuration) first: lightweight cases that only touch markdown rendering belong in `markdown.config` (an in-config hook, site-managed); cross-hook capability composition (content + client scripts + head + assets) or anything you want to publish as an npm package goes through `plugins`.
+If you are unsure whether to use `markdown.config` or `plugins`, read "Choosing an extension mechanism" in the [configuration reference](/en/guide/configuration) first: lightweight cases that only touch markdown rendering belong in `markdown.config` (an in-config hook, site-managed); cross-hook capability composition (content + client scripts + head + assets) or anything you want to publish as an npm package goes through `plugins`.
 
 ## What is a plugin
 
@@ -385,9 +385,11 @@ Check your dependencies' licenses before publishing to npm:
 
 ## Where to read the official plugin sources
 
-The two official plugin packages are complete references for the contract (under `packages/` in the monorepo; see the [GitHub repository](https://github.com/openappsys/oaspress)):
+The four official plugin packages are complete references for the contract (under `packages/` in the monorepo; see the [GitHub repository](https://github.com/openappsys/oaspress)):
 
 - **`packages/plugin-mermaid`**: `clientScripts` + a `markdownIt` fence-renderer override + `client.ts` (on-demand rendering, dark-theme following, svg `<title>` injection, failure degradation) — the full client-rendering implementation;
 - **`packages/plugin-katex`**: a `markdownIt` third-party markdown-it plugin registration + an env-marking core rule + `pageHead` per-need injection + `publicAssets` asset supply + the `copy-assets` build script — the full build-time SSR implementation.
+- **`packages/plugin-d2`**: a `markdownIt` fence plus build-time rendering through the d2 engine to SVG (light + dark pairs) with the MPL-2.0 NOTICE shipped alongside — the build-time-SSR-with-an-external-engine shape;
+- **`packages/plugin-chart`**: a `markdownIt` fence-renderer override emitting the `<oas-chart>` custom element directly — the zero-client-code pure syntax-adapter shape (rendering is entirely the component library's job).
 
-For the wired-up result, see [Diagrams & Math](/guide/diagrams-math) (the page itself is a living example of both plugins); the authoritative contract semantics are in the [configuration reference](/guide/configuration) under "Plugins and lifecycle hooks".
+For the wired-up result, see [Diagrams & Math](/en/guide/diagrams-math) (the page itself is a living example of all four plugins); the authoritative contract semantics are in the [configuration reference](/en/guide/configuration) under "Plugins and lifecycle hooks".

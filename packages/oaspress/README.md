@@ -120,16 +120,29 @@ export default {
 服务并输出警告。未配置时保持原 `version` 文字徽标行为不变。详见仓库根 README
 「多版本文档（versions）」。
 
-## 生命周期插件（`plugins`）
+## 插件（`plugins`，唯一扩展契约）
 
-配置 `plugins` 数组可挂插件（按数组顺序串行执行；同一数组也是内容能力钩子的
-接入点，见下方「插件（plugins）」）：`transformHead` 注入
-`<head>` 标签（配置级 `head` 之后、页级 frontmatter `head` 之前，SPA 换页自动同步、
-script 不重复执行）、`transformHtml` 改写整页 HTML（build 下发生在死链检查之前，
-插件注入的内部链接同样被死链检查覆盖）、`buildEnd` 仅 build 死链检查通过后执行
-一次（dev 不触发，适合产出 RSS 等附加文件）。钩子抛错使构建失败且错误信息定位到
-插件名与原因；dev 下修改插件函数体保存自动热重载。详见仓库根 README「插件与
-生命周期钩子」。
+`plugins` 是 oaspress **唯一**的扩展机制：内容能力钩子（`markdownIt` / `clientScripts` /
+`head` / `pageHead(env)` / `publicAssets`）与生命周期钩子（`transformHead` /
+`transformHtml` / `buildEnd`）走同一数组同一契约（`OaspressPlugin`，按数组顺序串行执行）。
+生命周期钩子语义：`transformHead` 注入 `<head>` 标签（配置级 `head` 之后、页级
+frontmatter `head` 之前，SPA 换页自动同步、script 不重复执行）；`transformHtml` 改写整页
+HTML（build 下发生在死链检查之前，插件注入的内部链接同样被死链检查覆盖）；`buildEnd`
+仅 build 死链检查通过后执行一次（dev 不触发，适合产出 RSS 等附加文件）。钩子抛错使构建
+失败且错误信息定位到插件名与原因；dev 下修改插件函数体保存自动热重载。官方插件包
+`oaspress-plugin-mermaid`（Mermaid 图表，客户端按需）、`oaspress-plugin-d2`（D2 文本制图，
+构建期 SSR）、`oaspress-plugin-katex`（KaTeX 公式，构建期 SSR）与 `oaspress-plugin-chart`
+（chart 数据图表，零客户端代码）即以此契约一行接入：
+
+```ts
+import { mermaid } from 'oaspress-plugin-mermaid'
+import { d2 } from 'oaspress-plugin-d2'
+import { katex } from 'oaspress-plugin-katex'
+import { chart } from 'oaspress-plugin-chart'
+export default { plugins: [mermaid(), d2(), katex(), chart()] }
+```
+
+**插件作者提示**：TS `module: NodeNext` 下依赖 CJS 包（如 `@vscode/markdown-it-katex`）时 default import 类型会退化为模块 namespace 导出，需 `import katexPlugin from ...` 后显式取 `.default` 或开 `esModuleInterop`。完整契约与从零 authoring 指南见文档站 [/guide/plugin-author](https://oaspress.dev/guide/plugin-author)。
 
 ## 编程接口
 
@@ -141,21 +154,7 @@ script 不重复执行）、`transformHtml` 改写整页 HTML（build 下发生�
 ## 许可
 
 MIT 或 Apache-2.0（任选其一），见 `LICENSE-MIT` 与 `LICENSE-APACHE`。
-## 插件（`plugins`）
 
-`plugins` 是 oaspress **唯一**的扩展机制：内容能力钩子（`markdownIt` / `clientScripts` /
-`head` / `pageHead(env)` / `publicAssets`）与生命周期钩子（`transformHead` /
-`transformHtml` / `buildEnd`）走同一数组同一契约（`OaspressPlugin`），npm 包导出的
-契约对象与站点内联对象混排均可。官方插件包 `oaspress-plugin-mermaid`（Mermaid 图表）
-与 `oaspress-plugin-katex`（KaTeX 公式）即以此契约一行接入：
-
-```ts
-import { mermaid } from 'oaspress-plugin-mermaid'
-import { katex } from 'oaspress-plugin-katex'
-export default { plugins: [mermaid(), katex()] }
-```
-
-**插件作者提示**：TS `module: NodeNext` 下依赖 CJS 包（如 `@vscode/markdown-it-katex`）时 default import 类型会退化为模块 namespace 导致 `md.use()` typecheck 失败——插件包 tsconfig 用 `moduleResolution: 'bundler'`（与框架 `loadConfigFromFile` 的真实消费口径一致）+ 运行时 `.default` 解包（参考 plugin-katex）。
 
 ## English
 
@@ -256,9 +255,19 @@ After the output is written, `build` by default scans internal `<a href>` in the
 
 Configure `versions` to let historical versions coexist with the current one: local versions take `label` + `prefix` + `dir` (the version content directory, relative to the config file directory), external versions take `label` + `href` (choose one of the two). The top-bar version badge upgrades into a version-switcher dropdown (the current item is checked; when a page is missing, the fallback chain resolves to a route that actually exists in that version; empty version directories generate no menu items); version routes look like `/v0.9/...` and `/en/v0.9/...` (the version prefix comes after the language prefix), and version pages keep sidebar / prev-next / breadcrumbs closed within the version space, sitemap / canonical cover version pages, and llms and the `.md` mirrors focus on the current main version. A local version's `prefix` must not collide with a top-level path segment of the main content (including first segments under each language directory): build or dev startup reports the name conflict explicitly, and dev hot reload keeps the currently running server and emits a warning when it hits a conflict. When unset, the previous plain `version` text badge behavior is kept unchanged. See the root README's "Multi-version docs (versions)".
 
-### Lifecycle plugins (`plugins`)
+### Plugins (`plugins`, the one extension contract)
 
-Configure the `plugins` array to attach plugins (executed serially in array order; the same array is also the integration point for content-capability hooks, see "Plugins (`plugins`)" below): `transformHead` injects `<head>` tags (after config-level `head` and before page-level frontmatter `head`, synced automatically across SPA navigations with scripts not re-executed), `transformHtml` rewrites whole-page HTML (under build it runs before dead-link checking, and internal links injected by plugins are covered by dead-link checking too), `buildEnd` runs exactly once after the build's dead-link check passes (not triggered in dev; suitable for producing RSS and other extra files). A hook throwing makes the build fail with the error message pinpointing the plugin name and cause; under dev, editing a plugin function body hot-reloads on save. See the root README's "Plugins and lifecycle hooks".
+`plugins` is oaspress's **only** extension mechanism: content-capability hooks (`markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets`) and lifecycle hooks (`transformHead` / `transformHtml` / `buildEnd`) share one array and one contract (`OaspressPlugin`, executed serially in array order). Lifecycle semantics: `transformHead` injects `<head>` tags (after config-level `head` and before page-level frontmatter `head`, synced automatically across SPA navigations with scripts not re-executed); `transformHtml` rewrites whole-page HTML (under build it runs before dead-link checking, and internal links injected by plugins are covered by dead-link checking too); `buildEnd` runs exactly once after the build's dead-link check passes (not triggered in dev; suitable for producing RSS and other extra files). A hook throwing makes the build fail with the error message pinpointing the plugin name and cause; under dev, editing a plugin function body hot-reloads on save. The official packages `oaspress-plugin-mermaid` (Mermaid diagrams, client-side on-demand), `oaspress-plugin-d2` (D2 text diagrams, build-time SSR), `oaspress-plugin-katex` (KaTeX math, build-time SSR) and `oaspress-plugin-chart` (chart data visuals, zero client code) all wire up in one line under this contract:
+
+```ts
+import { mermaid } from 'oaspress-plugin-mermaid'
+import { d2 } from 'oaspress-plugin-d2'
+import { katex } from 'oaspress-plugin-katex'
+import { chart } from 'oaspress-plugin-chart'
+export default { plugins: [mermaid(), d2(), katex(), chart()] }
+```
+
+**Note for plugin authors**: under TS `module: NodeNext`, the default-import type of a CJS dependency (such as `@vscode/markdown-it-katex`) degrades to a module namespace and breaks the `md.use()` typecheck — use `moduleResolution: 'bundler'` in the plugin package's tsconfig (matching the real consumption mode of the framework's `loadConfigFromFile`) plus a runtime `.default` unwrap (see plugin-katex). The full contract and the from-scratch authoring guide live at [/guide/plugin-author](https://oaspress.dev/guide/plugin-author).
 
 ### Programmatic API
 
@@ -270,15 +279,3 @@ The package root exports types such as `DocsConfig` as well as APIs like `loadCo
 ### License
 
 MIT or Apache-2.0 (your choice), see `LICENSE-MIT` and `LICENSE-APACHE`.
-
-### Plugins (`plugins`)
-
-`plugins` is oaspress's **only** extension mechanism: content-capability hooks (`markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets`) and lifecycle hooks (`transformHead` / `transformHtml` / `buildEnd`) share one array and one contract (`OaspressPlugin`); contract objects exported from npm packages and inline objects in the site can be mixed freely. The official plugin packages `oaspress-plugin-mermaid` (Mermaid diagrams) and `oaspress-plugin-katex` (KaTeX math) plug in with a single line via this contract:
-
-```ts
-import { mermaid } from 'oaspress-plugin-mermaid'
-import { katex } from 'oaspress-plugin-katex'
-export default { plugins: [mermaid(), katex()] }
-```
-
-**Note for plugin authors**: under TS `module: NodeNext`, the default-import type of a CJS dependency (such as `@vscode/markdown-it-katex`) degrades to a module namespace and breaks the `md.use()` typecheck — use `moduleResolution: 'bundler'` in the plugin package's tsconfig (matching the real consumption mode of the framework's `loadConfigFromFile`) plus a runtime `.default` unwrap (see plugin-katex).

@@ -29,7 +29,7 @@
 
 ### 贡献插件
 
-官方插件位于 `packages/`（`oaspress-plugin-mermaid`、`oaspress-plugin-katex`），是共享框架版本线的 workspace 包。插件实现唯一的 `OaspressPlugin` 契约，挂到 `oaspress.config.ts` 的 `plugins` 数组——同一契约覆盖内容钩子（`markdownIt`、`clientScripts`、`head`、`pageHead`、`publicAssets`）与生命周期钩子（`transformHead`、`transformHtml`、`buildEnd`）。插件指南见文档站。若考虑较大的扩展，请先开功能建议，保持契约一致。
+官方插件位于 `packages/`（`oaspress-plugin-mermaid`、`oaspress-plugin-katex`、`oaspress-plugin-d2`、`oaspress-plugin-chart`），是共享框架版本线的 workspace 包。插件实现唯一的 `OaspressPlugin` 契约，挂到 `oaspress.config.ts` 的 `plugins` 数组——同一契约覆盖内容钩子（`markdownIt`、`clientScripts`、`head`、`pageHead`、`publicAssets`）与生命周期钩子（`transformHead`、`transformHtml`、`buildEnd`）。插件指南见文档站。若考虑较大的扩展，请先开功能建议，保持契约一致。
 
 ## 开发环境
 
@@ -106,7 +106,7 @@ The documentation site is served at [oaspress.dev](https://oaspress.dev) and its
 
 ### Contribute plugins
 
-Official plugins live under `packages/` (`oaspress-plugin-mermaid`, `oaspress-plugin-katex`) as workspace packages sharing the framework's version line. Plugins implement the single `OaspressPlugin` contract and plug into the `plugins` array in `oaspress.config.ts` — the same contract covers content hooks (`markdownIt`, `clientScripts`, `head`, `pageHead`, `publicAssets`) and lifecycle hooks (`transformHead`, `transformHtml`, `buildEnd`). See the docs site for the plugin guide. If you are considering a larger extension, open a feature request first so the contract stays coherent.
+Official plugins live under `packages/` (`oaspress-plugin-mermaid`, `oaspress-plugin-katex`, `oaspress-plugin-d2`, `oaspress-plugin-chart`) as workspace packages sharing the framework's version line. Plugins implement the single `OaspressPlugin` contract and plug into the `plugins` array in `oaspress.config.ts` — the same contract covers content hooks (`markdownIt`, `clientScripts`, `head`, `pageHead`, `publicAssets`) and lifecycle hooks (`transformHead`, `transformHtml`, `buildEnd`). See the docs site for the plugin guide. If you are considering a larger extension, open a feature request first so the contract stays coherent.
 
 ## Development setup
 

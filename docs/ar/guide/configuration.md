@@ -63,7 +63,7 @@ description: أنواع جميع حقول DocsConfig وقيمها الافترا
 | أوصّل إضافة markdown-it جاهزة (صيغة جديدة أو قواعد تصيير مخصصة) | `markdown.config(md)` | خطاف داخل الإعداد، يديره الموقع |
 | أضيف قدرة محتوائية أو امتداد دورة حياة بسطر واحد (مخططات وصيغ، head / HTML / نواتج ختامية) | `plugins: [...]` | كائن عقد من حزمة npm أو كائن مضمَّن في الموقع (`OaspressPlugin`)، تُمزج في مصفوفة واحدة |
 
-العلاقة بينهما: `plugins` هو عقد التوسيع **الوحيد** — خطافات القدرات المحتوائية (`markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets`) وخطافات دورة الحياة (`transformHead` / `transformHtml` / `buildEnd`) في مصفوفة واحدة، من حزم npm أو كائنات مضمَّنة على السواء؛ و`markdown.config` قناة مباشرة أعمق إلى markdown-it للحالات الخفيفة التي تلمس التصيير فقط. ترتيب حقن head: `head` على مستوى الإعداد ← `head` الساكن للإضافات ← `pageHead` لكل صفحة ← `transformHead` ← `head` في frontmatter الصفحة. الإضافات الرسمية: انظر [المخططات والصيغ الرياضية](/guide/diagrams-math).
+العلاقة بينهما: `plugins` هو عقد التوسيع **الوحيد** — خطافات القدرات المحتوائية (`markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets`) وخطافات دورة الحياة (`transformHead` / `transformHtml` / `buildEnd`) في مصفوفة واحدة، من حزم npm أو كائنات مضمَّنة على السواء؛ و`markdown.config` قناة مباشرة أعمق إلى markdown-it للحالات الخفيفة التي تلمس التصيير فقط. ترتيب حقن head: `head` على مستوى الإعداد ← `head` الساكن للإضافات ← `pageHead` لكل صفحة ← `transformHead` ← `head` في frontmatter الصفحة. الإضافات الرسمية: انظر [المخططات والصيغ الرياضية](/ar/guide/diagrams-math).
 
 
 ## توسيع خط معالجة markdown

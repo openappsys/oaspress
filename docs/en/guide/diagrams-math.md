@@ -1,6 +1,6 @@
 ---
 title: Diagrams & Math
-description: The official plugins for Mermaid diagrams (client-side on-demand) and KaTeX math (SSR at build time, zero client JS) — this page itself is a live demo
+description: The four official plugins — Mermaid diagrams (client-side on-demand), D2 text diagrams (SSR), KaTeX math (SSR), and chart data visuals (zero client code) — this page itself is a live demo
 head:
   - - style
     - {}
@@ -24,6 +24,8 @@ oaspress's "zero client framework runtime" promise does not exclude rich content
 
 - **`oaspress-plugin-mermaid` → client-side on-demand**: SSR emits a placeholder div (escaped source inlined); the render script is bundled into the client bundle (<3KB itself, a no-op with zero side effects on pages without diagrams), and the mermaid engine is split into chunks via dynamic `import()` fetched at first render — the zero-runtime promise stays intact;
 - **`oaspress-plugin-katex` → SSR at build time**: formulas are rendered to static HTML + CSS (with MathML accessibility output) during `build` — pages carry **zero formula JavaScript**, the optimal shape for zero runtime; styles are injected only on formula pages automatically, and the katex assets are supplied by the plugin package itself.
+- **`oaspress-plugin-d2` → SSR at build time, zero client JS**: text diagrams render to SVG during `build` (light and dark pairs that follow the site theme) — even diagram pages add zero JS;
+- **`oaspress-plugin-chart` → zero client code**: the ```chart fence is adapted by a pure syntax layer into oas-ui's `<oas-chart>` custom element (11 chart types, token theming with instant dark-mode follow) — the plugin ships no client script at all; rendering is entirely the component library's job.
 
 This page itself is rendered by that very recipe: the two diagrams and two formulas below come from this site's own implementation (dogfooding).
 
@@ -59,7 +61,7 @@ $$
 \int_{-\infty}^{\infty} e^{-x^2} \, dx = \sqrt{\pi}
 $$
 
-Formula glyphs use `currentColor`, so they follow the site text color in dark mode automatically (see [Theming](/guide/theming)) — no extra handling needed.
+Formula glyphs use `currentColor`, so they follow the site text color in dark mode automatically (see [Theming](/en/guide/theming)) — no extra handling needed.
 
 ## Why these two shapes
 
@@ -74,7 +76,7 @@ Formula glyphs use `currentColor`, so they follow the site text color in dark mo
 ## Setup: install + one line of plugins
 
 ```sh
-pnpm add oaspress-plugin-mermaid oaspress-plugin-katex
+pnpm add oaspress-plugin-mermaid oaspress-plugin-d2 oaspress-plugin-katex oaspress-plugin-chart
 ```
 
 ```ts
@@ -144,7 +146,7 @@ Live example of the `alt` convention (write `alt="alternative text"` on the fenc
 测试 -> 提交: 失败，修复后重新提交
 ```
 
-**Failure mode**: syntax errors never break the build — the diagram position outputs an error block (`oaspress-d2-error`, with d2 diagnostics) and the rest of the page is unaffected. **Dark mode**: every diagram is rendered twice at build time (light/dark variants) and toggled by the site theme (`html.dark`); exactly one variant is in the accessibility tree at a time. **License**: the plugin bundles the official d2 WASM build (MPL-2.0, unmodified); the NOTICE file ships with the package. To write your own plugin (the fence renderer, pageHead and transformHtml are all hook points), see [Write your first plugin](/guide/plugin-author).
+**Failure mode**: syntax errors never break the build — the diagram position outputs an error block (`oaspress-d2-error`, with d2 diagnostics) and the rest of the page is unaffected. **Dark mode**: every diagram is rendered twice at build time (light/dark variants) and toggled by the site theme (`html.dark`); exactly one variant is in the accessibility tree at a time. **License**: the plugin bundles the official d2 WASM build (MPL-2.0, unmodified); the NOTICE file ships with the package. To write your own plugin (the fence renderer, pageHead and transformHtml are all hook points), see [Write your first plugin](/en/guide/plugin-author).
 
 ## Chart data charts
 
@@ -195,4 +197,4 @@ The plugin packages have the three pitfall points of the old hand-written recipe
 - **Mermaid: runtime degrade (devWarn).** A diagram that fails `parse` (`suppressErrors: true`) logs a `console.warn` with a first-line summary for locating it; the placeholder keeps the readable source text and the rest of the page is unaffected; an unexpected `render` throw is caught and degrades the same way (double safety net).
 - **Theme switching:** mermaid cannot re-theme rendered diagrams at runtime — watch for changes of the `html.dark` class (how oaspress carries theme state), re-`initialize`, and redraw the whole batch; `mermaid.render` is not concurrency-safe, so always `await` one diagram at a time; cache the source before the first render (afterwards the placeholder holds an svg, and re-reading `textContent` yields svg inner text and a false parse failure).
 
-Further reading: [Configuration reference](/guide/configuration) (the `plugins` field), [Writing pages](/guide/authoring) (page scripts and asset mechanics), [Theming](/guide/theming) (dark variables and theme state).
+Further reading: [Configuration reference](/en/guide/configuration) (the `plugins` field), [Writing pages](/en/guide/authoring) (page scripts and asset mechanics), [Theming](/en/guide/theming) (dark variables and theme state).

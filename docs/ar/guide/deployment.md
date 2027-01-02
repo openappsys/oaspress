@@ -244,7 +244,7 @@ oaspress serve [--config <path>] [--port <n>] [--host <addr>] [--log-format <pre
 ### المراقبة والتشغيل (v0.1.3)
 
 - **فحص الصحة `/healthz`**: `GET /healthz` (يدعم HEAD؛ لا يتحرك تحت `base`) يرد 200 بـ JSON — ‏`{ ok, name, version, uptimeSec, generation, lastRefresh: { ok, at, durationMs?, error? } }`. الحياة تعني 200 (مجس liveness لـ K8s يعمل فورًا)؛ وفشل تحديث المحتوى يرد 200 أيضًا (الخادم يخدم الجيل السابق) — ويُقدَّر readiness من حقل `lastRefresh`؛
-- **سجلات مهيكلة`: `--log-format json` (أو متغير البيئة `OASPRESS_LOG_FORMAT`) يخرج JSON أحادي السطر (`{ time, level, msg, ... }` وسجل وصول لكل طلب يحمل `method / path / status / durationMs`) جاهزًا لـ Loki / ClickHouse؛ والصيغة الافتراضية `pretty` سطر واحد مقروء للإنسان؛
+- **سجلات مهيكلة`: `--log-format json` (أو متغير البيئة `OASPRESS_LOG_FORMAT`) يخرج JSON أحادي السطر (`{ time, level, msg, ... }` وسجل وصول لكل طلب يحمل `method / path / status / durationMs`) جاهزًا لـ Loki / ClickHouse؛ والصيغة الافتراضية `pretty` سطر واحد مقروء للإنسان. قناة stdout تظل JSON خالصًا، بينما تذهب تحذيرات توحيد الإعداد وقت البدء وغيرها من التشخيصات إلى stderr (اصطلاح السجلات المهيكلة، خارج تيار السجلات)؛
 - **صفحة 500 مخصصة`: ضع `500.md` (عنوان + متن) في جذر المحتوى ليعيد `serve` تقديمها عند فشل التصيير (والبناء يكتب أيضًا `500.html` كاحتياط للاستضافة الثابتة)؛ وبدونه تُقدَّم صفحة الخطأ المدمجة المستقلة بذاتها؛
 - **الاختبار`: نواة serve (خط بناء حقيقي + مراقبة recursive + socket) مغطاة باختبارات وحدة Windows CI، ويعمل e2e كامل الموقع لـ serve (`tests/e2e/serve.spec.ts` و `serve-observability.spec.ts`) ضمن طقم Playwright القياسي.
 

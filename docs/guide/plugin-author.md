@@ -5,7 +5,7 @@ description: OaspressPlugin 契约全览：五个内容钩子与三个生命周�
 
 # 编写你的第一个插件
 
-插件是 oaspress 的唯一扩展契约：一个普通对象，装着可选的 `name` 与若干可选钩子函数，挂进站点配置的 `plugins` 数组即生效。官方的图表与公式能力（[图表与数学公式](/guide/diagrams-math)）本身就是两个插件包。本页带你从零写一个自己的插件：先在站点里跑通，再打包发布，最后过一遍四个进阶钩子模式与作者须知。
+插件是 oaspress 的唯一扩展契约：一个普通对象，装着可选的 `name` 与若干可选钩子函数，挂进站点配置的 `plugins` 数组即生效。官方的图表、公式与数据图表能力（[图表与数学公式](/guide/diagrams-math)）本身就是四个插件包。本页带你从零写一个自己的插件：先在站点里跑通，再打包发布，最后过一遍四个进阶钩子模式与作者须知。
 
 若还在犹豫「该用 `markdown.config` 还是 `plugins`」，先读[配置参考](/guide/configuration)的「扩展机制怎么选」：只动 markdown 渲染的轻场景用 `markdown.config`（配置内钩子，站点自管）；要跨钩子组合能力（内容 + 客户端脚本 + head + 资产）或想发布成 npm 包复用，就走 `plugins`。
 
@@ -385,9 +385,11 @@ const plugin =
 
 ## 官方插件源码指路
 
-两个官方插件包就是契约用法的完整参照（monorepo 内 `packages/` 目录，见 [GitHub 仓库](https://github.com/openappsys/oaspress)）：
+四个官方插件包就是契约用法的完整参照（monorepo 内 `packages/` 目录，见 [GitHub 仓库](https://github.com/openappsys/oaspress)）：
 
 - **`packages/plugin-mermaid`**：`clientScripts` + `markdownIt` 覆写 fence 渲染器 + `client.ts`（按需渲染、暗色跟随、svg `<title>` 注入、失败降级）——客户端渲染模式的全链路实现；
-- **`packages/plugin-katex`**：`markdownIt` 注册第三方 markdown-it 插件 + env 置标 core rule + `pageHead` 按需注入 + `publicAssets` 供给资产 + `copy-assets` 构建脚本——构建期 SSR 模式的全链路实现。
+- **`packages/plugin-katex`**：`markdownIt` 注册第三方 markdown-it 插件 + env 置标 core rule + `pageHead` 按需注入 + `publicAssets` 供给资产 + `copy-assets` 构建脚本——构建期 SSR 模式的全链路实现；
+- **`packages/plugin-d2`**：`markdownIt` fence + 构建期调用 d2 引擎渲染 SVG（亮暗双份）+ MPL-2.0 NOTICE 随包分发——构建期 SSR 集成外部引擎的形态；
+- **`packages/plugin-chart`**：`markdownIt` 覆写 fence 渲染器直出 `<oas-chart>` 自定义元素——零客户端代码的纯语法适配形态（渲染由 oas-ui 组件承担）。
 
-接入效果见[图表与数学公式](/guide/diagrams-math)（页面本身就是这两个插件的活示例）；契约语义的权威定义见[配置参考](/guide/configuration)的「插件与生命周期钩子」。
+接入效果见[图表与数学公式](/guide/diagrams-math)（页面本身就是这四个插件的活示例）；契约语义的权威定义见[配置参考](/guide/configuration)的「插件与生命周期钩子」。

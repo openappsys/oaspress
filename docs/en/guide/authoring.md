@@ -38,11 +38,11 @@ Markdown is rendered by `markdown-it` with `html: true` (raw HTML allowed in con
 
 - **Headings & TOC**: h2 / h3 get an id and are collected into the right-hand "On this page" outline, with an appended `#` permalink; h1 is the page heading and does not appear in the right outline.
 - **Markdown tables**: wrapped in a scrollable `div.docs-table-scroll` container (`tabindex="0"` with a focus ring). Wide tables scroll horizontally inside the container without widening the page, and keyboard users can Tab into the container and scroll with arrow keys.
-- **Body links**: `[Configuration](/guide/configuration)` in Chinese pages, or `[Configuration](/en/guide/configuration)` in English pages, navigates via the SPA router.
+- **Body links**: `[Configuration](/en/guide/configuration)` in Chinese pages, or `[Configuration](/en/guide/configuration)` in English pages, navigates via the SPA router.
   - Routes do not end in `.md` (`guide/configuration.md` is `/guide/configuration`).
   - **Body links are not locale-prefixed automatically**: inside English Markdown files, include `/en/...` explicitly so links stay in English.
   - To force a full browser load instead of SPA navigation for a specific link, add `data-no-router` to the HTML `<a>` tag (supported by the template router).
-- **Content image preview**: plain Markdown images (`![alt](/image.png)`, files under `public/`)
+- **Content image preview**: plain Markdown images (`![alt](/en/image.png)`, files under `public/`)
   automatically get click-to-zoom preview (an `oas-image` fullscreen overlay with zoom /
   rotate / flip / download, closed by Esc or clicking the mask); body `<img>` tags on custom
   HTML pages work the same way, no configuration needed. Progressive enhancement details:

@@ -63,7 +63,7 @@ oaspress's extension channels have non-overlapping responsibilities; they compos
 | Wire an existing markdown-it plugin (new syntax, custom render rules) | `markdown.config(md)` | In-config hook, site-managed |
 | Add content capabilities or lifecycle extensions in one line (diagrams, math, head / HTML / post-build artifacts) | `plugins: [...]` | Contract objects exported from npm packages or inline site objects (`OaspressPlugin`), mixed in one array |
 
-How they relate: `plugins` is the **single** extension contract — content-capability hooks (`markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets`) and lifecycle hooks (`transformHead` / `transformHtml` / `buildEnd`) share one array, from npm packages or inline objects alike; `markdown.config` is the lower-level direct markdown-it channel for lightweight cases that only touch markdown rendering. Head injection order: config-level `head` → plugin static `head` → plugin per-page `pageHead` → `transformHead` → page frontmatter `head`. Official plugins: see [Diagrams & Math](/guide/diagrams-math).
+How they relate: `plugins` is the **single** extension contract — content-capability hooks (`markdownIt` / `clientScripts` / `head` / `pageHead(env)` / `publicAssets`) and lifecycle hooks (`transformHead` / `transformHtml` / `buildEnd`) share one array, from npm packages or inline objects alike; `markdown.config` is the lower-level direct markdown-it channel for lightweight cases that only touch markdown rendering. Head injection order: config-level `head` → plugin static `head` → plugin per-page `pageHead` → `transformHead` → page frontmatter `head`. Official plugins: see [Diagrams & Math](/en/guide/diagrams-math).
 
 ## Markdown pipeline extension
 

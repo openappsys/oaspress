@@ -1,6 +1,6 @@
 ---
 title: 图表与数学公式
-description: Mermaid 流程图（客户端按需渲染）与 KaTeX 数学公式（构建期 SSR、客户端零 JS）的官方插件，本页自身即活示例
+description: Mermaid 流程图（客户端按需）、D2 文本制图（构建期 SSR）、KaTeX 数学公式（构建期 SSR）与 chart 数据图表（零客户端代码）四个官方插件，本页自身即活示例
 head:
   - - style
     - {}
@@ -25,6 +25,7 @@ oaspress 的「客户端零框架运行时」承诺不排斥富内容，官方�
 - **`oaspress-plugin-mermaid` → 客户端按需**：SSR 输出占位 div（源码转义内联），渲染脚本并入客户端 bundle（本体 <3KB，无图页面空转、零副作用），mermaid 引擎经动态 `import()` 拆 chunk、首次渲染时才拉取——不破坏零运行时承诺；
 - **`oaspress-plugin-d2` → 构建期 SSR 零客户端 JS**：文本制图在 build 时渲染为 SVG（亮暗双份随站点主题切换），含图页也零 JS 增量；
 - **`oaspress-plugin-katex` → 构建期 SSR**：公式在 build 时渲染成静态 HTML + CSS（含 MathML 无障碍双输出），页面**零公式 JavaScript**——零运行时的最优形态；样式只在公式页自动注入，katex 资产由插件包自动供给。
+- **`oaspress-plugin-chart` → 零客户端代码**：```chart 围栏经纯语法适配层直出 oas-ui 的 `<oas-chart>` 自定义元素（11 图型、token 主题亮暗热跟随）——插件自身不带任何客户端脚本，渲染完全由组件库承担。
 
 本页自身就是按这套配方渲染的活示例：下面的两张图与两处公式都来自本站实装（dogfood）。
 
@@ -75,7 +76,7 @@ $$
 ## 接入：装包 + 一行 plugins
 
 ```sh
-pnpm add oaspress-plugin-mermaid oaspress-plugin-katex
+pnpm add oaspress-plugin-mermaid oaspress-plugin-d2 oaspress-plugin-katex oaspress-plugin-chart
 ```
 
 ```ts

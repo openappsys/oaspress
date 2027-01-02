@@ -250,7 +250,7 @@ oaspress serve   [--config <path>] [--port <n>] [--host <addr>] [--log-format <p
 ### 可观测性与运维面（v0.1.3）
 
 - **`/healthz` 健康检查**：`GET /healthz`（支持 HEAD，不随 base 前缀偏移）返回 200 JSON——`{ ok, name, version, uptimeSec, generation, lastRefresh: { ok, at, durationMs?, error? } }`。进程存活即 200（K8s liveness 直接可用）；内容刷新失败仍 200（服务在用上一代内容），readiness 按 `lastRefresh` 字段自判；
-- **结构化日志**：`--log-format json`（或环境变量 `OASPRESS_LOG_FORMAT`）输出单行 JSON（`{ time, level, msg, ... }`，请求访问日志含 `method / path / status / durationMs`），Loki / ClickHouse 直采；缺省 pretty 人读单行；
+- **结构化日志**：`--log-format json`（或环境变量 `OASPRESS_LOG_FORMAT`）输出单行 JSON（`{ time, level, msg, ... }`，请求访问日志含 `method / path / status / durationMs`），Loki / ClickHouse 直采；缺省 pretty 人读单行。stdout 为纯 JSON 契约通道，启动期配置归一告警等诊断信息走 stderr（结构化日志采集惯例，不混入日志流）；
 - **自定义 500 页**：内容目录根放 `500.md`（title + 正文），serve 渲染失败时返回该页（构建产物同时落盘 `500.html` 供静态托管兜底）；未提供时回内置自包含错误页；
 - **测试口径**：serve 全链路由 e2e 覆盖——`tests/e2e/serve.spec.ts`（初始上线 / no-cache / assets immutable / 内容热更新 / 404 / llms）与 `tests/e2e/serve-observability.spec.ts`（/healthz / 结构化日志 / 自定义 500 / 慢客户端 staging 删除），CI（Ubuntu verify + Windows windows-verify）全量跑。
 

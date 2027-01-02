@@ -84,6 +84,11 @@ describe('I2 plainExcerpt 首段语义', () => {
     const source = '---\r\ntitle: x\r\n---\r\n\r\n# H\r\n\r\n首段。\r\n'
     expect(plainExcerpt(source)).toBe('首段。')
   })
+
+  it('完整源首行为 YAML 注释也能剥（键值行在注释之后）', () => {
+    const source = '---\n# 配置注释\ntitle: x\ndate: 2026-01-01\n---\n\n首段。\n\n次段。\n'
+    expect(plainExcerpt(source)).toBe('首段。')
+  })
 })
 
 describe('I3 绝对 URL 出口编码', () => {
