@@ -205,7 +205,7 @@ function mergeRanges(ranges: Array<[number, number]>): Array<[number, number]> {
 /**
  * 行内代码 span 遮蔽（CommonMark 口径，与 markdown-it 渲染语义对齐）：
  * 反引号按「等长跑」配对——可跨行但**不可跨空行**（段落边界，兼容 CRLF）、
- * **不可跨结构区间**（围栏 / 缩进代码 / frontmatter / pre / demo 等）、**不可跨
+ * **不可跨结构区间**（围栏 / 缩进代码 / frontmatter / pre / HTML 注释等）、**不可跨
  * HTML 块起点**（行首块级标签按 CommonMark 打断段落，code span 随之终结——
  * 这是真实可执行 script 不被误 mask 的关键口径）、开跑转义感知（奇数个前导
  * `\`，span 内反斜杠不转义故闭跑不做转义检查）、span 内其它跑整体消费。

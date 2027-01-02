@@ -427,13 +427,13 @@ export async function startServeServer(options: {
     // 语言/脚本集合变化由 structuralSignature 反映，保守起见不复用任何旧资产）
     await renderer.buildAssets()
     await renderer.writeStaticArtifacts()
-    // 静态资源 br / gz 预压缩旁车（与 build 驱动同口径）：serve 静态分发按
-    // Accept-Encoding 协商旁车，JS / CSS / 字体不再回退原文件直传
-    await precompressStaging(dir)
     if (config.search !== false) {
       const indexed = await buildSearchIndex(dir)
       logger.info('搜索索引就绪', { pages: indexed.pages })
     }
+    // 静态资源 br / gz 预压缩旁车（含 pagefind 运行文件，与 build 驱动同口径）：
+    // serve 静态分发按 Accept-Encoding 协商旁车，JS / CSS / 字体不再回退原文件直传
+    await precompressStaging(dir)
     return renderer
   }
 

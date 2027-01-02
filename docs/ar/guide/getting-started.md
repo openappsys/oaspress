@@ -193,7 +193,7 @@ export default {
 ```bash
 oaspress dev     [--config <path>] [--port <n>] [--host <addr>]
 oaspress build   [--config <path>]
-oaspress serve   [--config <path>] [--port <n>] [--host <addr>]
+oaspress serve   [--config <path>] [--port <n>] [--host <addr>] [--log-format <pretty|json>]
 oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 ```
 
@@ -211,7 +211,7 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 
 ## تعيين الملفات والمسارات
 
-عند مسح مجلد المحتوى تُجمع ملفات `.md` و `.html` فقط، وتُتخطى مجلدات `node_modules` و `.git` و `dist` و `public`. وتُطبَّع المقطع `index` الختامي في المجلدات:
+عند مسح مجلد المحتوى تُجمع ملفات `.md` و `.html` فقط، وتُتخطى مجلدات `node_modules` و `.git` و `dist` و `public`، إضافةً إلى المجلدات التي تبدأ بشرطة سفلية `_` أو بنقطة (تبقى المسودات الداخلية خارج الصفحات / sitemap / llms / البحث تمامًا). وتُطبَّع المقطع `index` الختامي في المجلدات:
 
 | الملف في مجلد المحتوى | المسار المولَّد | HTML المكتوب في البناء |
 | --- | --- | --- |

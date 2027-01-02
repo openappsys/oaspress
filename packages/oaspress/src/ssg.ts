@@ -1394,9 +1394,6 @@ export async function buildSite(options: {
   await renderer.writeStaticArtifacts()
   const outDir = resolvePaths(options.config, options.configDir).outDir
 
-  // 文本产物预压缩旁车（.gz / .br）：静态分发按 Accept-Encoding 协商
-  await precompressStaging(outDir)
-
   // ── 站内搜索索引（Pagefind）：全部 HTML / 发现文件写完后对 dist 建索引 ──
   // 页面内容边界由 layout 写入的声明式属性控制（正文 data-pagefind-body、404 整页
   // data-pagefind-ignore、.md 镜像等非 HTML 天然不参与）；失败则构建中止
@@ -1406,6 +1403,10 @@ export async function buildSite(options: {
       `oaspress search: indexed ${indexed.pages} pages → ${path.relative(process.cwd(), indexed.outputDir)}`,
     )
   }
+
+  // 文本产物预压缩旁车（.gz / .br，含 pagefind 运行文件）：搜索索引产出后最后执行，
+  // 静态分发（含 /pagefind/* 的 JS / CSS）全量按 Accept-Encoding 协商
+  await precompressStaging(outDir)
 
   // ── 构建期内部死链检查（默认开启；ignoreDeadLinks 可跳过 / 豁免）──
   // 全部产物写完后扫描渲染产物的内部 <a href>：子路径部署先剥 base 前缀再查

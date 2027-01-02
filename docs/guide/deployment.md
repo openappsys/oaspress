@@ -42,6 +42,7 @@ Vite 构建配置了 `emptyOutDir: true`（build 时先清空 `outDir`）。请�
 docs/dist/
 ├── index.html                     # 首页（路由 /）
 ├── 404.html                       # 404 页（带 noindex，不进 sitemap / 搜索索引）
+├── 500.html                       # 错误页（内容根 500.md 渲染；未提供时内置自包含页）
 ├── guide/
 │   ├── getting-started/index.html # /guide/getting-started
 │   └── ...                        # 其余指南页按目录式落盘
@@ -55,6 +56,7 @@ docs/dist/
 ├── og-image.jpg
 ├── robots.txt                     # 总是生成
 ├── sitemap.xml                    # 仅配置了 siteUrl 时生成
+├── rss.xml                        # blog.rss 开启且配置 siteUrl 时生成
 ├── llms.txt                       # llms !== false 时生成
 ├── llms-full.txt                  # llms !== false 时生成（只含 Markdown 页原文）
 └── guide/*.md                     # 每个 Markdown 页的原文镜像（frontmatter 已剥离）
@@ -107,7 +109,7 @@ llms: {
 }
 ```
 
-- `llms.txt` 按 `sidebar` 分组列出 `- [标题](链接)：描述`，多语言按语言分节，不在 `sidebar` 里的页面归入「其他」（`ui.otherGroup` 可改文案）组。
+- `llms.txt` 按 `sidebar` 分组列出 `- [标题](链接): 描述`，多语言按语言分节，不在 `sidebar` 里的页面归入「其他」（`ui.otherGroup` 可改文案）组。
 - `llms-full.txt` 拼接全部 Markdown 页正文（去掉 frontmatter），自定义 `.html` 页因为没有 Markdown 源文不纳入。
 - 每页 `.md` 镜像按**源文件相对路径**写入（例如路由 `/components` 来自 `components/index.md`，镜像就是 `/components/index.md`；head 里的 alternate 链接与落盘位置严格一致）。
 
@@ -235,7 +237,7 @@ export default {
 除纯静态托管外，oaspress 内置生产级实时部署服务器（Node 长驻进程）：
 
 ```bash
-oaspress serve   [--config <path>] [--port <n>] [--host <addr>]   # 默认端口 4182
+oaspress serve   [--config <path>] [--port <n>] [--host <addr>] [--log-format <pretty|json>]   # 默认端口 4182
 ```
 
 - **启动即全量构建**：与 `oaspress build` 完全同一条管线（客户端资产 / Pagefind 索引 / llms / sitemap / 404 / 500 全部落盘），随后以静态方式分发产物（支持 `config.base` 子路径，口径同 preview）；
@@ -250,7 +252,7 @@ oaspress serve   [--config <path>] [--port <n>] [--host <addr>]   # 默认端口
 - **`/healthz` 健康检查**：`GET /healthz`（支持 HEAD，不随 base 前缀偏移）返回 200 JSON——`{ ok, name, version, uptimeSec, generation, lastRefresh: { ok, at, durationMs?, error? } }`。进程存活即 200（K8s liveness 直接可用）；内容刷新失败仍 200（服务在用上一代内容），readiness 按 `lastRefresh` 字段自判；
 - **结构化日志**：`--log-format json`（或环境变量 `OASPRESS_LOG_FORMAT`）输出单行 JSON（`{ time, level, msg, ... }`，请求访问日志含 `method / path / status / durationMs`），Loki / ClickHouse 直采；缺省 pretty 人读单行；
 - **自定义 500 页**：内容目录根放 `500.md`（title + 正文），serve 渲染失败时返回该页（构建产物同时落盘 `500.html` 供静态托管兜底）；未提供时回内置自包含错误页；
-- **测试口径**：serve 全链路由 e2e 覆盖——`tests/e2e/serve.spec.ts`（初始上线 / no-cache / assets immutable / 内容热更新 / 404 / llms）与 `tests/e2e/serve-observability.spec.ts`（/healthz / 结构化日志 / 自定义 500 / 慢客户端 staging 删除），Windows CI 全量跑。
+- **测试口径**：serve 全链路由 e2e 覆盖——`tests/e2e/serve.spec.ts`（初始上线 / no-cache / assets immutable / 内容热更新 / 404 / llms）与 `tests/e2e/serve-observability.spec.ts`（/healthz / 结构化日志 / 自定义 500 / 慢客户端 staging 删除），CI（Ubuntu verify + Windows windows-verify）全量跑。
 
 适用场景：内容频繁更新、没有 CI 发布流程的内网知识库 / 自托管站点——`Docker` 内 `CMD ["oaspress", "serve", "--host", "0.0.0.0"]` 即一个内容改动自动上线的文档服务。纯静态托管仍是零运维首选，两种形态可并存（编辑期用 serve 实时预览上线，定稿后走 build 静态分发）。
 

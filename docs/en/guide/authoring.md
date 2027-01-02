@@ -271,6 +271,7 @@ Runtime behavior notes:
 - **Entry deduplication**: a script referenced by multiple pages is bundled only once;
 - **dev**: scripts are served directly by Vite (native ESM with live transpilation) — the page HTML can keep the original `src`; script changes trigger a full page reload automatically through Vite's module graph;
 - **SPA revival**: after navigation the script re-executes as the content area is rebuilt — external module scripts get a `?oas-revive=N` query string to bypass the browser's "top-level module code runs only once per document" cache (classic external scripts already run on every insertion).
+- **Error page parity**: inline module scripts in the content-root `500.md` error page go through the same extraction / gating / bundling pipeline.
 
 ::: tip Showing script tags as text in HTML body
 No escaping tricks are needed to show script tag syntax: fenced code blocks and inline code are escaped, entity-escaped writing inside block-level HTML (for example `<code>&lt;script src="/assets/scripts/x.ts"&gt;</code>`) and HTML comments are never rewritten at build time — only the `src` inside a real `<script>` open tag is replaced with the artifact path.

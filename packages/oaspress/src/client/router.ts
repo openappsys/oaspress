@@ -4,7 +4,7 @@
  *
  * - 前进 / 后退：popstate 按 location.href 重新加载（不 push）
  * - 预取：pointerenter / focusin 委托到站内链接，后台拉取进 LRU 缓存（上限 20 条）
- * - 换页后按原顺序重跑新内容里的 <script>（页内 demo 绑定依赖）
+ * - 换页后按原顺序重跑新内容里的 <script>（页面行为脚本绑定依赖）
  * - 同步 TOC（oas-anchor items 属性重设即重渲染）、上下页、侧栏 `<oas-sidenav>`
  *   宿主的公开属性（items / label / value / expanded，桌面 + 抽屉两棵，见
  *   syncSideNavs）、title 与 head SEO 元信息

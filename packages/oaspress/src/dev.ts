@@ -147,6 +147,8 @@ function resolveRouteFile(contentDir: string, route: string): string | null {
     // 防目录穿越：解析结果必须落在内容根内（`..` / 绝对路径 → 逃逸候选跳过）
     const rel = path.relative(rootAbs, abs)
     if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) continue
+    // 与内容扫描同口径：`_` 前缀 / 点目录为「非内容区」，dev 路由同样不可直达
+    if (rel.split(/[\\/]/).some((seg) => seg.startsWith('_') || seg.startsWith('.'))) continue
     if (existsSync(abs)) return abs
   }
   return null

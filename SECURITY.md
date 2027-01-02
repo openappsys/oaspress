@@ -69,7 +69,7 @@ We aim to acknowledge new reports within 48 hours and to keep you informed as tr
 
 Of particular interest:
 
-- **Generated-site XSS surface** — OASPress renders markdown into static HTML at build time. Escaping or sanitization weaknesses anywhere in that pipeline can become stored XSS in every generated page, including: embedded HTML in markdown, frontmatter values propagated into templates and `<head>` tags, code-block and demo-block rendering, the page-script `src` rewriting, search result keyword highlighting, and the image preview enhancement.
+- **Generated-site XSS surface** — OASPress renders markdown into static HTML at build time. Escaping or sanitization weaknesses anywhere in that pipeline can become stored XSS in every generated page, including: embedded HTML in markdown, frontmatter values propagated into templates and `<head>` tags, code-block rendering, the page-script `src` rewriting, search result keyword highlighting, and the image preview enhancement.
 - **Supply chain** — dependencies of the CLI and build pipeline, and the published npm packages themselves (including any install scripts).
 
 Not in scope: vulnerabilities in third-party plugins or themes not maintained in this repository, and issues in the static hosting environment serving the output.

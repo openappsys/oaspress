@@ -179,7 +179,7 @@ The `oaspress` binary (linked into `node_modules/.bin/oaspress`) provides four s
 ```bash
 oaspress dev     [--config <path>] [--port <n>] [--host <addr>]
 oaspress build   [--config <path>]
-oaspress serve   [--config <path>] [--port <n>] [--host <addr>]
+oaspress serve   [--config <path>] [--port <n>] [--host <addr>] [--log-format <pretty|json>]
 oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 ```
 
@@ -197,7 +197,7 @@ CLI `--port` and `--host` override the config `host` value, and `build` does not
 
 ## Files to routes
 
-Content scanning collects only `.md` and `.html` files and skips `node_modules`, `.git`, `dist`, and `public`. A trailing `index` segment is stripped:
+Content scanning collects only `.md` and `.html` files and skips `node_modules`, `.git`, `dist`, and `public`, plus underscore-prefixed and dot directories (internal drafts stay out of pages / sitemap / llms / search entirely). A trailing `index` segment is stripped:
 
 | File in content directory | Route | Built HTML file |
 | --- | --- | --- |
