@@ -32,18 +32,14 @@ Below is the honest list for the current implementation. Each entry includes a w
 
 ## What's next
 
-oaspress targets content sites — documentation, blogs, and API references — with both static builds and on-demand SSR. These directions are evaluated by product completeness; shipped capabilities are documented on the guide pages and in the CLI:
+oaspress targets content sites — documentation, blogs, and API references — with both static builds and on-demand SSR. The directions below are evaluated by product completeness.
 
-- Data-chart official plugin `oaspress-plugin-chart` — available since 0.1.2: the ```chart fence emits an `<oas-chart>` element (oas-ui's own SVG chart component, 11 chart types, token theming with instant dark-mode follow); the plugin is a pure syntax adapter with zero client code;
-- A blog system (posts directory / RSS / tags & archive) — available since 0.1.3: `blog: {}` enables articles, paginated listings, tag archives, and an RSS 2.0 feed with identical behavior in all modes; see /guide/blog;
-- Server observability & operations (delivered in 0.1.3): the `/healthz` endpoint, structured logging (`--log-format json`), a site-customizable 500 page (`500.md`), and reference-counted staging cleanup; see the `serve` section in /guide/deployment;
 - Compiled component-mixed markup syntax (the "HTML + Custom Elements" approach already covers the main scenarios — see the non-goals above);
-- OpenAPI / TSDoc-style API docs generation — OpenAPI plugin slated for 0.1.4;
+- OpenAPI / TSDoc-style API docs generation — the OpenAPI plugin is slated for 0.1.4;
 - A one-shot conversion CLI migrating from other docs tools (with compatibility shims);
 - A standalone `create-oaspress` scaffold package (`oaspress init` is already built in, so this can wait);
-- Hosted SaaS / comments / collaborative editing: out of scope (no commercial SaaS route);
+- Deeper Design Token transparency (token overrides and site-style injection are shipped — see [/en/guide/theming]);
 - Plugin versioning infrastructure (manifest compatibility declaration + CLI install-time checks) — slated for 0.1.4;
-- **Diagrams and math** (Mermaid, D2, KaTeX): official plugins available (`oaspress-plugin-mermaid` / `oaspress-plugin-katex` / `oaspress-plugin-d2`) — install one package and add one `plugins` line. Mermaid renders on demand in the client (zero-runtime promise intact); KaTeX and D2 are build-time SSR with zero client JS (D2: text-to-diagram, zero JS delta even on pages with diagrams). See /guide/diagrams-math;
-- **Theme customization experience**: oas-ui Design Tokens (CSS variables) are now surfaced with a real onboarding path — the [Theming](/en/guide/theming) guide covers token overrides, skin layers, and site-style injection ("retheme in 5 minutes" delivered);
+- Hosted SaaS / comments / collaborative editing: out of scope (no commercial SaaS route).
 
 **Release cadence**: the 0.1.x line keeps shipping patches and small enhancements, advancing toward v1.0 driven by real user feedback; this page and the CHANGELOG are updated with every release.
