@@ -31,7 +31,7 @@ pnpm dev        # http://localhost:4180
 Peer 依赖（宿主需自行安装）：
 
 - `@oas-ui/ui`（侧栏 SSR 渲染依赖 `oas-sidenav`，需使用包含该组件的正式版本，如 `>=2.7.3`）
-- `@oas-ui/theme`、`@oas-ui/icons`、`@oas-ui/i18n`（`>=2.7.0`，主题 token、图标解析与组件内置文案语言同步）
+- `@oas-ui/theme`、`@oas-ui/icons`、`@oas-ui/i18n`（`>=2.7.3`，主题 token、图标解析与组件内置文案语言同步）
 - `typescript`（可选，`>=5.6`）
 
 > 版本说明：`@oas-ui/ui` peer 下界在 `oas-ui@2.7.3` 发布时同步收紧至 `>=2.7.3`；若使用当前仓库本地未发布构建，请确保已先构建 `@oas-ui/ui` 的 `dist`。

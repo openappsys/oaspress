@@ -188,6 +188,7 @@ oaspress preview [--config <path>] [--port <n>] [--host <addr>]
 | `--config <path>` | All four | Config file path; defaults to `oaspress.config.ts` in the current working directory |
 | `--port <n>` | `dev` / `serve` / `preview` | Integer `1`–`65535` (invalid ports throw); default `4180` for `dev`, `4182` for `serve`, `4181` for `preview` |
 | `--host <addr>` | `dev` / `serve` / `preview` | Bind address, binds `127.0.0.1` by default (same semantics for `dev` / `serve` / `preview`; an explicit `'localhost'` is normalized to `127.0.0.1`); **bare `--host` (no value, or followed by another `--option`) is equivalent to `--host 0.0.0.0`** |
+| `--log-format <pretty\|json>` | `serve` only | Log format: `json` emits single-line structured JSON (every stdout line parses — ready for Loki / ClickHouse); the `OASPRESS_LOG_FORMAT` env var works the same way |
 | `--help` / `-h` | Global | Prints usage when passed as the first argument |
 | `--version` / `-v` | Global | Prints the package version (e.g. `0.1.3`) and exits; like `--help`, passed as the first argument |
 
