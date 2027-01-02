@@ -737,8 +737,14 @@ export async function createSiteRenderer(options: {
     assetsBuilt = true
   const scriptInputs: Record<string, string> = { client: CLIENT_VIRTUAL_ID }
   let pageScriptIndex = 0
+  /** 页面脚本文件 → Vite input 名：manifest 查找的稳定身份（与客户端入口同策略——
+   *  Windows 短路径环境下 rolldown 会把 manifest 键写成路径混杂形态，按键/src
+   *  匹配会失败；input 名是构造期确定、跨环境恒等） */
+  const pageInputNameByFile = new Map<string, string>()
   for (const file of pageScripts.bySrc.values()) {
-    scriptInputs[`pageScript${pageScriptIndex++}`] = file
+    const inputName = `pageScript${pageScriptIndex++}`
+    scriptInputs[inputName] = file
+    pageInputNameByFile.set(file, inputName)
   }
   // md 内联 module script：依赖门禁（禁 '@oas-ui/ui' 全量导入，口径同页面脚本）
   // + 注册 Vite 虚拟模块入口（load 取自 registry，dev/build 共用插件工厂）
@@ -821,17 +827,22 @@ export async function createSiteRenderer(options: {
   if (clientEntryKey) visitStaticEntry(clientEntryKey)
   else for (const css of entry.css ?? []) if (!clientCssFiles.includes(css)) clientCssFiles.push(css)
 
-  // 页面脚本产物：文件绝对路径 → manifest 条目（file 为站点根相对产物路径）
+  // 页面脚本产物：文件绝对路径 → manifest 条目（file 为站点根相对产物路径）。
+  // 查找身份以 input 名为准（见 pageInputNameByFile）；relPath 归一化仅作键形态兜底
   const scriptManifestByFile = new Map<string, ManifestEntry>()
-  // Windows 8.3 短路径形态与用户目录短名会让 path.relative 在两侧路径形态不一致时
-  // 产出 ..\ 链、manifest 键匹配失败——先 realpath 归一再取相对路径
-  //（GitHub windows runner 实证：页面脚本入口查找仅在该环境失败）
   let contentDirReal: string | undefined
   for (const [route, used] of pageScripts.perPage) {
     const css: string[] = []
     for (const { file } of used) {
       let item = scriptManifestByFile.get(file)
       if (!item) {
+        // 查找顺序：input 名（isEntry + name，跨路径形态恒等）→ 键形态 → src 兜底
+        const inputName = pageInputNameByFile.get(file)
+        const byName =
+          inputName === undefined
+            ? undefined
+            : (manifest[inputName] ??
+              Object.values(manifest).find((entry) => entry.isEntry === true && entry.name === inputName))
         let relPath: string
         try {
           contentDirReal ??= await realpath(contentDir)
@@ -839,7 +850,7 @@ export async function createSiteRenderer(options: {
         } catch {
           relPath = path.relative(contentDir, file).replace(/\\/g, '/')
         }
-        const found = findManifestEntry(manifest, relPath)
+        const found = byName ?? findManifestEntry(manifest, relPath)
         if (!found) {
           throw new Error(`构建产物缺少页面脚本入口（manifest 未找到 ${relPath}）`)
         }
